@@ -1,5 +1,5 @@
 import type { SharedChunkMode, SharedChunkStrategy } from '../../types'
-import type { ChunkingContextLike } from './collector'
+import type { ChunkingContextLike, ImporterRootResolver } from './collector'
 import { removeExtensionDeep } from '@weapp-core/shared'
 import { posix as path } from 'pathe'
 import { normalizeRelativePath } from '../../utils/path'
@@ -27,6 +27,7 @@ export interface ResolveSharedChunkNameOptions {
    * 主包内复用或跨包复用落到根 `vendors`；仅单个静态消费者的依赖不单独抽块。
    */
   isVendor?: (id: string) => boolean
+  resolveHoistRoot?: ImporterRootResolver
   resolvePreservedName?: (id: string, ctx: ChunkingContextLike) => string | undefined
 }
 
@@ -81,6 +82,32 @@ function createSharedChunkNameFromKeys(keys: string[], bucket = 'common') {
 function createSingleConsumerSharedChunkName(prefixes: string[]) {
   const prefix = prefixes[0]
   return prefix ? path.join(prefix, 'common') : 'common'
+}
+
+/** 复用策略函数，模块图和分包根始终取自当前构建。 */
+export function createHoistRootResolver(options: Pick<ResolveSharedChunkNameOptions, 'resolvePreservedName' | 'resolveSharedMode' | 'resolveSharedPath' | 'isVendor'>): ImporterRootResolver {
+  const { resolvePreservedName, resolveSharedMode, resolveSharedPath, isVendor } = options
+  return (importer, relative, info, { ctx, subPackageRoots: subPackageRootList }) => {
+    const preserved = resolvePreservedName?.(importer, ctx)
+    if (preserved) {
+      return resolveSubPackagePrefix(preserved, subPackageRootList)
+    }
+    const staticCount = info?.importers?.length ?? 0
+    const dynamic = Boolean(info?.dynamicImporters?.length)
+    if (info?.isEntry || (!staticCount && !dynamic)) {
+      return resolveSubPackagePrefix(relative, subPackageRootList)
+    }
+    const mode = resolveSharedMode?.(relative, importer) ?? 'common'
+    if (mode === 'path' && collectModuleImporters(info).length > 1) {
+      return resolveSubPackagePrefix(resolveSharedPath?.(importer, relative) ?? relative, subPackageRootList)
+    }
+    // 分包源码也可能成为主包的独立动态入口。只有参与命名的共享模块才随消费方落位。
+    const grouped = mode === 'common' && (staticCount > 1 || (dynamic && isVendor?.(importer)))
+    if (!grouped && (dynamic || staticCount > 1)) {
+      return ''
+    }
+    return undefined
+  }
 }
 
 export function resolveSharedChunkName(options: ResolveSharedChunkNameOptions): string | undefined {
@@ -190,27 +217,7 @@ export function resolveSharedChunkName(options: ResolveSharedChunkNameOptions): 
       includeDynamicImporters: true,
       relativeAbsoluteSrcRoot,
       subPackageRoots: subPackageRootList,
-      resolveImporterRoot(importer, relative, info) {
-        const preserved = options.resolvePreservedName?.(importer, ctx)
-        if (preserved) {
-          return resolveSubPackagePrefix(preserved, subPackageRootList)
-        }
-        const staticCount = info?.importers?.length ?? 0
-        const dynamic = Boolean(info?.dynamicImporters?.length)
-        if (info?.isEntry || (!staticCount && !dynamic)) {
-          return resolveSubPackagePrefix(relative, subPackageRootList)
-        }
-        const mode = resolveSharedMode?.(relative, importer) ?? 'common'
-        if (mode === 'path' && collectModuleImporters(info).length > 1) {
-          return resolveSubPackagePrefix(resolveSharedPath?.(importer, relative) ?? relative, subPackageRootList)
-        }
-        // 分包源码也可能成为主包的独立动态入口。只有参与命名的共享模块才随消费方落位。
-        const grouped = mode === 'common' && (staticCount > 1 || (dynamic && isVendor?.(importer)))
-        if (!grouped && (dynamic || staticCount > 1)) {
-          return ''
-        }
-        return undefined
-      },
+      resolveImporterRoot: options.resolveHoistRoot ?? createHoistRootResolver(options),
     })
     const roots = Object.keys(summary)
     const bucket = vendor ? 'vendors' : 'common'

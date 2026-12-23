@@ -4139,4 +4139,499 @@ describe('router navigation helpers', () => {
     callHookList(instance, 'onShow')
     expect(router.resolve('./detail').fullPath).toBe('/pages/profile/detail')
   })
+
+  describe('caseSensitive route matching option (#2972)', () => {
+    function setupNativeRouter(currentRoute = 'pages/home/index') {
+      const navigateTo = vi.fn((options: any) => options.success?.({}))
+      const redirectTo = vi.fn((options: any) => options.success?.({}))
+      const switchTab = vi.fn((options: any) => options.success?.({}))
+      const instance = {
+        __wevu: {},
+        [WEVU_HOOKS_KEY]: {},
+        router: {
+          switchTab,
+          reLaunch: vi.fn(),
+          redirectTo,
+          navigateTo,
+          navigateBack: vi.fn(),
+        },
+      } as any
+      setCurrentInstance(instance)
+      setCurrentSetupContext({ instance, emit: vi.fn(), attrs: {}, slots: {} })
+      ;(globalThis as any).getCurrentPages = vi.fn(() => [
+        {
+          route: currentRoute,
+          options: {},
+        },
+      ])
+      return { navigateTo, redirectTo, switchTab }
+    }
+
+    it('defaults to caseSensitive: true without emitting deprecation/config warnings', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      setupNativeRouter()
+
+      const router = createRouter({
+        routes: [
+          {
+            name: 'user',
+            path: '/pages/User/index',
+            alias: '/pages/Member/index',
+          },
+          {
+            name: 'post',
+            path: '/pages/Post/:id/Detail',
+          },
+        ],
+      })
+
+      expect(router.options.caseSensitive).toBe(true)
+      expect(warn).not.toHaveBeenCalled()
+
+      expect(router.resolve('/pages/user/index').matched).toEqual([])
+      expect(router.resolve('/pages/user/index').name).toBeUndefined()
+      expect(router.resolve('/pages/member/index').matched).toEqual([])
+      expect(router.resolve('/pages/post/42/detail').matched).toEqual([])
+
+      expect(router.resolve('/pages/User/index').name).toBe('user')
+      expect(router.resolve('/pages/Member/index').name).toBe('user')
+      expect(router.resolve('/pages/Post/42/Detail').name).toBe('post')
+      warn.mockRestore()
+    })
+
+    it('matches static paths, aliases, dynamic static segments, and writes back canonical path when caseSensitive is false', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const { navigateTo, redirectTo, switchTab } = setupNativeRouter()
+
+      const router = createRouter({
+        caseSensitive: false,
+        tabBarEntries: ['/pages/TabHome/index'],
+        routes: [
+          {
+            name: 'tab-home',
+            path: '/pages/TabHome/index',
+          },
+          {
+            name: 'user',
+            path: '/pages/User/index',
+            alias: '/pages/Member/index',
+          },
+          {
+            name: 'post',
+            path: '/pages/Post/:id/Detail',
+            alias: '/pages/Article/:id/Detail',
+          },
+          {
+            name: 'files',
+            path: '/pages/Files/:segments+/Edit',
+          },
+        ],
+      })
+
+      expect(router.options.caseSensitive).toBe(false)
+      expect(warn).not.toHaveBeenCalled()
+
+      // 静态主路径命中并回写规范拼写，不误标 aliasPath
+      const resolvedStatic = router.resolve('/pages/user/index?tab=1#top')
+      expect(resolvedStatic.name).toBe('user')
+      expect(resolvedStatic.path).toBe('pages/User/index')
+      expect(resolvedStatic.fullPath).toBe('/pages/User/index?tab=1#top')
+      expect(resolvedStatic.href).toBe('/pages/User/index?tab=1#top')
+      expect(resolvedStatic.matched).toEqual([
+        {
+          name: 'user',
+          path: '/pages/User/index',
+        },
+      ])
+
+      // 静态 alias 命中并回写规范 alias 拼写
+      const resolvedAlias = router.resolve('/pages/member/index?from=alias')
+      expect(resolvedAlias.name).toBe('user')
+      expect(resolvedAlias.path).toBe('pages/Member/index')
+      expect(resolvedAlias.fullPath).toBe('/pages/Member/index?from=alias')
+      expect(resolvedAlias.matched).toEqual([
+        {
+          name: 'user',
+          path: '/pages/User/index',
+          aliasPath: '/pages/Member/index',
+        },
+      ])
+
+      // 动态路由静态段大小写不敏感匹配，参数值保持原始大小写，静态段回写规范拼写
+      const resolvedDynamic = router.resolve('/pages/post/AbC-42/detail?from=feed')
+      expect(resolvedDynamic.name).toBe('post')
+      expect(resolvedDynamic.params).toEqual({ id: 'AbC-42' })
+      expect(resolvedDynamic.path).toBe('pages/Post/AbC-42/Detail')
+      expect(resolvedDynamic.fullPath).toBe('/pages/Post/AbC-42/Detail?from=feed')
+      expect(resolvedDynamic.matched).toEqual([
+        {
+          name: 'post',
+          path: '/pages/Post/:id/Detail',
+        },
+      ])
+
+      // 动态 alias 命中
+      const resolvedDynamicAlias = router.resolve('/pages/article/XyZ/detail')
+      expect(resolvedDynamicAlias.name).toBe('post')
+      expect(resolvedDynamicAlias.params).toEqual({ id: 'XyZ' })
+      expect(resolvedDynamicAlias.path).toBe('pages/Article/XyZ/Detail')
+      expect(resolvedDynamicAlias.matched).toEqual([
+        {
+          name: 'post',
+          path: '/pages/Post/:id/Detail',
+          aliasPath: '/pages/Article/:id/Detail',
+        },
+      ])
+
+      // 可重复参数回溯与规范路径回写保持同步
+      const resolvedRepeatable = router.resolve('/pages/files/a/Edit/b/edit')
+      expect(resolvedRepeatable.name).toBe('files')
+      expect(resolvedRepeatable.params).toEqual({ segments: ['a', 'Edit', 'b'] })
+      expect(resolvedRepeatable.path).toBe('pages/Files/a/Edit/b/Edit')
+
+      // 原生 push / replace / switchTab 均收到规范拼写路径
+      await router.push('/pages/user/index?tab=2')
+      expect(navigateTo).toHaveBeenCalledWith(expect.objectContaining({
+        url: '/pages/User/index?tab=2',
+      }))
+
+      await router.replace('/pages/post/MixedId/detail?from=replace')
+      expect(redirectTo).toHaveBeenCalledWith(expect.objectContaining({
+        url: '/pages/Post/MixedId/Detail?from=replace',
+      }))
+
+      await router.push('/pages/tabhome/index')
+      expect(switchTab).toHaveBeenCalledWith(expect.objectContaining({
+        url: '/pages/TabHome/index',
+      }))
+
+      expect(warn).not.toHaveBeenCalled()
+      warn.mockRestore()
+    })
+
+    it('detects case-folded duplicate aliases and conflicting route paths when caseSensitive is false', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      setupNativeRouter()
+
+      // caseSensitive: true 时仅大小写不同的路径不冲突
+      createRouter({
+        caseSensitive: true,
+        routes: [
+          { name: 'user-upper', path: '/pages/User/index' },
+          { name: 'user-lower', path: '/pages/user/index' },
+        ],
+      })
+      expect(warn).not.toHaveBeenCalled()
+
+      // caseSensitive: false 时仅大小写不同的 alias 与跨路由路径冲突均被归一化检测并告警
+      const router = createRouter({
+        caseSensitive: false,
+        routes: [
+          {
+            name: 'user-upper',
+            path: '/pages/User/index',
+            alias: ['/pages/user/index', '/pages/Member/index', '/pages/member/index'],
+          },
+          {
+            name: 'user-lower',
+            path: '/pages/user/index',
+          },
+          {
+            name: 'member-conflict',
+            path: '/pages/other/index',
+            alias: '/pages/MEMBER/index',
+          },
+        ],
+      })
+
+      const warnings = warn.mock.calls.map(call => String(call[0]))
+      expect(warnings).toEqual(expect.arrayContaining([
+        expect.stringContaining('ignored alias "/pages/user/index" for route "user-upper"'),
+        expect.stringContaining('ignored duplicate alias "/pages/member/index" for route "user-upper"'),
+        expect.stringContaining('conflicting route paths detected'),
+      ]))
+      expect(warnings.some(msg => msg.includes('"user-lower" (/pages/user/index) conflicts with "user-upper" (/pages/User/index)'))).toBe(true)
+      expect(warnings.some(msg => msg.includes('"member-conflict" (/pages/MEMBER/index) conflicts with "user-upper" (/pages/Member/index)'))).toBe(true)
+
+      // 先注册的路由优先，且命中后回写先注册路由的规范拼写
+      const resolved = router.resolve('/pages/USER/INDEX')
+      expect(resolved.name).toBe('user-upper')
+      expect(resolved.path).toBe('pages/User/index')
+      warn.mockRestore()
+    })
+  })
+
+  describe('unmatched location navigation warning (#2974)', () => {
+    function setupNativeRouter(currentRoute = 'pages/home/index') {
+      const navigateTo = vi.fn((options: any) => options.success?.({}))
+      const redirectTo = vi.fn((options: any) => options.success?.({}))
+      const instance = {
+        __wevu: {},
+        [WEVU_HOOKS_KEY]: {},
+        router: {
+          switchTab: vi.fn((options: any) => options.success?.({})),
+          reLaunch: vi.fn((options: any) => options.success?.({})),
+          redirectTo,
+          navigateTo,
+          navigateBack: vi.fn((options: any) => options.success?.({})),
+        },
+      } as any
+      setCurrentInstance(instance)
+      setCurrentSetupContext({ instance, emit: vi.fn(), attrs: {}, slots: {} })
+      ;(globalThis as any).getCurrentPages = vi.fn(() => [
+        {
+          route: currentRoute,
+          options: {},
+        },
+      ])
+      return { navigateTo, redirectTo }
+    }
+
+    it('stays silent by default on open (empty) route table during push/replace/resolve', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      setupNativeRouter()
+
+      const router = createRouter()
+      router.resolve('/pages/unregistered/index')
+      await router.push('/pages/unregistered/index')
+      await router.replace('/pages/another/index')
+
+      expect(warn).not.toHaveBeenCalled()
+      warn.mockRestore()
+    })
+
+    it('warns once on unmatched push/replace when routes are registered, while resolve and matched routes stay silent', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      setupNativeRouter()
+
+      const router = createRouter({
+        routes: [
+          {
+            name: 'home',
+            path: '/pages/home/index',
+            alias: '/pages/home-alias/index',
+          },
+          {
+            name: 'post',
+            path: '/pages/post/:id/index',
+          },
+        ],
+      })
+
+      // 纯 resolve() 静默
+      expect(router.resolve('/pages/missing/index').matched).toEqual([])
+      expect(warn).not.toHaveBeenCalled()
+
+      // 命中静态、alias、动态路由均静默
+      await router.push('/pages/home-alias/index')
+      await router.push('/pages/post/42/index')
+      expect(warn).not.toHaveBeenCalled()
+
+      // 未匹配 push 告警一次
+      await router.push('/pages/missing/index')
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(String(warn.mock.calls[0]?.[0])).toContain('[wevu/router]')
+      expect(String(warn.mock.calls[0]?.[0])).toContain('/pages/missing/index')
+
+      // 未匹配 replace 告警一次
+      await router.replace('/pages/missing-replace/index?from=test')
+      expect(warn).toHaveBeenCalledTimes(2)
+      expect(String(warn.mock.calls[1]?.[0])).toContain('/pages/missing-replace/index?from=test')
+
+      warn.mockRestore()
+    })
+
+    it('does not warn when a redirect chain eventually matches, and warns once when redirect ends unmatched', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      setupNativeRouter()
+
+      const router = createRouter({
+        routes: [
+          {
+            name: 'home',
+            path: '/pages/home/index',
+          },
+          {
+            name: 'target',
+            path: '/pages/target/index',
+          },
+          {
+            name: 'old-to-matched',
+            path: '/pages/old-matched/index',
+            redirect: '/pages/target/index',
+          },
+          {
+            name: 'old-to-unmatched',
+            path: '/pages/old-unmatched/index',
+            redirect: '/pages/still-missing/index',
+          },
+        ],
+      })
+
+      router.beforeEach((to) => {
+        if (to?.path === 'pages/legacy-unmatched/index') {
+          return '/pages/target/index'
+        }
+        return undefined
+      })
+
+      // 未匹配入口经 beforeEach 重定向到已匹配路由：不误报
+      await router.push('/pages/legacy-unmatched/index')
+      // 记录级 redirect 最终命中：不误报
+      await router.push('/pages/old-matched/index')
+      expect(warn).not.toHaveBeenCalled()
+
+      // 记录级 redirect 最终落到未匹配路由：告警一次且指向最终位置
+      await router.push('/pages/old-unmatched/index')
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(String(warn.mock.calls[0]?.[0])).toContain('/pages/still-missing/index')
+
+      warn.mockRestore()
+    })
+
+    it('respects warnUnmatched true/false overrides and dynamic route table changes', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      setupNativeRouter()
+
+      // 空路由表显式开启 warnUnmatched: true -> 导航告警、resolve 静默
+      const optInRouter = createRouter({ warnUnmatched: true })
+      expect(optInRouter.options.warnUnmatched).toBe(true)
+      optInRouter.resolve('/pages/empty-missing/index')
+      expect(warn).not.toHaveBeenCalled()
+      await optInRouter.push('/pages/empty-missing/index')
+      expect(warn).toHaveBeenCalledTimes(1)
+
+      // 已注册路由表显式关闭 warnUnmatched: false -> 导航静默
+      const optOutRouter = createRouter({
+        warnUnmatched: false,
+        routes: [{ name: 'home', path: '/pages/home/index' }],
+      })
+      expect(optOutRouter.options.warnUnmatched).toBe(false)
+      await optOutRouter.push('/pages/suppressed/index')
+      expect(warn).toHaveBeenCalledTimes(1)
+
+      // 动态 addRoute / clearRoutes 联动门控
+      const dynamicRouter = createRouter()
+      await dynamicRouter.push('/pages/before-add/index')
+      expect(warn).toHaveBeenCalledTimes(1)
+
+      dynamicRouter.addRoute({ name: 'home', path: '/pages/home/index' })
+      await dynamicRouter.push('/pages/after-add-missing/index')
+      expect(warn).toHaveBeenCalledTimes(2)
+
+      dynamicRouter.clearRoutes()
+      await dynamicRouter.push('/pages/after-clear/index')
+      expect(warn).toHaveBeenCalledTimes(2)
+
+      warn.mockRestore()
+    })
+
+    it('stays silent in production NODE_ENV even when routes are registered and warnUnmatched is true', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      vi.stubEnv('NODE_ENV', 'production')
+      try {
+        setupNativeRouter()
+        const router = createRouter({
+          warnUnmatched: true,
+          routes: [{ name: 'home', path: '/pages/home/index' }],
+        })
+
+        await router.push('/pages/prod-missing/index')
+        await router.replace('/pages/prod-missing-2/index')
+
+        expect(warn).not.toHaveBeenCalled()
+      }
+      finally {
+        vi.unstubAllEnvs()
+        warn.mockRestore()
+      }
+    })
+  })
+
+  it('keeps duplicated failure.from pointing to an immutable snapshot of current displayed route after back navigation', async () => {
+    const pages: Array<{ route: string, options: Record<string, string> }> = [
+      { route: 'pages/home/index', options: { tab: 'feed' } },
+    ]
+    const navigateTo = vi.fn((options: any) => {
+      const [rawPath, rawSearch = ''] = String(options.url).replace(/^\/+/, '').split('?')
+      const query: Record<string, string> = {}
+      for (const pair of rawSearch.split('&').filter(Boolean)) {
+        const [key, value = ''] = pair.split('=')
+        query[key] = value
+      }
+      pages.push({ route: rawPath, options: query })
+      options.success?.({})
+    })
+    const navigateBack = vi.fn((options: any) => {
+      pages.pop()
+      options.success?.({})
+    })
+    const instance = {
+      __wevu: {},
+      [WEVU_HOOKS_KEY]: {},
+      router: {
+        switchTab: vi.fn(),
+        reLaunch: vi.fn(),
+        redirectTo: vi.fn(),
+        navigateTo,
+        navigateBack,
+      },
+    } as any
+
+    setCurrentInstance(instance)
+    setCurrentSetupContext({ instance, emit: vi.fn(), attrs: {}, slots: {} })
+    ;(globalThis as any).getCurrentPages = vi.fn(() => pages)
+
+    const afterCalls: Array<{ mode?: string, from: string, to?: string, failureType?: number }> = []
+    const router = createRouter({ rejectOnError: false })
+    router.afterEach((to, from, failure, context) => {
+      afterCalls.push({
+        mode: context?.mode,
+        from: from.fullPath,
+        to: to?.fullPath,
+        failureType: failure?.type,
+      })
+    })
+
+    expect(await router.push('/pages/detail/index?id=42')).toBeUndefined()
+    expect(await router.back()).toBeUndefined()
+    expect(router.currentRoute.fullPath).toBe('/pages/home/index?tab=feed')
+
+    // 回退后立即触发重复 push / replace，failure.from 指向当前已显示页且 mode 不是 back
+    const duplicatedPush = await router.push('/pages/home/index?tab=feed')
+    expect(isNavigationFailure(duplicatedPush, NavigationFailureType.duplicated)).toBe(true)
+    if (isNavigationFailure(duplicatedPush)) {
+      expect(duplicatedPush.from?.fullPath).toBe('/pages/home/index?tab=feed')
+      expect(duplicatedPush.from?.query).toEqual({ tab: 'feed' })
+    }
+
+    const duplicatedReplace = await router.replace('/pages/home/index?tab=feed')
+    expect(isNavigationFailure(duplicatedReplace, NavigationFailureType.duplicated)).toBe(true)
+    if (isNavigationFailure(duplicatedReplace)) {
+      expect(duplicatedReplace.from?.fullPath).toBe('/pages/home/index?tab=feed')
+    }
+
+    // hash-only 仍按既有契约 aborted 且 failure.from 指向当前已显示页
+    const hashOnly = await router.push('/pages/home/index?tab=feed#anchor')
+    expect(isNavigationFailure(hashOnly, NavigationFailureType.aborted)).toBe(true)
+    if (isNavigationFailure(hashOnly)) {
+      expect(hashOnly.from?.fullPath).toBe('/pages/home/index?tab=feed')
+    }
+
+    // 后续再次导航不得污染之前捕获的 failure.from 快照
+    expect(await router.push('/pages/profile/index')).toBeUndefined()
+    if (isNavigationFailure(duplicatedPush)) {
+      expect(duplicatedPush.from?.fullPath).toBe('/pages/home/index?tab=feed')
+      expect(duplicatedPush.from?.query).toEqual({ tab: 'feed' })
+    }
+
+    expect(afterCalls).toEqual([
+      { mode: 'push', from: '/pages/home/index?tab=feed', to: '/pages/detail/index?id=42', failureType: undefined },
+      { mode: 'back', from: '/pages/detail/index?id=42', to: '/pages/home/index?tab=feed', failureType: undefined },
+      { mode: 'push', from: '/pages/home/index?tab=feed', to: '/pages/home/index?tab=feed', failureType: NavigationFailureType.duplicated },
+      { mode: 'replace', from: '/pages/home/index?tab=feed', to: '/pages/home/index?tab=feed', failureType: NavigationFailureType.duplicated },
+      { mode: 'push', from: '/pages/home/index?tab=feed', to: '/pages/home/index?tab=feed#anchor', failureType: NavigationFailureType.aborted },
+      { mode: 'push', from: '/pages/home/index?tab=feed', to: '/pages/profile/index', failureType: undefined },
+    ])
+  })
 })

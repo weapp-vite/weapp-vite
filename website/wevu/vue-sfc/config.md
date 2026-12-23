@@ -177,6 +177,20 @@ export default defineConfig({
 - 页面若确实需要开启，请在页面内显式声明 `options.virtualHost`
 - 局部组件自己写的 `options.virtualHost` 优先级高于全局默认值
 
+## 微信 Skyline 页面的 `navigator` 提示
+
+在页面的 `<json>` 或 `definePageJson` 中显式设置 `renderer: 'skyline'`，且合并后仍生效时，编译器会检查原生 `navigator` 的直接子节点。微信 Skyline 将 [navigator](https://developers.weixin.qq.com/miniprogram/dev/component/navigator.html) 视为文本节点。如果直接放入 `view` 或 `button`，编译器会用 `WV1012` 标出文件、行和列。
+
+例如，把 `<navigator url="/pages/home/index"><view>首页</view></navigator>` 改为：
+
+```vue
+<template>
+  <navigator url="/pages/home/index"><text>首页</text></navigator>
+</template>
+```
+
+需要保留布局或按钮时，将它移到 `navigator` 外。提示不会改写模板或配置。仅从全局配置或默认值继承 Skyline 的页面、其他渲染器和非微信平台不触发此检查。
+
 ## `virtualHost` 与样式透传边界
 
 `virtualHost: true` 经常和 `styleIsolation: 'apply-shared'` 一起使用，但这两个配置解决的问题并不一样：

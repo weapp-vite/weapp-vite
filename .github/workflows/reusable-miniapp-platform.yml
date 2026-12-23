@@ -53,7 +53,7 @@ jobs:
   plan:
     name: Freeze complete suite plan
     needs: vm-admission
-    runs-on: ${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-pr-macos-vm","labels":"{0}"}}', inputs.runs_on)) || inputs.runs_on }}
+    runs-on: ${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-macos-ci","labels":"{0}"}}', inputs.runs_on)) || inputs.runs_on }}
     timeout-minutes: 15
     env:
       BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
@@ -184,7 +184,7 @@ jobs:
             output: .tmp/ide-dom-headless-aggregate/report.json
             artifact_path: .tmp/ide-dom-headless-aggregate
             artifact_name: ide-dom-headless-aggregate-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-${{ inputs.mode }}
-    runs-on: ${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-pr-macos-vm","labels":"{0}"}}', inputs.runs_on)) || inputs.runs_on }}
+    runs-on: ${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-macos-ci","labels":"{0}"}}', inputs.runs_on)) || inputs.runs_on }}
     timeout-minutes: 15
     env:
       BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
@@ -303,7 +303,7 @@ jobs:
       timing_artifact_name: timing-hmr-${{ inputs.runs_on }}-${{ inputs.node_version }}-${{ inputs.mode }}
     secrets: inherit
   bun-cli:
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event))) }}
     needs:
       - build
     name: Bun CLI (${{ matrix.bun-version }})

@@ -6,6 +6,23 @@ import { cleanupSourceRecoveryFixtures, marketplaceHook, mirrorHook, releasedPac
 
 afterEach(cleanupSourceRecoveryFixtures)
 
+it('blocks new intent preparation while a previously prepared release is incomplete', ({ signal }) => withSourceRecoveryFixture(signal, async (fixture) => {
+  const auto = { mode: 'auto' as const, sourceSha: null }
+  const planned = await fixture.runStage('plan', auto)
+  expect(planned).toMatchObject({ action: 'prepare', publish: false, done: ['plan'] })
+
+  await expect(fixture.runStage('verify', auto)).rejects.toThrow(
+    `Prepared releases must finish before consuming new intents:\n${releasedPackage.name}@${releasedPackage.version} (source ${fixture.sourceSha}); recover with repo release ci --mode publish --source-sha ${fixture.sourceSha}`,
+  )
+
+  expect(fixture.hooks).toEqual([])
+  expect(fixture.publishes).toEqual([])
+  expect(fixture.github.ensurePullRequest).not.toHaveBeenCalled()
+  expect(fixture.github.ensureTag).not.toHaveBeenCalled()
+  expect(fixture.checkpoint().state.complete).toBe(false)
+  expect(await fixture.intent()).toBe(fixture.originalIntent)
+}), 30_000)
+
 it('finishes an interrupted optional mirror without republishing or consuming newer intents', ({ signal }) => withSourceRecoveryFixture(signal, async (fixture) => {
   fixture.interruptMirror()
   for (const stage of ['plan', 'verify', 'prepare', 'upload', 'confirm', 'finalize'] as const) {
@@ -22,6 +39,7 @@ it('finishes an interrupted optional mirror without republishing or consuming ne
   const summary = JSON.parse(await readFile(path.join(fixture.cwd, 'pnpm-publish-summary.json'), 'utf8')) as { publishedPackages: { name: string, version: string }[] }
   expect(summary.publishedPackages).toEqual([releasedPackage])
   expect(await fixture.intent()).toBe(fixture.originalIntent)
+  expect(await fixture.sourceIntent()).toBe(fixture.originalSourceIntent)
 }), 30_000)
 
 it('resumes all six source recovery stages without duplicate publication or consuming current intents', ({ signal }) => withSourceRecoveryFixture(signal, async (fixture) => {
@@ -64,11 +82,22 @@ it('resumes all six source recovery stages without duplicate publication or cons
   })
   expect(await fixture.output()).toContain(`release-record=${final.releaseRecord}\ndocs-sites=["website"]\n`)
   expect(await fixture.intent()).toBe(fixture.originalIntent)
+  expect(await fixture.sourceIntent()).toBe(fixture.originalSourceIntent)
   expect(fixture.git('rev-parse', 'HEAD')).toBe(fixture.mainSha)
   expect(fixture.git('status', '--porcelain')).toBe('')
   expect((await stat(path.join(fixture.cwd, '.git/repoctl-release-ci/receipt.json'))).isFile()).toBe(true)
   await expect(stat(fixture.recoveryRoot)).rejects.toMatchObject({ code: 'ENOENT' })
 }), 30_000)
+
+it('rejects source recovery when the source still has an unconsumed intent for a prepared package', ({ signal }) => withSourceRecoveryFixture(signal, async (fixture) => {
+  await expect(fixture.runStage('plan')).rejects.toThrow(/pending intents/)
+
+  expect(fixture.hooks).toEqual([])
+  expect(fixture.publishes).toEqual([])
+  expect(fixture.checkpoint().state.complete).toBe(false)
+  expect(await fixture.intent()).toBe(fixture.originalIntent)
+  expect(await fixture.sourceIntent()).toBe(fixture.originalSourceIntent)
+}, marketplaceHook, releasedPackage.name), 30_000)
 
 it('emits portable declarations in the recovered quality checkout while reproducing the legacy .git failure', ({ signal }) => withSourceRecoveryFixture(signal, async (fixture) => {
   const legacy = emitFixtureDeclarations(path.join(fixture.cwd, '.git/legacy-probe'))

@@ -216,12 +216,12 @@ describe('dev module graph provider integration', () => {
       await vi.waitFor(() => {
         expect(structuralChange).toHaveBeenCalledWith({
           event: 'create',
-          file: createdDirectory,
+          file: normalizeSourceId(createdDirectory),
           kind: 'directory',
         })
         expect(structuralChange).toHaveBeenCalledWith({
           event: 'create',
-          file: createdInput,
+          file: normalizeSourceId(createdInput),
           kind: 'file',
         })
       })

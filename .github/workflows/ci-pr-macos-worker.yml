@@ -1,5 +1,5 @@
 name: PR macOS worker
-run-name: PR macOS worker source=${{ inputs.source-run-id }} attempt=${{ inputs.source-run-attempt }} lane=${{ inputs.lane }} race=${{ inputs.race-run-id }}
+run-name: PR macOS worker source=${{ inputs.source-run-id }} attempt=${{ inputs.source-run-attempt }} lane=${{ inputs.lane }} controller=${{ inputs.controller-run-id }}
 on:
   workflow_dispatch:
     inputs:
@@ -13,7 +13,7 @@ on:
         required: true
         type: choice
         options: [hosted, self-hosted]
-      race-run-id:
+      controller-run-id:
         required: true
         type: string
 permissions:
@@ -69,6 +69,7 @@ jobs:
     uses: ./.github/workflows/validate-ci-acceptance.yml
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
+      timeout_minutes: 60
   ci-vite-host-consumer:
     needs: plan
     if: ${{ fromJSON(needs.plan.outputs.pr_context).selections['ci-vite-host-consumer'] }}
@@ -81,6 +82,7 @@ jobs:
     uses: ./.github/workflows/validate-ci-vscode-extension.yml
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
+      timeout_minutes: 35
   native-addon-correctness:
     needs: plan
     if: ${{ fromJSON(needs.plan.outputs.pr_context).selections['native-addon-correctness'] }}

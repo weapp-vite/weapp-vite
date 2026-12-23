@@ -99,6 +99,7 @@ describe('manual PR workflow entry points', () => {
     const checkout = resolver.jobs.resolve.steps.find(step => step.uses?.startsWith('actions/checkout@'))
     expect(checkout.with.ref).toBe(expression('github.event.repository.default_branch'))
     expect(checkout.with['persist-credentials']).toBe(false)
+    expect(resolver.jobs.resolve.steps.find(step => step.uses === './.github/actions/setup-node').with['node-version']).toBe('lts')
     expect(resolver.permissions.statuses).toBe('write')
     const pending = resolver.jobs.resolve.steps.find(step => step.name === 'Publish manual PR status')
     expect(pending.if).toContain('always()')
@@ -113,6 +114,7 @@ describe('manual PR workflow entry points', () => {
     expect(report.jobs.report.if).toContain('head_repository.full_name == github.repository')
     expect(report.jobs.report.steps.find(step => step.uses?.startsWith('actions/checkout@')).with.ref)
       .toBe(expression('github.event.repository.default_branch'))
+    expect(report.jobs.report.steps.find(step => step.uses === './.github/actions/setup-node').with['node-version']).toBe('lts')
   })
 
   it('keeps manual status identities aligned with the profile registry', async () => {

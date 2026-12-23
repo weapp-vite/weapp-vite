@@ -1,0 +1,150 @@
+{
+  "name": "@wevu/echarts",
+  "type": "module",
+  "version": "0.1.1",
+  "description": "Apache ECharts component and runtime for Wevu mini programs and web",
+  "license": "MIT",
+  "homepage": "https://vite.weapp.dev/packages/wevu-echarts",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/weapp-vite/weapp-vite.git",
+    "directory": "packages-runtime/echarts"
+  },
+  "bugs": {
+    "url": "https://github.com/weapp-vite/weapp-vite/issues"
+  },
+  "keywords": [
+    "wevu",
+    "echarts",
+    "mini-program",
+    "miniprogram",
+    "chart",
+    "canvas"
+  ],
+  "sideEffects": [
+    "./components/**/*.vue"
+  ],
+  "repoctl": {
+    "packageCheck": {
+      "runtimeAssets": [
+        ".",
+        "./auto",
+        "./miniprogram/echarts"
+      ]
+    }
+  },
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./dist/index.mjs"
+    },
+    "./core": {
+      "types": "./dist/core.d.mts",
+      "import": "./dist/core.mjs"
+    },
+    "./auto": {
+      "types": "./types/auto.d.ts",
+      "import": "./dist/auto.mjs"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.mts",
+      "import": "./dist/vite.mjs"
+    },
+    "./diagnostics": {
+      "types": "./dist/diagnostics.d.mts",
+      "import": "./dist/diagnostics.mjs"
+    },
+    "./injection": {
+      "types": "./dist/injection.d.mts",
+      "import": "./dist/injection.mjs"
+    },
+    "./platform": {
+      "types": "./dist/platform.d.mts",
+      "import": "./dist/platform.mjs"
+    },
+    "./modules": {
+      "types": "./dist/registrations.d.mts",
+      "import": "./dist/registrations.mjs"
+    },
+    "./miniprogram/echarts": {
+      "types": "./types/miniprogram/echarts/index.d.cts",
+      "default": "./dist/miniprogram/echarts/index.cjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./types/index.d.ts",
+  "files": [
+    "README.md",
+    "components",
+    "dist",
+    "examples",
+    "src/append-config.ts",
+    "src/append-input.ts",
+    "src/append-queue.ts",
+    "src/appended.ts",
+    "src/platform/budget.ts",
+    "src/platform/canvas.ts",
+    "src/platform/echarts.ts",
+    "src/platform/events.ts",
+    "src/platform/export-mask.ts",
+    "src/platform/group-state.ts",
+    "src/platform/inspector.ts",
+    "src/platform/layers.ts",
+    "src/platform/pointer.ts",
+    "src/platform/pressure.ts",
+    "src/platform/preview-export.ts",
+    "src/platform/recovery.ts",
+    "src/platform/rotation.ts",
+    "src/types.ts",
+    "src/update.ts",
+    "types"
+  ],
+  "engines": {
+    "node": "^22.23.4 || ^24.22.1 || >=26.12.1"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "scripts": {
+    "dev": "tsdown -w",
+    "build": "tsdown && wv build --config weapp-vite.config.ts && node scripts/prepare-miniprogram-entry.mjs",
+    "test": "vitest run",
+    "test:size": "node --import tsx scripts/measure-size.ts",
+    "typecheck": "tsc --noEmit",
+    "test:types": "pnpm build && pnpm run test:types:check",
+    "test:types:check": "tsd --typings types/index.d.ts --files \"test-d/**/*.test-d.ts\"",
+    "lint": "eslint ."
+  },
+  "peerDependencies": {
+    "vite": "^8.0.0",
+    "vue": "^3.5.0",
+    "weapp-vite": "workspace:*",
+    "wevu": "workspace:*"
+  },
+  "dependencies": {
+    "echarts": "catalog:",
+    "oxc-parser": "catalog:"
+  },
+  "devDependencies": {
+    "esbuild": "catalog:",
+    "miniprogram-api-typings": "catalog:",
+    "tsd": "catalog:",
+    "tsdown": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:tilde",
+    "vue": "catalog:",
+    "weapp-vite": "workspace:*",
+    "wevu": "workspace:*"
+  },
+  "tsd": {
+    "compilerOptions": {
+      "module": "NodeNext",
+      "moduleResolution": "NodeNext"
+    }
+  }
+}

@@ -145,8 +145,8 @@ async function verifyNativeCore(context: TestContext, options: { network?: boole
       action: 'cold-start the independent subpackage as the initial page',
       nodes: [
         { selector: '#route', text: 'independent-subpackage' },
-        { selector: '#prelude-log-count', text: '1' },
-        { selector: '.prelude-log-item', count: 1, text: 'app.prelude.ts:/app.prelude.ts' },
+        { selector: '#prelude-log-count', text: '0' },
+        { selector: '.prelude-log-item', count: 0 },
         ...Object.entries(NATIVE_REQUEST_RUNTIME).map(([name, type]) => ({ selector: `#runtime-${name}`, text: `${name}=${type}` })),
       ],
     },
@@ -176,19 +176,19 @@ async function verifyNativeCore(context: TestContext, options: { network?: boole
       ],
       nodes: [
         { selector: '#route', text: 'main' },
-        { selector: '#prelude-log-count', text: '1' },
-        { selector: '.prelude-log-item', count: 1, text: 'app.prelude.ts:/app.prelude.ts' },
+        { selector: '#prelude-log-count', text: '0' },
+        { selector: '.prelude-log-item', count: 0 },
         ...Object.entries(NATIVE_REQUEST_RUNTIME).map(([name, type]) => ({ selector: `#runtime-${name}`, text: `${name}=${type}` })),
       ],
     },
     {
       id: 'normal-subpackage',
       route: ROUTES[1]!.route,
-      action: 'load the normal subpackage and inspect its scoped prelude',
+      action: 'load the normal subpackage and confirm the usage-mode prelude stayed unused',
       nodes: [
         { selector: '#route', text: 'normal-subpackage' },
-        { selector: '#prelude-log-count', text: '1' },
-        { selector: '.prelude-log-item', count: 1, text: 'app.prelude.ts:/app.prelude.ts' },
+        { selector: '#prelude-log-count', text: '0' },
+        { selector: '.prelude-log-item', count: 0 },
       ],
     },
     ...(options.network
@@ -233,13 +233,10 @@ async function verifyNativeCore(context: TestContext, options: { network?: boole
       __appPreludeMainPageLoads__?: number
       __appPreludeIndependentPageLoads__?: number
     }).__appPreludeIndependentPageLoads__)).toBe(1)
+    // usage 模式不会执行自定义 Prelude，冷启动后不得留下 Prelude 运行时状态。
     expect(await miniProgram.evaluate(() => (globalThis as typeof globalThis & {
       __appPreludeRuntimeState__?: { fetch: string, url: string, webRuntimeInstalled: boolean }
-    }).__appPreludeRuntimeState__)).toEqual(expect.objectContaining({
-      fetch: 'function',
-      url: 'function',
-      webRuntimeInstalled: false,
-    }))
+    }).__appPreludeRuntimeState__)).toBeUndefined()
     expect(await independentPage.data('requestRuntime')).toEqual(NATIVE_REQUEST_RUNTIME)
 
     // 独立分包冷启动后，reLaunch 销毁旧 webview 可能让 DevTools 延迟投递 routeDone 到已不存在的页面。

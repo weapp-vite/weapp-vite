@@ -63,3 +63,37 @@ it('resolves the navigation target only once per replace', async () => {
 
   expect(resolveCalls).toHaveLength(1)
 })
+
+it('resolves the navigation target only once per push/replace when caseSensitive is false and canonicalizes path', async () => {
+  setupRouterEnv()
+  const pushedTargets: string[] = []
+  const router = createRouter({
+    caseSensitive: false,
+    routes: [
+      {
+        name: 'other',
+        path: '/pages/Other/index',
+      },
+    ],
+    history: {
+      create: () => ({
+        push: (to) => {
+          pushedTargets.push(to.fullPath)
+        },
+        replace: (to) => {
+          pushedTargets.push(to.fullPath)
+        },
+      }),
+    },
+  })
+
+  await router.push('/pages/other/index?from=push')
+  expect(resolveCalls).toHaveLength(1)
+
+  await router.replace('/pages/OTHER/INDEX?from=replace')
+  expect(resolveCalls).toHaveLength(2)
+  expect(pushedTargets).toEqual([
+    '/pages/Other/index?from=push',
+    '/pages/Other/index?from=replace',
+  ])
+})

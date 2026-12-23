@@ -41,6 +41,8 @@ export class WeappPicker extends BaseElement {
   #draftValue: unknown
   #initialValue: unknown
   #initialValueCaptured = false
+  #externalKey: unknown
+  #openMode?: ReturnType<typeof resolvePickerMode>
   #backdrop?: HTMLDivElement
   #panel?: HTMLDivElement
   #editors?: HTMLDivElement
@@ -126,6 +128,7 @@ export class WeappPicker extends BaseElement {
     if (this.disabled || this.#open || !this.#backdrop) {
       return
     }
+    this.#openMode = resolvePickerMode(this.getAttribute('mode'))
     this.#draftValue = clonePickerValue(this.#committedValue)
     this.#renderEditors()
     this.#backdrop.hidden = false
@@ -180,13 +183,26 @@ export class WeappPicker extends BaseElement {
   #syncExternalValue() {
     const mode = resolvePickerMode(this.getAttribute('mode'))
     const external = this.value
-    if (mode === 'selector') {
-      const columns = resolvePickerColumns(this.range, mode, this.getAttribute('range-key') ?? undefined)
-      this.#committedValue = normalizePickerIndex(external, columns[0]!.length)
+    const externalKey = Array.isArray(external) ? external.join() : external
+    const externalUnchanged = externalKey === this.#externalKey
+    this.#externalKey = externalKey
+    const selectorMode = mode === 'selector'
+    const multiSelectorMode = mode === 'multiSelector'
+    const columns = selectorMode || multiSelectorMode
+      ? resolvePickerColumns(this.range, mode, this.getAttribute('range-key') ?? undefined)
+      : []
+    const lengths = columns.map(column => column.length)
+    if (this.#open && multiSelectorMode && mode === this.#openMode && externalUnchanged) {
+      this.#committedValue = normalizePickerIndexes(this.#committedValue, lengths)
+      this.#draftValue = normalizePickerIndexes(this.#draftValue, lengths)
+      this.#renderEditors()
+      return
     }
-    else if (mode === 'multiSelector') {
-      const columns = resolvePickerColumns(this.range, mode, this.getAttribute('range-key') ?? undefined)
-      this.#committedValue = normalizePickerIndexes(external, columns.map(column => column.length))
+    if (selectorMode) {
+      this.#committedValue = normalizePickerIndex(external, lengths[0]!)
+    }
+    else if (multiSelectorMode) {
+      this.#committedValue = normalizePickerIndexes(external, lengths)
     }
     else if (mode === 'date') {
       this.#committedValue = typeof external === 'string' && external
@@ -201,6 +217,13 @@ export class WeappPicker extends BaseElement {
     }
     if (this.#open) {
       this.#draftValue = clonePickerValue(this.#committedValue)
+      const range = this.range as unknown[]
+      const compatible = mode === 'multiSelector'
+        ? Array.isArray(range) && range.every(Array.isArray)
+        : mode !== 'selector' || !Array.isArray(range?.[0])
+      if (compatible) {
+        this.#openMode = mode
+      }
       this.#renderEditors()
     }
   }
@@ -244,6 +267,7 @@ export class WeappPicker extends BaseElement {
     }
     this.#backdrop.hidden = true
     this.#open = false
+    this.#openMode = undefined
     if (cancelled) {
       dispatchMiniProgramEvent(this, 'cancel', {})
     }

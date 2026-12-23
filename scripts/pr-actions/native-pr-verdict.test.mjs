@@ -40,7 +40,6 @@ function fixture(selected = ['ci', 'ci-performance'], documentationOnly = false)
     documentationChecks: [],
   }
   const needs = {
-    macos: { result: documentationOnly ? 'skipped' : 'success' },
     approval: { result: 'success' },
     plan: { result: 'success' },
     ...Object.fromEntries(names.map(name => [name, { result: context.selections[name] ? 'success' : 'skipped' }])),
@@ -86,7 +85,7 @@ describe('native PR frozen snapshot verdict', () => {
     }
   })
 
-  it.each(['approval', 'plan', 'ci', 'ci-performance', 'macos'])('requires selected job %s to succeed', (name) => {
+  it.each(['approval', 'plan', 'ci', 'ci-performance'])('requires selected job %s to succeed', (name) => {
     for (const result of ['failure', 'cancelled', 'skipped', 'neutral', 'pending', '', null, undefined, true, 1]) {
       const state = fixture()
       state.needs[name].result = result
@@ -219,6 +218,17 @@ describe('deferred job declaration', () => {
 })
 
 describe('native PR verdict CLI', () => {
+  it('keeps stale-base evidence as a neutral terminal result', async () => {
+    const { context } = fixture()
+    context.preflightStatus = 'STALE_BASE'
+    const result = await execute(process.execPath, [script], {
+      env: { ...process.env, PR_FROZEN_CONTEXT: JSON.stringify(context), PR_NEEDS_JSON: '{}' },
+    })
+    expect(result.stderr).toBe('')
+    expect(result.stdout).toContain('PR snapshot evidence retained')
+    expect(result.stdout).toContain(`frozen base ${context.baseSha}`)
+  })
+
   it.each([false, true])('runs the real entry for documentationOnly=%s', async (documentationOnly) => {
     const { context, needs } = fixture(documentationOnly ? [] : ['ci'], documentationOnly)
     const result = await execute(process.execPath, [script], { env: { ...process.env, PR_FROZEN_CONTEXT: JSON.stringify(context), PR_NEEDS_JSON: JSON.stringify(needs) } })

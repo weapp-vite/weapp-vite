@@ -3,9 +3,9 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'pathe'
 import { build } from 'vite'
 import { expect, it } from 'vitest'
+import { waitForAssetBuild } from '../../../test/helpers/watchFixture'
 import { weapp } from '../../vite'
 import { createSubpackageOutputFixture } from './nativeFixture'
-import { waitForAssetBuild } from './watchFixture'
 
 it('moves a watched image as consumers change and removes stale outputs', async () => {
   const fixture = await createSubpackageOutputFixture()

@@ -1,61 +1,49 @@
-# Self-hosted macOS PR runners
+# 本机 macOS ARM64 runner
 
-## 调度方式
+## 任务路由
 
-`ci-pr.yml` 保留 Ubuntu 和 Windows 工作，并等待 macOS 竞速结果。默认分支上的可信 controller 读取已审批 PR 的冻结上下文，再启动 `ci-pr-macos-worker.yml`。外部贡献者只启动 GitHub-hosted macOS worker。PR 作者为 `sonofmagic`、`daguanren21` 或 `Airkro` 时，同时启动 hosted 和 self-hosted worker。任一完整 worker 成功后，controller 取消另一条通道。通道失败时会继续等待另一条通道，两个通道都失败才使 PR 失败。
+PR CI 先在 GitHub-hosted runner 上冻结并审核目标。只有 PR 作者属于 `sonofmagic`、`daguanren21`、`Airkro` 且 PR head 来自本仓库时，默认分支 controller 才会派发一个本机 macOS lane。该 lane 是必需检查，不与 GitHub-hosted lane 竞速，也没有自动 hosted fallback。本机 runner 离线或拥堵会让检查失败或超时，维护者恢复后重跑。
 
-self-hosted 通道覆盖 PR CI 调用的全部 macOS 检查。每个工作在一台独立的一次性 macOS VM 中运行，工作完成或取消后销毁 VM。两台宿主各自最多运行一台 VM。VM 尚未启动或排队时，hosted 通道已同步开始，因此 hosted 成功可直接结束竞速。
+Fork PR 和其他作者的 PR 只派发 GitHub-hosted `macos-15` lane。Intel `darwin-x64` 原生插件检查继续使用 `macos-15-intel`。本机 macOS 27 ARM64 负责 `darwin-arm64` 和选中 PR profile 中的 macOS 检查。
 
-Intel `darwin-x64` 原生插件验证仍由 GitHub-hosted Intel macOS runner 执行一次。self-hosted ARM 通道承担 `darwin-arm64`，不重复启动 Intel 任务。
+默认分支上的 schedule 和没有 PR 输入的手动任务使用稳定标签 `wv-macos-vm-ci`。宿主只接受仓库默认分支的 `schedule` 与 `workflow_dispatch` run，并且只为策略列出的 workflow 创建 JIT runner。手动指向 PR 的验证维持 hosted macOS 路径。
 
-Controller 只从 GitHub API 的 PR 作者、当前 PR head/base、源 workflow、审批 job、worker run 和默认分支 controller 验证身份。runner admission 再次校验 worker 后才接受唯一的 worker 专属标签。artifact 内容不能授予 self-hosted 准入。
+## Runner group
 
-## Runner group 配置
+组织 runner group 名为 `weapp-vite-macos-ci`，策略见 [macOS runner policy](../.github/macos-runners.json)。group 只选择 `weapp-vite/weapp-vite`，并限制到策略中的 PR worker、默认分支入口和 reusable workflow。runner 不加入组织默认 group。
 
-专用组织 runner group 名为 `weapp-vite-pr-macos-vm`，策略来自 [macOS runner policy](../.github/macos-runners.json)。group 只选择 `weapp-vite/weapp-vite` 仓库，只允许策略列出的六个直接定义 VM runner jobs 的 reusable workflow。既有 runner 和 group 保持原样。
-
-用拥有组织 self-hosted runner 管理权限及仓库 Actions 只读权限的 `gh` 登录执行预览：
+先预览，再应用并记录 group ID：
 
 ```sh
 node scripts/ci/configure-macos-runner-group.mjs
-```
-
-检查输出的仓库、workflow、public-repository 设置与现有配置后，应用并记录输出的 group ID：
-
-```sh
 node scripts/ci/configure-macos-runner-group.mjs --apply
 export CI_MACOS_RUNNER_GROUP_ID=<输出的 group ID>
 ```
 
-脚本会在写入后读取 group 策略和仓库范围并逐项核验。两台宿主都必须设置相同的 `CI_MACOS_RUNNER_GROUP_ID`。组策略与仓库范围漂移时，宿主停止接单。
+脚本写入后会读回核验 workflow 限制、公开仓库设置和唯一仓库范围。宿主每次接单前也会核验相同策略。
 
-## 宿主与 VM 镜像
+## VM 与宿主
 
-每台宿主需要 Apple Silicon macOS、已安装并认证的 Tart、Node.js、`gh`，以及能读取 Actions run/artifact 和 PR、管理组织 runner 的短时效 token。建议使用有相应最小权限的 GitHub App installation token，通过进程环境变量 `GH_TOKEN` 提供。不要把该 token 写入 VM 镜像或 guest 环境。
+宿主要求 Apple Silicon macOS、Tart、Node.js、`gh` 以及组织 runner 管理和仓库 Actions/PR 只读权限。host token 只留在宿主进程，不能传入 guest。推荐用短时效 GitHub App installation token 作为 `GH_TOKEN`。
 
-准备一份版本固定并发布到 GHCR 的 ARM64 Tart 镜像，以不可变 digest 引用：
+`CI_MACOS_VM_TEMPLATES` 以逗号分隔一到两台已准备完成、保持停止的 macOS 27 ARM64 Tart 模板。模板须含普通用户 `ci` 和 `/Users/ci/actions-runner`，`ci` 不属于 `admin`，没有 sudo。开发账户可保留，但其 home 目录必须对 `ci` 不可遍历。模板中不得保存 runner 注册凭据、宿主挂载或 CI token。
+
+宿主为每个 job 创建一个 Tart copy-on-write clone，runner 以 JIT 单 job 身份启动，job 结束后删除 VM 与 runner 注册。最多同时启动两台副本。每个任务都从停止的模板重新克隆，避免保留先前 job 的工作区和缓存。
+
+启动宿主：
 
 ```sh
-export CI_MACOS_VM_IMAGE=ghcr.io/<组织>/<镜像>@sha256:<64位摘要>
+export CI_MACOS_VM_TEMPLATES='template-one,template-two'
+export CI_MACOS_RUNNER_GROUP_ID=<组织 runner group ID>
 node scripts/ci/macos-vm-host.mjs
 ```
 
-宿主进程持续轮询 self-hosted worker 的 queued job。可以使用 launchd 管理进程，并为两台机器分别设置私有状态目录 `CI_MACOS_STATE_DIR`。默认状态目录为 `~/.local/state/weapp-vite-macos-ci`。状态目录和锁文件包含 runner、VM 与 job 标识，权限为当前用户专用。崩溃后的锁会保留，先阅读 `host.lock/owner.json`，只回收记录中的 VM 和 runner，再清除对应锁目录。不要按名称批量删除 Tart VM 或组织 runner。
+VM 使用 Tart Softnet，仅允许公网 IPv4，并显式阻断宿主和保留地址。不要配置桥接网络、共享目录、剪贴板或网络放行项。Softnet 需要宿主管理员授权。runner JIT 配置只通过标准输入送入 guest。
 
-每个 VM 镜像必须满足以下条件：
+宿主默认每 15 秒轮询排队任务。可用 launchd 在用户登录后运行宿主，状态目录默认是 `~/.local/state/weapp-vite-macos-ci`。锁目录记录 owner、VM、runner 和 job ID，权限仅当前用户可读。崩溃后先检查 `host.lock/owner.json`，只回收其中记录的资源，不按名称批量删除 VM 或 runner。
 
-- 包含固定版本的 GitHub Actions runner，安装位置为 `/Users/ci/actions-runner`，并预装 CI 所需 Git、Node/pnpm、Xcode、Rust 与原生构建工具。
-- runner 用户 `ci` 是普通用户，不属于 `admin`，没有免密码 sudo。
-- guest 无 IPv6 网络地址，不包含 Apple ID、登录钥匙串、SSH 私钥、个人文件、开发凭据或宿主挂载。
-- VSCode 扩展 smoke 所需的 GUI 与登录会话可以在镜像中自动启动。
-- 首次安装 runner 和工具后制作只读基线镜像。宿主每次克隆此镜像，任务结束删除克隆。
+## 验证与停用
 
-宿主通过 Tart Softnet 网络启动 VM，并阻断宿主 IPv4 地址及本地、链路本地和特殊用途网段。不要添加共享目录、桥接网络或网络放行参数。VM 仍需访问公开 CI 依赖和 GitHub 服务。宿主 token 只留在宿主进程。runner JIT 配置仅通过 stdin 发送到 guest。
+启用后逐项验证八个 macOS PR profile、默认分支主线 job、fork PR 的 hosted lane，以及 runner 成功、失败、取消和离线时的清理/失败行为。镜像或宿主升级后重复验证。
 
-首次启用前在隔离的测试 PR 上逐项验证所有八个 PR macOS profile，并确认成功、失败和取消都能删除 VM 和 ephemeral runner。确认 GitHub-hosted 通道能在宿主离线时完成检查。检查 Actions 日志中没有 token 或 JIT 配置。镜像或宿主升级后重复此验证。
-
-## 回滚
-
-在两台宿主上停止 `macos-vm-host.mjs` 轮询，等待或取消当前 self-hosted worker。保留 hosted worker 和原有 runner group。若需禁用竞速，可在默认分支关闭 `ci-pr-macos-race.yml` 的 workflow_run 触发器，并恢复 `ci-pr.yml` 中 macOS 矩阵路径。取消 controller 时，它会清理同一源 PR attempt 的 worker。
-
-当前代码与 runner group 策略不依赖两台宿主在线。未配置 group 或镜像时，self-hosted lane 会等待 runner，hosted lane 可先完成并取消该 lane。
+停用时先停止宿主调度并等待当前 job 完成，再从 runner group 移除本机 runner。PR controller 文件是 `ci-pr-macos-controller.yml`。停止宿主不会改动 GitHub-hosted macOS lane。

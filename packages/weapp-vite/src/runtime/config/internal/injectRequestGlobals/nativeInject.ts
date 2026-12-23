@@ -18,19 +18,6 @@ export const WEB_RUNTIME_INJECT_VIRTUAL_ID = 'virtual:weapp-vite-web-runtime:bin
 export const WEB_RUNTIME_INJECT_RESOLVED_ID = 'weapp-vite:web-runtime:bindings'
 export const WEB_RUNTIME_GLOBAL_VIRTUAL_PREFIX = 'virtual:weapp-vite-web-runtime:global:'
 export const WEB_RUNTIME_GLOBAL_RESOLVED_PREFIX = 'weapp-vite:web-runtime:global:'
-export const WEB_RUNTIME_APP_PRELUDE_VIRTUAL_ID = 'virtual:weapp-vite-web-runtime:app-prelude'
-export const WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID = 'weapp-vite:web-runtime:app-prelude.js'
-export const WEB_RUNTIME_APP_PRELUDE_STARTUP_VIRTUAL_ID = 'virtual:weapp-vite-web-runtime:app-prelude-startup'
-export const WEB_RUNTIME_APP_PRELUDE_STARTUP_RESOLVED_ID = 'weapp-vite:web-runtime:app-prelude-startup'
-export const WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME = 'weapp-vendors/web-runtime-app-prelude.js'
-
-/**
- * native 自定义 App Prelude 分组规则的优先级。
- * 不变量：大于 0（默认分组不显式设优先级），保证自定义前置脚本先于默认 advanced-chunk 分组独立成块。
- * 精确绑定与桥接的分包交给打包器自然分组，不强制额外 vendor。
- * 升级 Rolldown 的 codeSplitting 语义时必须复验该不变量。
- */
-export const NATIVE_APP_PRELUDE_CHUNK_PRIORITY = 91
 
 export interface WebRuntimeNativeInject {
   inject: Record<string, string | [string, string]>

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, 
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createLogicalEntryId, createSidecarModuleId } from '../../moduleGraph/protocol'
 import { observeBundlerScriptInput } from './bundlerSourceInput'
 import { observeCompilerInputs } from './sourceSnapshot'
 
@@ -43,6 +44,19 @@ describe('bundler input path identity', () => {
 
     expect(observe).toHaveBeenCalledExactlyOnceWith(files[0], 'delivered input')
     expect(native).toHaveBeenCalledExactlyOnceWith(id.replaceAll('\\', '/'))
+  })
+
+  it('observes the real script, not generated logical entry and sidecar wrappers', () => {
+    const { files, owner, observe } = fixture()
+    const file = files[0]!
+    const entry = createLogicalEntryId(file, 'page')
+    const sidecar = createSidecarModuleId(file, files[1]!, 'using-component')
+    const native = vi.spyOn(realpathSync, 'native')
+    observeBundlerScriptInput(owner, 'entry wrapper', entry)
+    observeBundlerScriptInput(owner, 'sidecar wrapper', sidecar)
+    expect(native).not.toHaveBeenCalled()
+    observeBundlerScriptInput(owner, 'actual script', file)
+    expect(observe).toHaveBeenCalledExactlyOnceWith(file, 'actual script')
   })
 
   it('releases successful identities before the next alias replacement or deletion', () => {

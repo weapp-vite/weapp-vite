@@ -71,7 +71,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-node
         with:
-          node-version: lts-1
+          node-version: lts
       # 手动补报先解析输入模式与来源运行，后续步骤只调用与该模式对应的发布器。
       - name: Resolve manual report mode
         id: mode

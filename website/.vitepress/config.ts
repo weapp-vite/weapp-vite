@@ -357,6 +357,12 @@ const blogSidebarItems: DefaultTheme.SidebarItem[] = [
   },
 ]
 
+const wevuExtensionItems: DefaultTheme.SidebarItem[] = [
+  { text: '@wevu/hooks', link: '/packages/wevu-hooks' },
+  { text: '@wevu/echarts', link: '/packages/wevu-echarts' },
+  { text: '@wevu/pixijs', link: '/packages/wevu-pixijs' },
+]
+
 const packagesSidebarItems: DefaultTheme.SidebarItem[] = [
   {
     text: '快速开始',
@@ -404,8 +410,7 @@ const packagesSidebarItems: DefaultTheme.SidebarItem[] = [
       { text: '@wevu/json-render（实验）', link: '/packages/wevu-json-render' },
       { text: '@wevu/json-render-components', link: '/packages/wevu-json-render-components' },
       { text: '@wevu/query', link: '/packages/wevu-query' },
-      { text: '@wevu/hooks', link: '/packages/wevu-hooks' },
-      { text: '@wevu/pixijs', link: '/packages/wevu-pixijs' },
+      ...wevuExtensionItems,
       { text: '@wevu/web-apis', link: '/packages/wevu-web-apis' },
       { text: '@weapp-vite/react', link: '/packages/react' },
       { text: '@weapp-vite/glass-easel-web-adapter', link: '/packages/glass-easel-web-adapter' },
@@ -493,6 +498,11 @@ const wevuSidebarItems: DefaultTheme.SidebarItem[] = [
       { text: '示例', link: '/wevu/vue-sfc/examples' },
       { text: '调试与排错', link: '/wevu/vue-sfc/troubleshoot' },
     ],
+  },
+  {
+    text: 'Wevu 扩展包',
+    collapsed: false,
+    items: wevuExtensionItems,
   },
   {
     text: 'Namespace 导出',

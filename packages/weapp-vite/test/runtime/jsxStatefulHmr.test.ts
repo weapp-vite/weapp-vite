@@ -140,7 +140,7 @@ export default defineComponent({data(){return {count:0}},methods:{increment(){th
     }
     await fs.ensureDir(path.dirname(source))
     await fs.ensureDir(path.join(cwd, 'src/components'))
-    await fs.ensureSymlink(path.join(root, 'node_modules'), path.join(cwd, 'node_modules'), 'junction')
+    await fs.symlink(path.join(root, 'node_modules'), path.join(cwd, 'node_modules'), 'junction')
     await fs.writeJSON(path.join(cwd, 'package.json'), { name: 'jsx-stateful-probe', type: 'module' })
     await fs.writeJSON(path.join(cwd, 'project.config.json'), { appid: 'wx123', miniprogramRoot: 'dist/' })
     await fs.writeJSON(path.join(cwd, 'project.private.config.json'), { setting: { compileHotReLoad: true } })

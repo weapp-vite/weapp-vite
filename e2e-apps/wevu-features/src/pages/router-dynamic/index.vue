@@ -1,8 +1,31 @@
 <script setup lang="ts">
 import { ref } from 'wevu'
-import { isNavigationFailure, NavigationFailureType, useRouter } from 'wevu/router'
+import {
+  createRouter,
+  createScrollRestoration,
+  isNavigationFailure,
+  NavigationFailureType,
+  onBeforeRouteLeave,
+  onBeforeRouteUpdate,
+  useRouter,
+} from 'wevu/router'
 
 const router = useRouter()
+
+let probeGuardMode: 'off' | 'block-leave' | 'block-update' = 'off'
+const componentGuardTrace: string[] = []
+onBeforeRouteLeave((to, from) => {
+  if (probeGuardMode === 'block-leave') {
+    componentGuardTrace.push(`leave:${from.path}->${to.path}`)
+    return false
+  }
+})
+onBeforeRouteUpdate((to, from) => {
+  if (probeGuardMode === 'block-update') {
+    componentGuardTrace.push(`update:${from.fullPath}->${to.fullPath}`)
+    return false
+  }
+})
 
 const baseRoutesSummary = ref('pending')
 const addRemoveSummary = ref('pending')
@@ -109,6 +132,101 @@ async function runE2E() {
   guardSummary.value = `${blockOk ? 'block-ok' : 'block-bad'}|${errorOk ? 'error-ok' : 'error-bad'}|after=${afterEachCount}`
   errorSummary.value = errorMessages.join('|') || 'none'
 
+  // 真实页面上下文验证 onBeforeRouteLeave / onBeforeRouteUpdate 程序化拦截
+  componentGuardTrace.length = 0
+  let componentLeaveOk = false
+  let componentUpdateOk = false
+  try {
+    probeGuardMode = 'block-leave'
+    const leaveFailure = await router.push('/pages/router-showcase/index')
+    componentLeaveOk = isNavigationFailure(leaveFailure, NavigationFailureType.aborted)
+      && componentGuardTrace.includes('leave:pages/router-dynamic/index->pages/router-showcase/index')
+
+    probeGuardMode = 'block-update'
+    const updateFailure = await router.push('/pages/router-dynamic/index?v5=1')
+    componentUpdateOk = isNavigationFailure(updateFailure, NavigationFailureType.aborted)
+      && componentGuardTrace.includes('update:/pages/router-dynamic/index->/pages/router-dynamic/index?v5=1')
+  }
+  finally {
+    probeGuardMode = 'off'
+  }
+
+  // 验证 caseSensitive: false + routeParsers + warnUnmatched + createScrollRestoration 交叉行为
+  const v5PushUrls: string[] = []
+  const v5Router = createRouter({
+    rejectOnError: false,
+    caseSensitive: false,
+    warnUnmatched: true,
+    history: {
+      syncWithNative: false,
+      create: () => ({
+        push(to) {
+          v5PushUrls.push(to.fullPath)
+        },
+        replace(to) {
+          v5PushUrls.push(to.fullPath)
+        },
+      }),
+    },
+    routes: [
+      { name: 'v5Item', path: '/pages/V5Item/:id' },
+    ],
+    routeParsers: {
+      v5Item: {
+        params: {
+          id: {
+            required: true,
+            get(value) {
+              if (!value || !value.startsWith('i')) {
+                throw new Error('bad-v5-id')
+              }
+              return Number(value.slice(1))
+            },
+            set: (id: number) => `i${id}`,
+          },
+        },
+        query: {
+          page: {
+            get: value => Number(value?.slice(1)),
+            set: (page: number) => `p${page}`,
+            default: 1,
+          },
+          tag: {
+            get: value => Number(value?.slice(1)),
+            set: (tag: number) => `t${tag}`,
+          },
+        },
+      },
+    },
+  })
+  const v5Resolved = v5Router.resolve('/PAGES/v5item/i7?tag=t9')
+  await v5Router.push({ name: 'v5Item', params: { id: 8 }, query: { tag: 3 } })
+  let requiredErrorCaught = false
+  try {
+    v5Router.resolve('/pages/V5Item/bad')
+  }
+  catch (err) {
+    requiredErrorCaught = err instanceof Error && err.message === 'bad-v5-id'
+  }
+  const v5Scroll = createScrollRestoration({ router: v5Router })
+  const v5ScrollAutomatic = typeof v5Scroll.automatic === 'boolean'
+  v5Scroll.dispose()
+
+  const v5UpgradesOk = v5Router.options.caseSensitive === false
+    && v5Router.options.warnUnmatched === true
+    && v5Resolved.name === 'v5Item'
+    && v5Resolved.path === 'pages/V5Item/i7'
+    && v5Resolved.fullPath === '/pages/V5Item/i7?tag=t9'
+    && v5Resolved.params.id === 7
+    && v5Resolved.query.tag === 9
+    && v5Resolved.query.page === 1
+    && v5PushUrls[0] === '/pages/V5Item/i8?tag=t3'
+    && v5Router.currentRoute.params.id === 8
+    && v5Router.currentRoute.query.tag === 3
+    && v5Router.currentRoute.query.page === 1
+    && requiredErrorCaught
+    && v5ScrollAutomatic
+
   const checks = {
     baseRoutesOk: baseRoutesSummary.value.includes('/pages/router-dynamic/index'),
     addRemoveOk: addRemoveSummary.value.includes('/router-dynamic/parent/5/child/metrics?from=dynamic')
@@ -122,6 +240,9 @@ async function runE2E() {
       && guardSummary.value.includes('error-ok')
       && guardSummary.value.includes('after=2'),
     errorOk: errorSummary.value.includes('guard-fail-intentional'),
+    componentLeaveOk,
+    componentUpdateOk,
+    v5UpgradesOk,
   }
 
   const ok = Object.values(checks).every(Boolean)

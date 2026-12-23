@@ -12,6 +12,7 @@ import { createStatefulHmrServerState, transitionStatefulHmrServer } from './ser
 
 const endpointPath = '/__weapp_vite_stateful_hmr__'
 const pollTimeout = 25_000
+const publishedBatchExecutionTimeout = 8_000
 // 真实 DevTools 在高内存占用时可能需要一个完整的页面重载预算来确认旧产物。
 const classicReloadTimeout = 90_000
 
@@ -33,6 +34,16 @@ interface PendingPoll {
   timeout: ReturnType<typeof setTimeout>
 }
 
+interface ClassicReloadRegistration {
+  currentBuild: boolean
+  pendingBuild: boolean
+  currentSession: boolean
+  retiredSession: boolean
+  hasPage: boolean
+  appLoaded: boolean
+  pageLoaded: boolean
+}
+
 export class StatefulHmrTransport {
   private state = createStatefulHmrServerState(createId())
   private readonly token = createId()
@@ -45,8 +56,16 @@ export class StatefulHmrTransport {
   private classicReload?: ReturnType<typeof Promise.withResolvers<void>>
   private classicReloadConfirmed = false
   private classicPendingBuildId?: string
+  private classicReloadRegistrations = 0
+  private classicReloadRegistration: ClassicReloadRegistration | null = null
   private publishedVersion = 0
   private clientExecutedVersion = 0
+  private publishedBatchWatchdog?: {
+    buildId: string
+    targetVersion: number
+    timer: ReturnType<typeof setTimeout>
+  }
+
   private initialReady = false
   // 通知和拉取共用 update.js；收到执行结果之前，不能让下一次写入覆盖拉取载荷。
   private publicationChain: Promise<void> = Promise.resolve()
@@ -92,6 +111,7 @@ export class StatefulHmrTransport {
 
   close(): void {
     this.closed = true
+    this.clearPublishedBatchWatchdog()
     this.classicReload?.reject(new Error('Stateful HMR transport closed during classic reload'))
     this.cancelPendingDeliveries()
     this.respondToAll({ type: this.retired ? 'retired' : 'rebuilding' })
@@ -101,6 +121,7 @@ export class StatefulHmrTransport {
     // 退役发生在写盘期间时，IDE 可能已经读到了下一代控制脚本。
     this.classicPendingBuildId ??= this.pendingBuildId
     this.retired = true
+    this.clearPublishedBatchWatchdog()
     this.cancelPendingDeliveries()
     this.respondToAll({ type: 'retired' })
   }
@@ -113,7 +134,11 @@ export class StatefulHmrTransport {
     if (this.classicReloadConfirmed) {
       reload.resolve()
     }
-    const deadline = setTimeout(() => reload.reject(new Error('[weapp-vite] IDE 未确认旧 AppService 产物已加载，停止 classic 发布。')), classicReloadTimeout)
+    const deadline = setTimeout(() => reload.reject(new Error(`[weapp-vite] IDE 未确认旧 AppService 产物已加载，停止 classic 发布。 handoff=${JSON.stringify({
+      hasLoadedPage: this.hasLoadedPage,
+      registrations: this.classicReloadRegistrations,
+      lastRegistration: this.classicReloadRegistration,
+    })}`)), classicReloadTimeout)
     try {
       if (await suspendScriptReload()) {
         await reload.promise
@@ -136,6 +161,7 @@ export class StatefulHmrTransport {
 
   cancelPendingDeliveries(error = new Error('Stateful HMR delivery cancelled by full synchronization')): void {
     this.suspended = true
+    this.clearPublishedBatchWatchdog()
     for (const execution of this.executions.values()) {
       execution.reject(error)
     }
@@ -164,7 +190,47 @@ export class StatefulHmrTransport {
       this.reportStage('script-executed', body.sessionId, version)
     }
     this.clientExecutedVersion = Math.max(this.clientExecutedVersion, body.version)
+    const watchdog = this.publishedBatchWatchdog
+    if (watchdog && body.buildId === watchdog.buildId && body.version >= watchdog.targetVersion) {
+      this.clearPublishedBatchWatchdog()
+    }
     return true
+  }
+
+  private clearPublishedBatchWatchdog(): void {
+    if (!this.publishedBatchWatchdog) {
+      return
+    }
+    clearTimeout(this.publishedBatchWatchdog.timer)
+    this.publishedBatchWatchdog = undefined
+  }
+
+  private watchPublishedBatchExecution(buildId: string, targetVersion: number): void {
+    const current = this.publishedBatchWatchdog
+    if (current && current.buildId === buildId && current.targetVersion <= targetVersion) {
+      return
+    }
+    this.clearPublishedBatchWatchdog()
+    if (this.clientExecutedVersion >= targetVersion) {
+      return
+    }
+    const watchdog = {
+      buildId,
+      targetVersion,
+      timer: setTimeout(() => {
+        if (this.publishedBatchWatchdog !== watchdog) {
+          return
+        }
+        this.publishedBatchWatchdog = undefined
+        if (!this.isCurrentBuild(buildId) || this.state.activeSessionId === undefined || this.clientExecutedVersion >= targetVersion) {
+          return
+        }
+        const message = '微信开发者工具未确认已发布的状态保持 HMR 增量载荷执行，改用完整构建。'
+        this.server.config.logger.warn(`[weapp-vite] stateful HMR capability fallback runtime-contract: ${message}`)
+        this.requestClassic?.({ code: 'runtime-contract', message })
+      }, publishedBatchExecutionTimeout),
+    }
+    this.publishedBatchWatchdog = watchdog
   }
 
   private acknowledgeInitial(body: ClientReport): void {
@@ -243,6 +309,19 @@ export class StatefulHmrTransport {
     const pageLoaded = typeof body.page === 'string' && body.page.length > 0
       && Array.isArray(body.payloads) && body.payloads.includes('app.js') && body.payloads.includes(`${body.page}.js`)
     if (this.retired) {
+      // 仅保留已认证注册的固定字段摘要，超时时区分未重载、载荷未齐与旧会话。
+      if (body.action === 'register') {
+        this.classicReloadRegistrations++
+        this.classicReloadRegistration = {
+          currentBuild: body.buildId === this.state.buildId,
+          pendingBuild: body.buildId === this.classicPendingBuildId,
+          currentSession: body.sessionId === this.state.activeSessionId,
+          retiredSession: this.state.retiredSessionIds.includes(body.sessionId),
+          hasPage: typeof body.page === 'string' && body.page.length > 0,
+          appLoaded: Array.isArray(body.payloads) && body.payloads.includes('app.js'),
+          pageLoaded,
+        }
+      }
       const handoffBuild = body.buildId === this.state.buildId || body.buildId === this.classicPendingBuildId
       if (this.hasLoadedPage && handoffBuild && body.sessionId !== this.state.activeSessionId
         && !this.state.retiredSessionIds.includes(body.sessionId) && body.action === 'register') {
@@ -278,14 +357,14 @@ export class StatefulHmrTransport {
       let reportedFailure = false
       if (failure && typeof failure === 'object' && 'reason' in failure) {
         const reason = failure.reason
-        if (reason === 'bridge-not-ready' || reason === 'patch-failed') {
+        if (reason === 'bridge-not-ready' || reason === 'runtime-contract' || reason === 'patch-failed') {
           const message = 'message' in failure && typeof failure.message === 'string' ? failure.message : ''
           const stack = 'stack' in failure && typeof failure.stack === 'string' ? failure.stack : ''
           const diagnostic = `[weapp-vite] stateful HMR client ${reason}: ${message}\n${stack}`
           const capabilityDiagnostic = `[weapp-vite] stateful HMR capability fallback ${reason}: ${message}\n${stack}`
-          if (reason === 'bridge-not-ready') {
+          if (reason === 'bridge-not-ready' || reason === 'runtime-contract') {
             this.server.config.logger.warn(capabilityDiagnostic)
-            this.requestClassic?.({ code: 'runtime-contract', message: message || '小程序状态保持 HMR bridge 未就绪。' })
+            this.requestClassic?.({ code: 'runtime-contract', message: message || '小程序状态保持 HMR 运行时能力不可用。' })
           }
           else if ('code' in failure && failure.code === WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE) {
             this.server.config.logger.warn(capabilityDiagnostic)
@@ -406,6 +485,7 @@ export class StatefulHmrTransport {
           return
         }
         this.publishedVersion = Math.max(this.publishedVersion, publish.batch.targetVersion)
+        this.watchPublishedBatchExecution(body.buildId, publish.batch.targetVersion)
         respond(response, 200, { type: 'batch-published', targetVersion: publish.batch.targetVersion })
       }
       catch {

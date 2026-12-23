@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { WEAPP_VITE_CLASSIC_SETTLEMENT_KEY } from '@weapp-core/constants'
 import { createServer } from 'vite'
 import { afterEach, expect, it, vi } from 'vitest'
 import { resolveStatefulHmrStartupFallback } from '../src/runtime/hmrRuntimeHostCapabilities'
@@ -125,21 +126,98 @@ it('rejects bundled development before starting a classic host', async () => {
     .toThrow('暂不支持 experimental.bundledDev')
 })
 
-it('updates template/style, reports script failures, and rebuilds after correction', async () => {
+// 两次保存可能落在同一个 change 节流窗口内。让监听器按写入稳定性区分错误和纠正两次保存。
+const recoveryWatch = {
+  usePolling: true,
+  interval: 50,
+  awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 20 },
+}
+
+it('updates template/style, reports script failures, and rebuilds after correction', async ({ onTestFailed }) => {
   const failures: unknown[] = []
-  const { root, read } = await fixture([{ name: 'observe-build-failures', buildEnd(error) {
-    if (error) {
-      failures.push(error)
-    }
-  } }])
+  const trace: string[] = []
+  let sourceFile = ''
+  const { root, server, read } = await fixture([{
+    name: 'observe-build-failures',
+    configureServer(server) {
+      server.watcher.on('all', (event, file) => {
+        if (file === sourceFile) {
+          trace.push(`watch:${event}`)
+        }
+      })
+    },
+    async buildStart() {
+      trace.push(`buildStart:${await readFile(sourceFile, 'utf8').catch(() => '<missing>')}`)
+    },
+    async buildEnd(error) {
+      trace.push(`buildEnd:${error ? 'error' : 'ok'}:${await readFile(sourceFile, 'utf8').catch(() => '<missing>')}`)
+      if (error) {
+        failures.push(error)
+      }
+    },
+  }], undefined, async () => ({ server: { watch: recoveryWatch } }))
+  sourceFile = path.join(root, 'src/pages/home/index.ts')
+  onTestFailed(() => process.stderr.write(`[classic-middleware-recovery] ${JSON.stringify(trace)}\n`))
   await writeFile(path.join(root, 'src/pages/home/index.wxml'), '<view>updated-template {{message}}</view>')
   await expect.poll(() => read('pages/home/index.wxml'), { timeout: 10_000 }).toContain('updated-template')
   await writeFile(path.join(root, 'src/pages/home/index.wxss'), 'view { color: green; }')
   await expect.poll(() => read('pages/home/index.wxss'), { timeout: 10_000 }).toContain('green')
-  await writeFile(path.join(root, 'src/pages/home/index.ts'), 'Page({ syntax error')
+  await writeFile(sourceFile, 'Page({ syntax error')
   await expect.poll(() => failures.length, { timeout: 10_000 }).toBeGreaterThan(0)
-  await writeFile(path.join(root, 'src/pages/home/index.ts'), 'Page({ data: { message: "recovered-message" } })')
-  await expect.poll(() => read('pages/home/index.js'), { timeout: 10_000 }).toContain('recovered-message')
+  const settlement = Reflect.get(server, Symbol.for(WEAPP_VITE_CLASSIC_SETTLEMENT_KEY)) as { whenSettled: () => Promise<void> }
+  await expect(settlement.whenSettled()).rejects.toThrow()
+  await writeFile(sourceFile, 'Page({ data: { message: "recovered-message" } })')
+  // 覆盖率分片负载较高时，保留完整产物断言并给串行 watcher 留出发布预算。
+  await expect.poll(() => read('pages/home/index.js'), { timeout: 30_000 }).toContain('recovered-message')
+}, 60_000)
+
+it('keeps a corrective source save observed while a failed classic build is settling', async () => {
+  const failureStarted = Promise.withResolvers<void>()
+  const releaseFailure = Promise.withResolvers<void>()
+  const buildInputs: string[] = []
+  let sourceFile = ''
+  let holdFailure = true
+  const { read, server } = await fixture([{
+    name: 'hold-failed-build-settlement',
+    async buildStart() {
+      buildInputs.push(await readFile(sourceFile, 'utf8').catch(() => '<missing>'))
+    },
+    async buildEnd(error) {
+      if (error && holdFailure) {
+        holdFailure = false
+        failureStarted.resolve()
+        await releaseFailure.promise
+      }
+    },
+  }], undefined, async (root) => {
+    sourceFile = path.join(root, 'src/pages/home/index.ts')
+    return { server: { watch: recoveryWatch } }
+  })
+
+  const correctedSource = 'Page({ data: { message: "recovered-during-failure" } })'
+  const canonicalSource = realpathSync.native(sourceFile)
+  let observed = false
+  const onChange = (file: string) => {
+    const changed = path.normalize(file)
+    if (changed === canonicalSource || changed === sourceFile) {
+      observed = true
+    }
+  }
+  try {
+    await expect.poll(() => read('pages/home/index.js'), { timeout: 10_000 }).toContain('initial-message')
+    await writeFile(sourceFile, 'Page({ syntax error')
+    await failureStarted.promise
+    server.watcher.on('change', onChange)
+    await writeFile(sourceFile, correctedSource)
+    await expect.poll(() => observed, { timeout: 10_000 }).toBe(true)
+  }
+  finally {
+    server.watcher.off('change', onChange)
+    releaseFailure.resolve()
+  }
+
+  await expect.poll(() => buildInputs, { timeout: 10_000 }).toContain(correctedSource)
+  await expect.poll(() => read('pages/home/index.js'), { timeout: 10_000 }).toContain('recovered-during-failure')
 }, 30_000)
 
 it('adds and deletes page outputs and supports an explicit middleware server restart', async () => {

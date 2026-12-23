@@ -7,6 +7,7 @@ import type {
   NavigationFailure,
   NavigationGuardContext,
   NavigationRedirect,
+  RouteLeaveGuard,
   RouteLocationNormalizedLoaded,
   RouteLocationRedirectedFrom,
   RouteParamsMode,
@@ -14,16 +15,19 @@ import type {
   RouteRecordMatched,
   RouteRecordRaw,
   RouterNavigation,
+  RouteUpdateGuard,
   SetupContextRouter,
   UseRouterOptions,
 } from 'wevu/router'
-import { expectType } from 'tsd'
+import { expectError, expectType } from 'tsd'
 import { createApp } from 'wevu'
 import {
   createNavigationFailure,
   createRouter,
   isNavigationFailure,
   NavigationFailureType,
+  onBeforeRouteLeave,
+  onBeforeRouteUpdate,
   parseQuery,
   resolveRouteLocation,
   stringifyQuery,
@@ -32,6 +36,30 @@ import {
   useRoute,
   useRouter,
 } from 'wevu/router'
+
+const fieldRouter = createRouter({
+  routes: [{ name: 'item', path: '/item/:id' }, { name: 'home', path: '/' }],
+  routeParsers: {
+    item: {
+      params: { id: { required: true, get: Number, set: (id: number) => String(id) } },
+      query: {
+        page: { default: 1, get: (v: string | null) => v === null ? null : Number(v), set: (v: number) => String(v) },
+        tag: { format: 'array', get: values => values.map(Number), set: (values: number[]) => values.map(String) },
+        q: { get: v => v, set: String },
+      },
+    },
+  },
+})
+const item = fieldRouter.resolve({ name: 'item', params: { id: 2 } })
+expectType<number>(item.params.id)
+expectType<number>(item.query.page)
+expectType<number[]>(item.query.tag)
+expectType<string | null | undefined>(item.query.q)
+expectType<LocationQuery>(fieldRouter.resolve({ name: 'home' }).query)
+expectError(fieldRouter.resolve({ name: 'item' }))
+expectError(fieldRouter.push({ name: 'item', params: { id: '2' } }))
+expectError(fieldRouter.replace({ name: 'item', params: { id: 1 }, query: { tag: 2 } }))
+expectError(createRouter({ routeParsers: { item: { query: { q: { get: Number } } } } }))
 
 const parsed = parseQuery('?foo=1&flag')
 expectType<LocationQuery>(parsed)
@@ -89,6 +117,8 @@ const navigationOptions: UseRouterOptions = {
     return typeof from === 'string' ? `from=${from}` : ''
   },
   rejectOnError: true,
+  caseSensitive: false,
+  warnUnmatched: true,
 }
 const navigation = createRouter(navigationOptions)
 expectType<RouterNavigation>(navigation)
@@ -98,7 +128,14 @@ expectType<AddRoute>(navigation.addRoute)
 expectType<Readonly<UseRouterOptions>>(navigation.options)
 expectType<number | undefined>(navigation.options.initialNavigationTimeout)
 expectType<'eager' | 'blocking' | undefined>(navigation.options.initialNavigationMode)
+expectType<boolean | undefined>(navigation.options.caseSensitive)
+expectType<boolean | undefined>(navigation.options.warnUnmatched)
 expectType<readonly RouteRecordInput[] | undefined>(navigation.options.routes)
+
+expectError(createRouter({ caseSensitive: 'false' }))
+expectError(createRouter({ caseSensitive: 1 }))
+expectError(createRouter({ warnUnmatched: 'always' }))
+expectError(createRouter({ warnUnmatched: 0 }))
 expectType<void>(navigation.install())
 expectType<SetupContextRouter>(useNativeRouter())
 expectType<SetupContextRouter>(useNativePageRouter())
@@ -200,3 +237,45 @@ const redirect: NavigationRedirect = {
   replace: true,
 }
 expectType<NavigationRedirect>(redirect)
+
+const leaveGuard: RouteLeaveGuard = (to, from, context) => {
+  expectType<RouteLocationNormalizedLoaded | undefined>(to)
+  expectType<RouteLocationNormalizedLoaded>(from)
+  expectType<NavigationGuardContext | undefined>(context)
+  return false
+}
+const stopLeaveGuard = onBeforeRouteLeave(leaveGuard)
+expectType<() => void>(stopLeaveGuard)
+
+const stopAsyncLeaveGuard = onBeforeRouteLeave(async (to, from) => {
+  expectType<RouteLocationNormalizedLoaded | undefined>(to)
+  expectType<RouteLocationNormalizedLoaded>(from)
+  return { to: '/pages/login/index', replace: true }
+})
+expectType<() => void>(stopAsyncLeaveGuard)
+
+const updateGuard: RouteUpdateGuard = (to, from, context) => {
+  expectType<RouteLocationNormalizedLoaded>(to)
+  expectType<RouteLocationNormalizedLoaded>(from)
+  expectType<NavigationGuardContext | undefined>(context)
+  return true
+}
+const stopUpdateGuard = onBeforeRouteUpdate(updateGuard)
+expectType<() => void>(stopUpdateGuard)
+
+const stopAsyncUpdateGuard = onBeforeRouteUpdate(async (to, from) => {
+  expectType<RouteLocationNormalizedLoaded>(to)
+  expectType<RouteLocationNormalizedLoaded>(from)
+  return new Error('invalid update')
+})
+expectType<() => void>(stopAsyncUpdateGuard)
+
+// 负向用例：禁止无效返回值与已弃用的 next() 回调签名
+expectError(onBeforeRouteLeave(() => 123))
+expectError(onBeforeRouteUpdate(() => 123))
+expectError(onBeforeRouteLeave((_to, _from, next: () => void) => {
+  next()
+}))
+expectError(onBeforeRouteUpdate((_to, _from, next: () => void) => {
+  next()
+}))

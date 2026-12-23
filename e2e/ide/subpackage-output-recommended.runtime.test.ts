@@ -38,7 +38,7 @@ async function createFixture() {
   await symlink(path.resolve(import.meta.dirname, '../../packages/weapp-vite'), path.join(root, 'node_modules/weapp-vite'), 'junction')
   await writeFile(path.join(root, 'package.json'), JSON.stringify({ name: 'subpackage-recommended', private: true, type: 'module' }))
   await writeFile(path.join(root, 'project.config.json'), JSON.stringify({
-    appid: 'wx6ffee4673b257014',
+    appid: 'wxb3d842a4a7e3440d',
     compileType: 'miniprogram',
     miniprogramRoot: 'dist/',
     srcMiniprogramRoot: 'src/',
@@ -147,6 +147,7 @@ describe('subpackage output with recommended config in real DevTools', { concurr
     expect(mainBytes).toBeGreaterThan(0)
     expect(featureBytes).toBeGreaterThan(0)
     expect(standaloneBytes).toBeGreaterThan(0)
+    // eslint-disable-next-line no-console
     console.log(`[recommended-pkg-size] main=${mainBytes} feature=${featureBytes} standalone=${standaloneBytes}`)
     miniProgram = await launchAutomator({
       projectPath: fixture.root,

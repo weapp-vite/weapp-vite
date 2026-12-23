@@ -1,7 +1,7 @@
 {
   "name": "weapp-vite-react-template",
   "type": "module",
-  "version": "0.0.18",
+  "version": "0.0.19",
   "private": true,
   "weappVite": {
     "web": false

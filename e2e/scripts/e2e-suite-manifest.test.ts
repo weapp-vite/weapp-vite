@@ -31,7 +31,7 @@ describe('e2e suite manifest', () => {
   })
 
   it.each([
-    ...[1330, 1331, 1332, 1334, 1345, 1417, 1445, 1476].map(issue => `issue-${issue}`),
+    ...[1330, 1331, 1332, 1334, 1345, 1417, 1433, 1445, 1476].map(issue => `issue-${issue}`),
     'loop-named-slots',
   ])('runs author reproduction %s with both runtime providers', async (fixture) => {
     const label = `ide/${fixture}.runtime.test.ts`
@@ -41,6 +41,16 @@ describe('e2e suite manifest', () => {
       expect(tasks[0]!.args.some(arg => arg === '-t' || arg.startsWith('--testNamePattern'))).toBe(false)
     }
     expect(readTaskCases(path.resolve(import.meta.dirname, '../..'), label)).toHaveLength(1)
+  })
+
+  it('runs the React nested-tap regression in the GitHub issue and headless suites', async () => {
+    const label = 'ide/react-runtime-spike.runtime.test.ts'
+    for (const suite of ['ide-full:github-issues', 'ide-full:exhaustive', 'ide-dom-headless', 'ide-headless-full']) {
+      const tasks = (await getSuiteTasks(suite)).filter(task => task.label === label)
+      expect(tasks).toHaveLength(1)
+      expect(tasks[0]!.args.some(arg => arg === '-t' || arg.startsWith('--testNamePattern'))).toBe(false)
+    }
+    expect(readTaskCases(path.resolve(import.meta.dirname, '../..'), label).length).toBeGreaterThan(0)
   })
 
   it.each(['ide-full:github-issues', 'ide-full:exhaustive', 'ide-dom-headless', 'ide-headless-full'])('runs the native form reset regression once in %s', async (suite) => {
@@ -312,6 +322,7 @@ describe('e2e suite manifest', () => {
   })
 
   it.each([
+    ['ide/hmr-native-template-fallback.runtime.test.ts', '1800000'],
     ['ide/hmr-capability-fallback.wv.runtime.test.ts', '1800000'],
     ['ide/hmr-capability-fallback.vite.runtime.test.ts', '1800000'],
     ['ide/hmr-capability-fallback.vite-plus.runtime.test.ts', '1800000'],

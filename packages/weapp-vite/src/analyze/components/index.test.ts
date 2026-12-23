@@ -171,6 +171,64 @@ describe('analyze component usage', () => {
     ])
   })
 
+  it('does not suppress suggestions when componentPlaceholder value is empty, undeclared, or not immediately available', () => {
+    const result = analyzeComponentUsage({
+      subPackages: [
+        { root: 'pkgA', independent: false },
+        { root: 'pkgB', independent: false },
+      ],
+      jsonConfigs: [
+        {
+          file: 'app.json',
+          config: {
+            subPackages: [
+              { root: 'pkgA', pages: ['pages/detail/index'] },
+              { root: 'pkgB', pages: ['pages/other/index'] },
+            ],
+          },
+        },
+        {
+          file: 'pkgA/pages/detail/index.json',
+          config: {
+            usingComponents: {
+              emptyHolder: '/components/empty-holder',
+              missingHolder: '/components/missing-holder',
+              remoteHolder: '/components/remote-holder',
+              chainedHolder: '/components/chained-holder',
+              validLocalHolder: '/components/valid-local-holder',
+              localSkeleton: './local-skeleton',
+              remoteSkeleton: '/pkgB/components/remote-skeleton',
+            },
+            componentPlaceholder: {
+              emptyHolder: '',
+              missingHolder: 'undeclared-skeleton',
+              remoteHolder: 'remoteSkeleton',
+              chainedHolder: 'localSkeleton',
+              localSkeleton: 'view',
+              validLocalHolder: 'view',
+            },
+          },
+        },
+        { file: 'components/empty-holder.json', config: {} },
+        { file: 'components/missing-holder.json', config: {} },
+        { file: 'components/remote-holder.json', config: {} },
+        { file: 'components/chained-holder.json', config: {} },
+        { file: 'components/valid-local-holder.json', config: {} },
+        { file: 'pkgA/pages/detail/local-skeleton.json', config: {} },
+        { file: 'pkgB/components/remote-skeleton.json', config: {} },
+      ],
+    })
+
+    const suggestionsByComponent = Object.fromEntries(
+      result.map(item => [item.component, item.suggestions.map(suggestion => suggestion.kind)]),
+    )
+    expect(suggestionsByComponent['components/empty-holder']).toEqual(['move-to-subpackage'])
+    expect(suggestionsByComponent['components/missing-holder']).toEqual(['move-to-subpackage'])
+    expect(suggestionsByComponent['components/remote-holder']).toEqual(['move-to-subpackage'])
+    expect(suggestionsByComponent['components/chained-holder']).toEqual(['move-to-subpackage'])
+    expect(suggestionsByComponent['components/valid-local-holder']).toEqual([])
+  })
+
   it('normalizes windows separators before resolving packages and relative components', () => {
     const result = analyzeComponentUsage({
       subPackages: [{ root: 'pkgA', independent: false }],

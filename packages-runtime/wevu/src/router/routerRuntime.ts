@@ -7,10 +7,12 @@ import type {
   RouteLocationRaw,
   UseRouterOptions,
 } from './types'
+import { createRouteParsers } from '../routerInternal/parsers'
 import {
   cloneRouteMeta,
   cloneRouteParams,
   createNamedRouteLookup,
+  createRouteLocation,
   createRouterOptionsSnapshot,
   mergeMatchedRouteMeta,
   normalizeRouteRecordMatched,
@@ -20,6 +22,7 @@ import {
   resolvePath,
   resolveRouteOptionEntries,
   stringifyQuery,
+  warnConflictingRoutePaths,
   warnDuplicateRouteEntries,
 } from '../routerInternal/shared'
 import { getCurrentMiniProgramTabBarPagePaths } from '../runtime/platform'
@@ -47,6 +50,10 @@ export interface RouterRuntime {
   readonly initialNavigationTimeout: number
   /** 异常型导航失败是否以 Promise reject 抛出。 */
   readonly rejectOnError: boolean
+  /** 路由路径匹配是否区分大小写。 */
+  readonly caseSensitive: boolean
+  /** 开发态未匹配导航告警策略。 */
+  readonly warnUnmatched?: boolean
   /** query 编解码器。 */
   readonly routeResolveCodec: RouteResolveCodec
   /** tabBar 页面路径集合。 */
@@ -74,13 +81,17 @@ export function createRouterRuntime(options: UseRouterOptions): RouterRuntime {
     : DEFAULT_INITIAL_NAVIGATION_TIMEOUT
   const paramsMode = options.paramsMode ?? 'loose'
   const rejectOnError = options.rejectOnError ?? true
+  const caseSensitive = options.caseSensitive ?? true
+  const warnUnmatched = options.warnUnmatched
   const routeResolveCodec: RouteResolveCodec = {
     parseQuery: options.parseQuery ?? parseQuery,
     stringifyQuery: options.stringifyQuery ?? stringifyQuery,
   }
   const routeEntries = resolveRouteOptionEntries(options)
   warnDuplicateRouteEntries(routeEntries)
-  const namedRouteLookup = createNamedRouteLookup(routeEntries)
+  const namedRouteLookup = createNamedRouteLookup(routeEntries, caseSensitive)
+  warnConflictingRoutePaths(namedRouteLookup.recordByName, caseSensitive)
+  const parsers = options.routeParsers && createRouteParsers(options.routeParsers, namedRouteLookup)
   const tabBarEntrySource = options.tabBarEntries ?? getCurrentMiniProgramTabBarPagePaths()
   const normalizedTabBarEntries = tabBarEntrySource
     .map(path => resolvePath(path, ''))
@@ -91,9 +102,21 @@ export function createRouterRuntime(options: UseRouterOptions): RouterRuntime {
   /** 补全匹配记录、名称、元信息与参数。 */
   function enrich(routeLocation: RouteLocationNormalizedLoaded): RouteLocationNormalizedLoaded {
     const resolved = { ...routeLocation }
-    resolved.href = resolved.fullPath
     const matchedResult = resolveMatchedRouteRecord(resolved, namedRouteLookup)
     if (matchedResult) {
+      if (matchedResult.canonicalPath !== undefined && matchedResult.canonicalPath !== resolved.path) {
+        const canonicalLocation = createRouteLocation(
+          matchedResult.canonicalPath,
+          resolved.query,
+          resolved.hash,
+          resolved.name,
+          resolved.params,
+          routeResolveCodec.stringifyQuery,
+        )
+        resolved.path = canonicalLocation.path
+        resolved.fullPath = canonicalLocation.fullPath
+      }
+      resolved.href = resolved.fullPath
       const matchedRecord = matchedResult.record
       if (resolved.name === undefined) {
         resolved.name = matchedRecord.name
@@ -113,16 +136,17 @@ export function createRouterRuntime(options: UseRouterOptions): RouterRuntime {
       })
     }
     else {
+      resolved.href = resolved.fullPath
       resolved.matched = []
     }
-    return resolved
+    return parsers ? parsers.decode(resolved, routeLocation) : resolved
   }
 
   /** 解析目标位置：原始位置 → 标准化位置。 */
   function resolveWithCodec(to: RouteLocationRaw, currentPath: string): RouteLocationNormalizedLoaded {
     const rawTo = typeof to === 'string'
       ? to
-      : resolveNamedRouteLocation(to, namedRouteLookup, paramsMode)
+      : resolveNamedRouteLocation(parsers ? parsers.encode(to, currentPath) : to, namedRouteLookup, paramsMode)
     return enrich(resolveRouteLocation(rawTo, currentPath, routeResolveCodec))
   }
 
@@ -135,6 +159,8 @@ export function createRouterRuntime(options: UseRouterOptions): RouterRuntime {
     initialNavigationTimeout,
     routeResolveCodec,
     rejectOnError,
+    caseSensitive,
+    warnUnmatched,
   )
 
   return {
@@ -144,6 +170,8 @@ export function createRouterRuntime(options: UseRouterOptions): RouterRuntime {
     initialNavigationMode,
     initialNavigationTimeout,
     rejectOnError,
+    caseSensitive,
+    warnUnmatched,
     routeResolveCodec,
     tabBarPaths,
     namedRouteLookup,

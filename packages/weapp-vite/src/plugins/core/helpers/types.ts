@@ -24,7 +24,6 @@ export interface CorePluginState {
   resolvedConfig?: ResolvedConfig
   nativeWebRuntimeInjectEnabled?: boolean
   nativeWebRuntimeInjectPlan?: WebRuntimeNativeInject | null
-  nativeAppPreludeEnabled?: boolean
   hmrState: {
     didEmitAllEntries: boolean
     hasBuiltOnce: boolean

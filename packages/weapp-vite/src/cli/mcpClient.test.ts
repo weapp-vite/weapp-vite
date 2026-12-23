@@ -54,6 +54,7 @@ describe('mcp client onboarding', () => {
 
     const written = await fs.readJSON(configPath)
     expect(written.mcpServers.existing).toBeDefined()
+    expect(written.mcpServers[plan.target.serverName].type).toBe('stdio')
     expect(written.mcpServers[plan.target.serverName].args[0]).toBe(
       path.join(root, 'node_modules', 'weapp-vite', 'bin', 'weapp-vite.js'),
     )

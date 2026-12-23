@@ -4,7 +4,7 @@ import { vi } from 'vitest'
 import { statefulHmrRolldownRuntimeSource } from '../runtimeSource'
 
 export interface HostInstance {
-  data: { count: number, input: string }
+  data: { count: number, input: string, [key: string]: any }
   properties?: Record<string, unknown>
   setData: (data: HostInstance['data']) => void
 }
@@ -35,7 +35,7 @@ export interface RuntimeBridge {
   getDebugSnapshot: () => { instances: { moduleId: string, count: number }[] }
 }
 
-export function createRuntime() {
+export function createRuntime(options: { getCurrentPages?: () => unknown[] } = {}) {
   const timers: (() => void)[] = []
   const runScheduledTimers = () => {
     for (const timer of timers.splice(0)) {
@@ -45,6 +45,7 @@ export function createRuntime() {
   const context = {
     DevRuntime: class {},
     setTimeout: (callback: () => void) => timers.push(callback),
+    ...(options.getCurrentPages ? { getCurrentPages: options.getCurrentPages } : {}),
   }
   const globals = runInNewContext(`${statefulHmrRolldownRuntimeSource}\nglobalThis`, context) as {
     __rolldown_runtime__: { currentModuleId: string }

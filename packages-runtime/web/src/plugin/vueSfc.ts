@@ -65,7 +65,7 @@ export async function compileWebVueSfc(options: {
     json: { kind: meta.kind },
     autoUsingComponents: {
       enabled: true,
-      resolveUsingComponentPath: async (request, importer) => {
+      resolveUsingComponentPath: async (request, importer, info) => {
         const base = request.startsWith('@/')
           ? path.resolve(srcRoot, request.slice(2))
           : request.startsWith('.')
@@ -74,7 +74,19 @@ export async function compileWebVueSfc(options: {
               ? path.resolve(srcRoot, request.slice(1))
               : undefined
         if (!base) {
-          return undefined
+          if (info?.kind !== 'named' || !info.importedName || !resolveId || !state.resolveComponentExport) {
+            return undefined
+          }
+          const entry = await resolveId(request, importer)
+          if (!entry || !/\.[cm]?[jt]s$/.test(entry)) {
+            return undefined
+          }
+          const resolvedId = await state.resolveComponentExport(entry, info.importedName, resolveId)
+          if (!resolvedId?.endsWith('.vue')) {
+            return undefined
+          }
+          // usingComponents 必须指向叶子组件，而非同时导出脚本助手的包入口。
+          return { from: toRelativeImport(importer, resolvedId), resolvedId, sourceType: 'wevu-sfc' }
         }
         const resolvedId = await resolveScriptFile(base)
         if (!resolvedId) {

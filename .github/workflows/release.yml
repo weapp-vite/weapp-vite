@@ -45,6 +45,10 @@ on:
         description: Original main commit to recover (publish modes only)
         required: false
         type: string
+      native-run-id:
+        description: Reuse all six native builds from a completed main Release (publish with source-sha only)
+        required: false
+        type: string
       acknowledge-marketplace-hook:
         description: Recovery only, after verifying the published Marketplace version and original source tag
         required: false
@@ -71,9 +75,47 @@ permissions:
   id-token: write
 
 jobs:
+  native-publication-gate:
+    name: Decide whether native packages need building
+    if: ${{ github.repository == 'weapp-vite/weapp-vite' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    outputs:
+      required: ${{ steps.gate.outputs.required }}
+      build: ${{ steps.gate.outputs.build }}
+      reason: ${{ steps.gate.outputs.reason }}
+    steps:
+      - name: Check out release tooling and history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up release planning tools
+        uses: ./.github/actions/setup-node-pnpm
+        with:
+          node-version: lts-1
+          install-dependencies: 'false'
+          freeze-toolchain: 'false'
+      - name: Install planning dependencies without lifecycle scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Check npm publication state for native platform packages
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO_RELEASE_MODE: ${{ inputs.mode || 'auto' }}
+          REPO_RELEASE_NATIVE_RUN_ID: ${{ inputs.native-run-id }}
+          REPO_RELEASE_PACKAGE: ${{ inputs.package }}
+          REPO_RELEASE_VERSION: ${{ inputs.version }}
+          REPO_RELEASE_RECOVERY_SOURCE_SHA: ${{ inputs.source-sha }}
+        run: node .github/scripts/release-native-publication-gate.mjs
+
   native-addon-build:
     name: Build native addon (${{ matrix.id }})
-    if: ${{ github.repository == 'weapp-vite/weapp-vite' && ((github.event_name == 'schedule' && github.event.schedule == '17 22 * * *') || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode != 'oidc-audit' && inputs.mode != 'bootstrap')) }}
+    needs: native-publication-gate
+    if: ${{ needs.native-publication-gate.result == 'success' && needs.native-publication-gate.outputs.build == 'true' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -98,6 +140,13 @@ jobs:
         with:
           ref: ${{ inputs.source-sha || github.sha }}
           persist-credentials: false
+      - name: Check out native artifact receipt tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: release-tools
+          sparse-checkout: scripts/nativeAddonPublication
+          persist-credentials: false
       - name: Set up Node.js
         uses: ./.github/actions/setup-node-pnpm
         with:
@@ -113,6 +162,8 @@ jobs:
         run: pnpm --filter @weapp-vite/ast-native native:build
       - name: Validate the target package
         run: node scripts/nativeAddonPublication/validate.mjs --target=${{ matrix.id }} --require-binaries --assert-runtime
+      - name: Record native artifact source and digest
+        run: node release-tools/scripts/nativeAddonPublication/artifactReceipt.mjs --target=${{ matrix.id }} --root="$GITHUB_WORKSPACE"
       - name: Upload the target package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -122,8 +173,18 @@ jobs:
           retention-days: 14
 
   release:
-    needs: native-addon-build
-    if: ${{ github.event_name != 'schedule' && inputs.mode != 'nightly' && inputs.mode != 'oidc-audit' && inputs.mode != 'bootstrap' }}
+    needs: [native-publication-gate, native-addon-build]
+    if: >-
+      ${{ !cancelled() && github.repository == 'weapp-vite/weapp-vite' &&
+      github.event_name != 'schedule' && inputs.mode != 'nightly' && inputs.mode != 'oidc-audit' && inputs.mode != 'bootstrap' &&
+      needs.native-publication-gate.result == 'success' &&
+      (needs.native-addon-build.result == 'success' ||
+      (needs.native-addon-build.result == 'skipped' && needs.native-publication-gate.outputs.build != 'true')) }}
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+      id-token: write
     # npm 发布完成即释放互斥，文档部署使用自己的队列。
     concurrency:
       group: npm-release-${{ github.ref }}
@@ -146,6 +207,8 @@ jobs:
       REPO_RELEASE_VERSION: ${{ inputs.version }}
       REPO_RELEASE_DRY_RUN: ${{ inputs.dry-run }}
       REPO_RELEASE_RECOVERY_SOURCE_SHA: ${{ inputs.source-sha }}
+      REPO_RELEASE_NATIVE_RUN_ID: ${{ inputs.native-run-id }}
+      REPO_RELEASE_NATIVE_REQUIRED: ${{ needs.native-publication-gate.outputs.required }}
       REPO_RELEASE_ACKNOWLEDGE_HOOKS: ${{ inputs.acknowledge-marketplace-hook && 'release:vscode-marketplace' || '' }}
       REPOCTL_RELEASE_BUDGET_SECONDS: 2700
       TURBO_CACHE: local:rw
@@ -169,6 +232,13 @@ jobs:
       - name: Validate release recovery inputs
         run: node .github/scripts/release-recovery-inputs.mjs
 
+      - name: Select native artifacts from a completed Release
+        id: native-source
+        if: ${{ inputs.native-run-id != '' && needs.native-publication-gate.outputs.required == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/release-native-run.mjs select
+
       - name: Prepare GNU timeout for current and historical release checks
         run: bash .github/scripts/prepare-release-timeout.sh
 
@@ -179,11 +249,27 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Download native addon packages
+        if: ${{ inputs.native-run-id == '' && needs.native-publication-gate.outputs.build == 'true' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ast-native-*
           path: packages
           merge-multiple: false
+
+      - name: Download selected native artifacts
+        if: ${{ inputs.native-run-id != '' && needs.native-publication-gate.outputs.required == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.native-run-id }}
+          artifact-ids: ${{ steps.native-source.outputs.ids }}
+          path: ${{ runner.temp }}/release-native/packages
+          merge-multiple: false
+          digest-mismatch: error
+
+      - name: Verify and restore native binaries
+        if: ${{ inputs.native-run-id != '' && needs.native-publication-gate.outputs.required == 'true' }}
+        run: node .github/scripts/release-native-run.mjs restore
 
       - name: Record release cache toolchain
         run: |
@@ -256,6 +342,12 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: bash .github/scripts/release-stage.sh confirm
+
+      - name: Configure Git credentials for release hooks
+        if: ${{ steps.release-prepare.outputs.publish == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh auth setup-git --hostname github.com
 
       - name: Release finalize
         id: release-finalize
@@ -332,12 +424,14 @@ jobs:
 
       - name: Record mirror retry instructions
         if: ${{ !cancelled() && failure() }}
+        env:
+          WORKFLOW_RUN_ID: ${{ github.run_id }}
         run: |
           echo '::warning::npmmirror synchronization failed or timed out. Release completion and documentation deployment remain valid.'
           {
             echo '### npmmirror retry'
-            echo 'Download npm-publish-progress-${{ github.run_id }} from this run, then use its pnpm-publish-summary.json:'
-            echo '`REPO_RELEASE_PUBLISH_SUMMARY=<downloaded-summary> pnpm release:sync-npmmirror`'
+            echo "Download npm-publish-progress-$WORKFLOW_RUN_ID from this run, then use its pnpm-publish-summary.json:"
+            echo "\`REPO_RELEASE_PUBLISH_SUMMARY=<downloaded-summary> pnpm release:sync-npmmirror\`"
             echo 'Retry mirror synchronization only; do not republish npm packages or edit release records.'
           } >> "$GITHUB_STEP_SUMMARY"
 

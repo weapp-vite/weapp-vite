@@ -1,6 +1,6 @@
 {
   "name": "wevu-comprehensive-demo",
-  "version": "0.0.190",
+  "version": "0.0.191",
   "private": true,
   "description": "WeVu comprehensive demo showcasing all features",
   "scripts": {
@@ -8,6 +8,7 @@
     "dev": "wv dev",
     "dev:open": "wv dev -o",
     "build": "wv build",
+    "test:chart-size": "node scripts/check-chart-size.mjs",
     "typecheck": "vue-tsc --noEmit -p .weapp-vite/tsconfig.app.json",
     "open": "wv open",
     "postinstall": "wv prepare",
@@ -16,6 +17,7 @@
   },
   "dependencies": {
     "@vant/weapp": "catalog:",
+    "@wevu/echarts": "workspace:*",
     "tdesign-miniprogram": "catalog:",
     "wevu": "workspace:*"
   },
