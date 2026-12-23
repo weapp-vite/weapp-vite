@@ -81,7 +81,9 @@ runs:
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: ${{ steps.selector.outputs.node-version }}
-        cache: ${{ inputs.cache }}
+        # wv-ci-* 是一次性 macOS VM，远程 pnpm cache 的恢复和写回会传输近 1 GB，
+        # 速度低于直接安装并可能在 runner 失联前卡住。普通 hosted runner 继续使用缓存。
+        cache: ${{ startsWith(runner.name, 'wv-ci-') && '' || inputs.cache }}
         cache-dependency-path: ${{ inputs.cache-dependency-path }}
         registry-url: ${{ inputs.registry-url }}
     - name: Record actual Node version

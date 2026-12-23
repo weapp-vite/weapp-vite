@@ -25,10 +25,12 @@ describe('independent CI preparation with unchanged validation scope', () => {
     expect(action.runs.steps.indexOf(registryRetries)).toBeLessThan(action.runs.steps.indexOf(pnpmSetup))
     expect(action.runs.steps.indexOf(registryRetries)).toBeLessThan(action.runs.steps.findIndex(step => step.name === 'Install dependencies'))
     const record = action.runs.steps.find(step => step.name === 'Record actual Node version')
+    const setupNode = action.runs.steps.find(step => step.uses?.startsWith('actions/setup-node@'))
     expect(action.outputs['node-version'].value).toBe(`\${{ steps.toolchain.outputs.node-version }}`)
     expect(record.id).toBe('toolchain')
     expect(record.run).toMatch(/'node-version=' \+ process\.versions\.node/)
     expect(record.run).toContain('"$GITHUB_OUTPUT"')
+    expect(setupNode.with.cache).toBe(`\${{ startsWith(runner.name, 'wv-ci-') && '' || inputs.cache }}`)
 
     const command = read('reusable-node-command.yml')
     const setup = command.jobs.run.steps.find(step => step.uses === './.github/actions/setup-node-pnpm')
