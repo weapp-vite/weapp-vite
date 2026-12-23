@@ -28,7 +28,11 @@ gh workflow run release.yml --ref main \
 
 ## 正式版与预发布版
 
-`main`、`alpha`、`beta`、`rc`、`next` 的推送继续进入六个原生阶段：plan、verify、prepare、upload、confirm、finalize。plan、仓库 preflight、verify 共用 45 分钟；verify 成功后仅重置一次截止时间，prepare、upload、confirm、finalize 另共用完整 45 分钟。后续阶段不会逐阶段续期，GNU timeout 的 TERM/KILL 宽限也计入预算。job 上限为 120 分钟，其余时间留给安装、缓存、归档与清理。全部质量脚本、版本联动、进程组终止和 Marketplace hook 保留。
+`main`、`alpha`、`beta`、`rc`、`next` 的发布仍按 plan、verify、prepare、upload、confirm、finalize 六个阶段执行。独立的 `native-publication-gate` 使用当前工作流版本的 repoctl 工具和完整 Git 历史，以只读权限预览本轮候选集，再查询 npm 中每个 native 平台包的精确版本。仅当候选平台包确有版本尚未发布时，才启动六个平台构建。registry 网络、认证、限流、超时或响应内容异常均使 gate 失败，发布随后停止。
+
+稳定线的 changeset 版本准备、repoctl 判定无需执行的自动运行、仅涉及普通包的发布和恢复、prepare、reconcile 和 OIDC 审计均跳过 native 矩阵。预发布由 pnpm 的只读版本计划计算将要上传的精确版本，包括 wrapper changeset 引发的 native fixed 组联动。历史源码恢复使用 repoctl 正式选出的 prepared candidate 集合，保留旧批次 checkpoint 扩展候选集的兼容行为。Nightly 始终构建六个平台。
+
+完整发布质量脚本和版本联动保持不变。gate 的 dry-run 预览回执仅存在于独立 job，不传给正式 Release，也不替代 verify。plan、仓库 preflight、verify 共用 45 分钟，verify 成功后仅重置一次截止时间，prepare、upload、confirm、finalize 另共用完整 45 分钟。后续阶段不会逐阶段续期，GNU timeout 的 TERM/KILL 宽限也计入预算。job 上限为 120 分钟，其余时间留给安装、缓存、归档与清理。进程组终止和 Marketplace hook 保留。
 
 当 `Release verify` 报告 `Prepared releases must finish before consuming new intents`，表示先前已准备的发布批次尚未完成。该保护会阻止当前运行消费新的 changeset。先检查失败运行的 `npm-publish-progress-<run>` artifact、GitHub release/tag、registry 精确版本与 provenance，再按错误列出的原始 `source-sha` 从 `main` 恢复：
 
@@ -38,7 +42,7 @@ gh workflow run release.yml --ref main -f mode=publish -f source-sha=<错误输�
 
 恢复按原来源继续未完成阶段。它只处理来源提交中变更或登记的 prepared package，不消费其他包的待处理 changeset；若待处理 changeset 仍指向 prepared package，则停止并要求选用正确的 merged version commit。不能改用 `publish-unpublished`、递增版本、手改账本或只重跑失败 job。registry、tag 或 provenance 与来源无法核实时停止并排查，不覆盖现有版本。确认远端 checkpoint 和 completion record 均为 complete 后，再运行 `mode=auto` 处理仍待处理的 changeset。
 
-恢复运行会先从对应 `native-addon-build` job 下载六个平台产物。repoctl 的 stable source recovery 会重新检出原始版本提交，而 `.node` 文件受 `.gitignore` 忽略，Git checkout 不会保留这些构建产物。每个平台在构建后写入来源提交、目标平台、包版本和二进制 SHA-256 回执。Release upload 在执行 repoctl 上传阶段前，会按当前 run/attempt 定位隔离恢复 checkout，验证回执、冻结来源、release receipt、六个 native package 版本和非空二进制，再将文件复制进去。任一来源、版本、目标或文件校验不匹配都会在开始上传前失败；已发布包仍由 repoctl checkpoint 和 registry 对账跳过。
+仅当本轮恢复仍需上传 native 平台版本时，恢复运行才下载六个平台产物。未指定 `native-run-id` 时使用本轮 `native-addon-build` 产物，指定时复用已验证的历史产物。若平台版本均已发布，或恢复候选集没有 native 平台包，则跳过构建、下载、恢复和注入。repoctl 的 stable source recovery 会重新检出原始版本提交，而 `.node` 文件受 `.gitignore` 忽略，Git checkout 不会保留这些构建产物。每个平台在构建后写入来源提交、目标平台、包版本和二进制 SHA-256 回执。Release upload 在执行 repoctl 上传阶段前，会按当前 run/attempt 定位隔离恢复 checkout，验证回执、冻结来源、release receipt、六个 native package 版本和非空二进制，再将文件复制进去。任一来源、版本、目标或文件校验不匹配都会在开始上传前失败，已发布包仍由 repoctl checkpoint 和 registry 对账跳过。
 
 repoctl `6.7.1` 已原生按 prepared candidate package 过滤未消费 intents，本仓库移除了此前为此行为维护的 `@icebreakers/monorepo` 补丁。发布恢复继续通过本仓库的公开行为回归验证。
 
@@ -180,7 +184,7 @@ Vitest setup 导出通过 `repoctl.packageCheck.runtimeContexts` 显式声明测
 
 消费项目显式安装本轮已检查的 workspace peer，避免 pnpm 自动选择 registry 中同版本的旧包。原有 peer 别名、版本范围和冲突校验继续执行，外部必需 peer 仍由包管理器正常解析。
 
-`ast-native` 的发布先在六个目标 runner 上按锁定的 Rust 工具链和 `Cargo.lock` 构建并验证二进制，再将每个目标放入对应的静态平台包。正式版下载产物后由发布阶段直接打包，nightly 通过仓库内的 `scripts/repoctl-nightly-native-artifacts.mjs` 将六个下载产物复制进 repoctl 的 Git archive，并由 `prepareSource` 回执逐文件哈希，避免被 `.gitignore` 排除的二进制在隔离源码中丢失。根包通过 optionalDependencies 按运行时选择目标包，Linux 仅提供 GNU/glibc 目标，native AST 仍保持显式启用和失败回退行为。
+`ast-native` 的正式发布只在 gate 确认存在尚未发布的 native 平台版本后，才在六个目标 runner 上按锁定的 Rust 工具链和 `Cargo.lock` 构建并验证二进制，再将每个目标放入对应的静态平台包。恢复阶段下载并核对来源回执；隔离源码恢复只在本轮确需上传 native 平台包时注入二进制，避免被 `.gitignore` 排除的文件丢失。Nightly 仍通过仓库内的 `scripts/repoctl-nightly-native-artifacts.mjs` 将六个下载产物复制进 repoctl 的 Git archive，并由 `prepareSource` 回执逐文件哈希。根包通过 optionalDependencies 按运行时选择目标包，Linux 仅提供 GNU/glibc 目标，native AST 仍保持显式启用和失败回退行为。
 
 nightly 不消费 changeset，不改正式版本、changelog、发布账本或 `latest`。定时运行发现同一源码批次已经发布时会跳过。所有公开包都需要允许当前仓库 `release.yml` 的 npm Trusted Publisher；审计失败时不会开始上传，不改为长期 npm token。
 

@@ -24,14 +24,21 @@ interface ReleaseWorkflow {
   concurrency?: Record<string, unknown>
   env?: Record<string, unknown>
   jobs?: {
+    'native-publication-gate'?: {
+      if?: string
+      permissions?: Record<string, string>
+      outputs?: Record<string, string>
+      steps?: WorkflowStep[]
+    }
     'native-addon-build'?: {
+      'needs'?: string
       'if'?: string
       'runs-on'?: string
       'strategy'?: { matrix?: { include?: Array<{ id?: string, runner?: string }> } }
       'steps'?: WorkflowStep[]
     }
     'release'?: {
-      'needs'?: string
+      'needs'?: string | string[]
       'permissions'?: Record<string, string>
       'concurrency'?: Record<string, unknown>
       'timeout-minutes'?: number
@@ -62,6 +69,7 @@ async function readReleaseWorkflow() {
 
 it('keeps the repoctl-managed release workflow aligned with the current contract', async () => {
   const { content, workflow, nativeBuild, job, steps } = await readReleaseWorkflow()
+  const gate = workflow.jobs?.['native-publication-gate']
   const checkoutStep = steps.find(step => step.uses?.startsWith('actions/checkout@'))
   const pnpmSetupStep = steps.find(step => step.uses === './.github/actions/setup-node-pnpm')
 
@@ -71,12 +79,39 @@ it('keeps the repoctl-managed release workflow aligned with the current contract
     'group': `npm-release-${githubExpression('github.ref')}`,
     'cancel-in-progress': false,
   })
-  const reuse = 'github.event_name == \'workflow_dispatch\' && inputs.mode == \'publish\' && inputs.native-run-id != \'\''
-  assert.equal(job?.if, githubExpression(`!cancelled() && github.repository == 'weapp-vite/weapp-vite' && github.event_name != 'schedule' && inputs.mode != 'nightly' && inputs.mode != 'oidc-audit' && inputs.mode != 'bootstrap' && (needs.native-addon-build.result == 'success' || (needs.native-addon-build.result == 'skipped' && ${reuse}))`))
+  assert.equal(gate?.if, githubExpression('github.repository == \'weapp-vite/weapp-vite\''))
+  assert.deepEqual(gate?.permissions, { contents: 'read' })
+  assert.deepEqual(gate?.outputs, {
+    required: githubExpression('steps.gate.outputs.required'),
+    build: githubExpression('steps.gate.outputs.build'),
+    reason: githubExpression('steps.gate.outputs.reason'),
+  })
+  const gateCheckout = gate?.steps?.find(step => step.name === 'Check out release tooling and history')
+  const gateDecision = gate?.steps?.find(step => step.id === 'gate')
+  assert.match(gateCheckout?.uses ?? '', /^actions\/checkout@[\da-f]{40}$/)
+  assert.deepEqual(gateCheckout?.with, {
+    'ref': githubExpression('github.sha'),
+    'fetch-depth': 0,
+    'persist-credentials': false,
+  })
+  assert.equal(gateDecision?.run, 'node .github/scripts/release-native-publication-gate.mjs')
+  assert.deepEqual(gateDecision?.env, {
+    GITHUB_TOKEN: githubExpression('github.token'),
+    REPO_RELEASE_MODE: githubExpression('inputs.mode || \'auto\''),
+    REPO_RELEASE_NATIVE_RUN_ID: githubExpression('inputs.native-run-id'),
+    REPO_RELEASE_PACKAGE: githubExpression('inputs.package'),
+    REPO_RELEASE_VERSION: githubExpression('inputs.version'),
+    REPO_RELEASE_RECOVERY_SOURCE_SHA: githubExpression('inputs.source-sha'),
+  })
+  const planningInstall = gate?.steps?.find(step => step.name === 'Install planning dependencies without lifecycle scripts')
+  assert.equal(planningInstall?.run, 'pnpm install --frozen-lockfile --ignore-scripts')
+  assert.ok(gate?.steps?.indexOf(planningInstall!) < gate?.steps?.indexOf(gateDecision!))
+  assert.equal(job?.if, githubExpression(`!cancelled() && github.repository == 'weapp-vite/weapp-vite' && github.event_name != 'schedule' && inputs.mode != 'nightly' && inputs.mode != 'oidc-audit' && inputs.mode != 'bootstrap' && needs.native-publication-gate.result == 'success' && (needs.native-addon-build.result == 'success' || (needs.native-addon-build.result == 'skipped' && needs.native-publication-gate.outputs.build != 'true'))`))
   assert.equal(job?.['runs-on'], 'ubuntu-latest')
-  assert.equal(job?.needs, 'native-addon-build')
+  assert.deepEqual(job?.needs, ['native-publication-gate', 'native-addon-build'])
+  assert.equal(nativeBuild?.needs, 'native-publication-gate')
   assert.equal(nativeBuild?.['runs-on'], githubExpression('matrix.runner'))
-  assert.equal(nativeBuild?.if, githubExpression(`github.repository == 'weapp-vite/weapp-vite' && ((github.event_name == 'schedule' && github.event.schedule == '17 22 * * *') || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode != 'oidc-audit' && inputs.mode != 'bootstrap' && !(inputs.mode == 'publish' && inputs.native-run-id != '')))`))
+  assert.equal(nativeBuild?.if, githubExpression('needs.native-publication-gate.result == \'success\' && needs.native-publication-gate.outputs.build == \'true\''))
   const ciToolchain = JSON.parse(await fs.readFile(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.github/ci-toolchain.json'), 'utf8')) as {
     nativeAddon: { targets: Array<{ id: string, runner: string }> }
   }
@@ -121,6 +156,7 @@ it('keeps the repoctl-managed release workflow aligned with the current contract
   assert.equal(job?.env?.REPO_RELEASE_VERSION, githubExpression('inputs.version'))
   assert.equal(job?.env?.REPO_RELEASE_DRY_RUN, githubExpression('inputs.dry-run'))
   assert.equal(job?.env?.REPO_RELEASE_RECOVERY_SOURCE_SHA, githubExpression('inputs.source-sha'))
+  assert.equal(job?.env?.REPO_RELEASE_NATIVE_REQUIRED, githubExpression('needs.native-publication-gate.outputs.required'))
   assert.equal(job?.env?.REPO_RELEASE_ACKNOWLEDGE_HOOKS, githubExpression('inputs.acknowledge-marketplace-hook && \'release:vscode-marketplace\' || \'\''))
 
   const recoveryValidation = steps.find(step => step.name === 'Validate release recovery inputs')
@@ -128,6 +164,7 @@ it('keeps the repoctl-managed release workflow aligned with the current contract
   assert.ok(steps.indexOf(recoveryValidation!) < steps.findIndex(step => step.name === 'Install Dependencies'))
 
   const nativeDownload = steps.find(step => step.name === 'Download native addon packages')
+  assert.equal(nativeDownload?.if, githubExpression('inputs.native-run-id == \'\' && needs.native-publication-gate.outputs.build == \'true\''))
   assert.match(nativeDownload?.uses ?? '', /^actions\/download-artifact@[\da-f]{40}$/)
   assert.deepEqual(nativeDownload?.with, { 'pattern': 'ast-native-*', 'path': 'packages', 'merge-multiple': false })
 
@@ -201,9 +238,9 @@ it('uses only validated native artifact IDs and checks the restored files before
   const select = steps.find(step => step.id === 'native-source')!
   const download = steps.find(step => step.name === 'Download selected native artifacts')!
   const restore = steps.find(step => step.name === 'Verify and restore native binaries')!
-  assert.equal(current.if, githubExpression('inputs.native-run-id == \'\''))
+  assert.equal(current.if, githubExpression('inputs.native-run-id == \'\' && needs.native-publication-gate.outputs.build == \'true\''))
   for (const step of [select, download, restore]) {
-    assert.equal(step.if, githubExpression('inputs.native-run-id != \'\''))
+    assert.equal(step.if, githubExpression('inputs.native-run-id != \'\' && needs.native-publication-gate.outputs.required == \'true\''))
     assert.equal(step['continue-on-error'], undefined)
   }
   assert.equal(select.run, 'node .github/scripts/release-native-run.mjs select')

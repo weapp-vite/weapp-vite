@@ -179,7 +179,7 @@ describe('release recovery native artifacts', () => {
     const upload = 'pnpm exec repo release ci --stage "$1"'
 
     expect(content).toMatch(
-      /if \[\[ "\$1" == upload && -n "\$\{REPO_RELEASE_RECOVERY_SOURCE_SHA:-\}" \]\]; then/,
+      /if \[\[ "\$1" == upload && -n "\$\{REPO_RELEASE_RECOVERY_SOURCE_SHA:-\}" && "\$\{REPO_RELEASE_NATIVE_REQUIRED:-false\}" == true \]\]; then/,
     )
     expect(content.indexOf('if [[ "$1" == upload')).toBeLessThan(content.indexOf(injection))
     expect(content.indexOf(injection)).toBeLessThan(content.indexOf(upload))
