@@ -127,9 +127,11 @@ await page.waitFor(500)
 
 > 降级元素上的不支持操作会**立即抛出带替代建议的错误**，不会再像旧版那样挂起 30s 才超时。
 
-### 4.6 结构化错误日志
+### 4.6 结构化与 view-layer 控制台日志
 
-`miniProgram.on('console', ...)` 和 `enableLog()` 的日志流只包含 AppService（逻辑层）日志。WXS 在 view layer 运行，其 `console` 输出不会通过此事件转发，即使同一条日志能在微信开发者工具的 Console 面板中看到。日志流中没有对应 WXS 条目，不能说明 WXS 没有执行。查看 WXS 输出请使用开发者工具 Console 面板。
+默认情况下，`miniProgram.on('console', ...)` 和 `enableLog()` 只转发 AppService（逻辑层）日志。WXS 在 view layer 运行，因此默认日志流不会包含 WXS 的 `console` 输出。
+
+`enableLog(timeout, { viewLayer: true })` 可选择转发 view layer（包括 WXS）日志。automator 会在当前 page frame 的空 `view` 节点安装轻量 console wrapper，并在 `navigateTo`、`redirectTo`、`navigateBack`、`reLaunch` 和 `switchTab` 返回新页面后重新安装。宿主缺少 page frame 响应或空 `view` 节点时，安装会安静失败，AppService 日志仍然可用。启用该选项后，事件附带 `source: 'appservice' | 'webview'`，便于区分日志来源。
 
 `enableLog(timeout, { structured: true })` 先通过 `App.CDPEnable` 注册事件通道，再启用 Runtime，保留 CDP 原始日志参数，并读取 Error 的非枚举 `name`、`message`、`stack` 数据属性，避免 SDK 将错误序列化为 `{}`。普通对象仍是原始 RemoteObject；不会执行 getter 或远程函数。默认不传选项时继续使用 SDK 日志格式。
 
@@ -140,6 +142,15 @@ miniProgram.addListener('console', (entry) => {
 await miniProgram.enableLog(3_000, { structured: true })
 await miniProgram.reLaunch('/pages/index/index')
 await miniProgram.flushConsole()
+```
+
+同时收集两层日志时可组合选项。已有的 `console` 事件流会接收 WXS 输出，且每条日志带来源标识。
+
+```ts
+miniProgram.on('console', (entry) => {
+  console.log(entry.source, entry)
+})
+await miniProgram.enableLog(6_000, { structured: true, viewLayer: true })
 ```
 
 先用 `addListener` 被动注册，再显式等待 `enableLog`，可以记录初始化期间的日志。`flushConsole()` 等待调用时已收到的错误属性检查完成；每次查询最多等待 1 秒，失败会在原参数上保留 `inspectionError`。断开连接时尚未完成的日志也会携带该诊断发布。只有宿主明确返回 CDP 命令不支持时才回退 SDK 格式；其他初始化错误仍然抛出。重复调用 `enableLog` 会刷新 Runtime 订阅，并保留已选择的格式。

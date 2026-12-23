@@ -1,3 +1,5 @@
+definePageMeta({ layout: false })
+
 Page({
   data: { writeCount: 0 },
   noop() {},
