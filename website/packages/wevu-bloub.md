@@ -11,30 +11,17 @@ keywords:
 
 # @wevu/bloub
 
-`@wevu/bloub` 用于在 `weapp-vite` + `wevu` 小程序页面中展示动态 Bot 头像。组件内置本地纹理与运动逻辑，不需要 WebView、手工复制静态素材，也无需额外注册 Vite 插件。
+给聊天页面加一个动态头像，用 `state` 表示待机、思考或回复。组件内置纹理，不需要 WebView 或额外的 Vite 插件。
 
-## 适用范围
-
-- 适用于使用 `weapp-vite` 和 `wevu` 的小程序项目。兼容的 `wevu` 版本以所安装的 `@wevu/bloub` 包的 `peerDependencies` 为准。
-- 适合 AI 助手状态展示、消息对话头像、角色选择器和品牌定制头像等场景；`weapp-vite` 编译时会自动处理 `usingComponents`。
-- 不依赖浏览器 DOM 或 WebView；若需要自定义 2D/3D 画布或精灵场景，参见 [@wevu/pixijs](/packages/wevu-pixijs)。
+<WevuExtensions demo="bloub" />
 
 ## 安装
 
-在已有的 `weapp-vite` + `wevu` 项目中安装（同时会安装 `@meowsora/bloub-core`）：
+在同一工作区的应用目录中添加依赖：
 
 ```sh
-pnpm add @wevu/bloub
+pnpm add --workspace @wevu/bloub
 ```
-
-::: details 尚未发布到 npm？在仓库内运行示例
-在仓库根目录运行 `wevu-vue-demo`，即可查看头像示例：
-
-```sh
-pnpm install --frozen-lockfile
-pnpm --filter wevu-vue-demo dev
-```
-:::
 
 ## 最小用法
 
@@ -55,48 +42,48 @@ import { Bloub } from '@wevu/bloub'
 
 ## 响应式与生命周期联动
 
-结合 `wevu` 的响应式状态与 `onHide` / `onShow`，可在切换角色、状态或材质的同时，在页面进入后台时自动暂停采样。类型 `BloubProps`、`BloubCharacter`、`BloubState` 等从包根导入：
+发送消息时设为 `thinking`，收到首段回复切换为 `replying`，结束后回到 `idle`。即使使用 [A2UI](/packages/wevu-a2ui) 渲染回复，头像也只需要读取页面的请求状态。
 
 ```vue
 <script setup lang="ts">
-import type { BloubCharacter, BloubState } from '@wevu/bloub'
+import type { BloubState } from '@wevu/bloub'
 import { Bloub } from '@wevu/bloub'
 import { onHide, onShow, ref } from 'wevu'
 
-const character = ref<BloubCharacter>('ghost')
 const state = ref<BloubState>('idle')
-const plush = ref(true)
 const paused = ref(false)
-const hidden = ref(false)
-
+function toggle() {
+  if (state.value === 'idle') {
+    state.value = 'thinking'
+  }
+  else if (state.value === 'thinking') {
+    state.value = 'replying'
+  }
+  else {
+    state.value = 'idle'
+  }
+}
 onHide(() => {
-  hidden.value = true
+  paused.value = true
 })
-
 onShow(() => {
-  hidden.value = false
+  paused.value = false
 })
 </script>
 
 <template>
-  <Bloub
-    :character="character"
-    :state="state"
-    :size="148"
-    :plush="plush"
-    :paused="paused || hidden"
-  />
-  <button @tap="state = state === 'idle' ? 'thinking' : 'idle'">
-    切换状态
-  </button>
-  <button @tap="plush = !plush">
-    切换材质
-  </button>
-  <button @tap="paused = !paused">
-    {{ paused ? '继续动画' : '暂停动画' }}
-  </button>
+  <view>
+    <Bloub character="octopus" :size="128" plush :state="state" :paused="paused" />
+    <button @tap="toggle">切换状态</button>
+  </view>
 </template>
 ```
+
+## 注意事项
+
+- `size` 传像素数值。`follow` 只在基础角色的 `idle` 状态下生效。
+- 列表缩略图用 `state="idle" paused`。页面隐藏时暂停采样，返回前台再恢复，见[页面生命周期](/wevu/runtime)。
+- 自定义主体贴图使用透明、无眼的方图，避免与组件绘制的眼睛重叠。
 
 ## 属性与默认值
 
@@ -270,4 +257,4 @@ import customEye from './assets/mascot-eye.png'
 
 - **包源码与 README**：`packages-runtime/bloub`（[GitHub 目录](https://github.com/weapp-vite/weapp-vite/tree/main/packages-runtime/bloub)）
 - **可运行消费示例**：`apps/wevu-vue-demo/src/pages/wevu/avatars/index.vue`（[示例源码](https://github.com/weapp-vite/weapp-vite/tree/main/apps/wevu-vue-demo/src/pages/wevu/avatars/index.vue)）
-- **上游许可**：`@wevu/bloub` 采用 MIT 许可；14 种基础造型轮廓、运动引擎（`@meowsora/bloub-core`）及预着色毛绒纹理源自 [Bloub](https://github.com/meowsora/bloub)（Copyright © 2026 Jérémy Perret、Copyright © 2026 MeowSora），遵循 MIT 许可，详见 `packages-runtime/bloub/components/bloub/bloub/LICENSE`。
+- **上游许可**：基础造型、运动引擎（`@meowsora/bloub-core`）和示意图中的毛绒纹理源自 [Bloub](https://github.com/meowsora/bloub)（Copyright © 2026 Jérémy Perret、Copyright © 2026 MeowSora），详见 [MIT 许可](https://github.com/weapp-vite/weapp-vite/blob/main/packages-runtime/bloub/components/bloub/bloub/LICENSE)。
