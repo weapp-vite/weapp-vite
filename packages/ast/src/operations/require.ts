@@ -76,6 +76,7 @@ export function getRequireAsyncLiteralToken(node: any): RequireToken | null {
   if (
     node?.type !== 'CallExpression'
     || node.callee?.type !== 'MemberExpression'
+    || node.callee.computed
     || node.callee.object?.type !== 'Identifier'
     || node.callee.object.name !== 'require'
     || node.callee.property?.type !== 'Identifier'

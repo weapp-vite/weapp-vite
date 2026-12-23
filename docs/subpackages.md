@@ -390,16 +390,17 @@ export default defineConfig({
 
 ### 分包异步化
 
-- 启用 `lazyCodeLoading: "requiredComponents"`，避免一次性加载所有自定义组件代码（包含分包组件）。
-- 对长链路页面可结合动态组件、`Component` 的 `lifetimes` 中延迟 `require` 的模式，确保同一分包内部也按需执行。
-- 在 `weapp-vite` 中使用 `import()` 动态引入模块时，构建器会生成独立 chunk；搭配 `chunks.sharedStrategy` 可避免重复落地。
+- 启用 `lazyCodeLoading: "requiredComponents"`，避免一次性加载所有自定义组件代码（包含分包组件）；分包异步化与占位组件需微信基础库 `2.11.2+`（`wx.onLazyLoadError` 需 `2.24.3+`）。
+- 跨分包组件通过 `usingComponents` + `componentPlaceholder` 加载：Vue SFC 中的 PascalCase 占位名会自动对齐为 kebab-case；微信构建还会对缺失占位、孤立键及无效/不可立即可用的占位输出非阻断警告。
+- 跨分包 JS 支持回调 `require(path, cb, errCb)`、`require.async(path)` 以及开启 `chunks.dynamicImports: 'native'` 时的跨普通分包 `import()`（支持 `.js`/`.ts`/`.mts`/`.tsx`/`.vue` SFC）；在默认 `chunks.sharedStrategy: 'duplicate'` 下复制出的共享 JS 资产也会正确重写异步目标路径。
+- 完整用法、约束与平台边界见官网[分包指南 · 分包异步化](../website/guide/subpackage.md#分包异步化)。
 
 ## 调试与排查清单
 
 - 执行 `pnpm run analyze`（或 `pnpm run analyze -- --report`）查看每个（子）包的产物结构、共享模块与组件依赖建议；需要完整组件使用图时使用 `pnpm run analyze -- --json --output report/analyze.json`。
 - 若分包样式缺失，确认 `styles` 定义的文件是否存在，以及 `include` / `exclude` 是否匹配实际路径。
-- 关注构建日志中的 `[subpackages]` 警告：它们通常意味着路径超出 `srcRoot`、格式不受支持或重复注册。
-- 检查微信开发者工具的包体积面板，确保主包 < 2MB、单个分包 < 2MB，所有分包合计 < 20MB。
+- 关注构建日志中的 `[subpackages]` 与 `[componentPlaceholder]` 警告：它们通常意味着路径超出 `srcRoot`、格式不受支持、重复注册或跨分包占位配置存在缺口。
+- 检查微信开发者工具的包体积面板，确保主包与单个分包各 <= 2MB，所有分包合计 <= 30MB（服务商代开发小程序为 <= 20MB）。
 
 ## 常见组合策略
 

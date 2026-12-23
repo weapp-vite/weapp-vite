@@ -34,6 +34,36 @@ function normalizeUsingComponents(config: Record<string, any>) {
   config.usingComponents = usingComponents
 }
 
+/**
+ * 将 Vue SFC 配置中的 `componentPlaceholder` 键名及已声明自定义占位组件名对齐为 kebab-case。
+ */
+function normalizeComponentPlaceholder(config: Record<string, any>) {
+  const raw = config.componentPlaceholder
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return
+  }
+  const usingComponents = (
+    config.usingComponents
+    && typeof config.usingComponents === 'object'
+    && !Array.isArray(config.usingComponents)
+  )
+    ? config.usingComponents as Record<string, unknown>
+    : undefined
+  const componentPlaceholder: Record<string, any> = {}
+  for (const [name, placeholder] of Object.entries(raw)) {
+    const normalizedKey = normalizeTemplateTagName(name)
+    let normalizedValue = placeholder
+    if (typeof placeholder === 'string' && usingComponents) {
+      const candidate = normalizeTemplateTagName(placeholder)
+      if (Reflect.has(usingComponents, candidate)) {
+        normalizedValue = candidate
+      }
+    }
+    componentPlaceholder[normalizedKey] = normalizedValue
+  }
+  config.componentPlaceholder = componentPlaceholder
+}
+
 export async function compileConfigPhase(params: {
   descriptor: Pick<SFCDescriptor, 'template' | 'customBlocks'>
   filename: string
@@ -153,6 +183,7 @@ export async function compileConfigPhase(params: {
 
   if (configObj) {
     normalizeUsingComponents(configObj)
+    normalizeComponentPlaceholder(configObj)
   }
 
   if (configObj && Object.keys(configObj).length > 0) {
