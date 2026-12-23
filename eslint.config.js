@@ -117,12 +117,9 @@ export default await defineEslintConfig({
         files: [
           'packages-runtime/react/src/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,vue}',
           'packages-runtime/wevu/src/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,vue}',
-          'packages-runtime/wevu-pixijs/src/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,vue}',
           'packages-runtime/wevu-query/src/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,vue}',
-          'packages-runtime/json-render/src/{catalog,compat,core,path,projection,renderer,stream,types,useRenderer,validation}.ts',
           'packages-runtime/web-apis/src/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,vue}',
           '@weapp-core/shared/src/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,vue}',
-          'apps/wevu-graphics-games/src/**/*.ts',
           'e2e-apps/*/src/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,vue}',
           'templates/*/src/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,vue}',
         ],
@@ -131,11 +128,8 @@ export default await defineEslintConfig({
       files: [
         'packages-runtime/react/src/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,vue}',
         'packages-runtime/wevu/src/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,vue}',
-        'packages-runtime/wevu-pixijs/src/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,vue}',
         'packages-runtime/wevu-query/src/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,vue}',
-        'packages-runtime/json-render/src/{catalog,compat,core,path,projection,renderer,stream,types,useRenderer,validation}.ts',
         '@weapp-core/shared/src/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,vue}',
-        'apps/wevu-graphics-games/src/**/*.ts',
       ],
       ignores: [
         '**/*.test.*',
@@ -313,12 +307,6 @@ export default await defineEslintConfig({
       files: ['packages/miniprogram-automator/src/Element.ts'],
       rules: {
         'ts/no-use-before-define': 'off',
-      },
-    }, {
-      files: ['apps/wevu-vue-demo/src/**/*.vue'],
-      rules: {
-        'no-console': 'off',
-        'ts/no-unused-vars': 'off',
       },
     }, {
       files: ['templates/weapp-vite-wevu-tailwindcss-tdesign-retail-template/src/**/*.{ts,vue,md}'],

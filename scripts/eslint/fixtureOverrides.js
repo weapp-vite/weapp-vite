@@ -3,7 +3,6 @@ export const fixtureOverrides = [{
   files: [
     'apps/socket-io-chat/server/httpApp.ts',
     'apps/subpackage-shared-chunks/src/components/HelloWorld/HelloWorld.ts',
-    'apps/wevu-comprehensive-demo/src/pages/store-shared/index.vue',
   ],
   rules: {
     // 生命周期、分包与请求示例通过这些日志呈现观察结果和失败原因。
@@ -13,7 +12,6 @@ export const fixtureOverrides = [{
   files: [
     'apps/vite-native-ts/miniprogram/pages/test/require.ts',
     'apps/vite-native/pages/test/require.ts',
-    'apps/wevu-comprehensive-demo/src/pages/store/index.vue',
   ],
   rules: {
     // 生命周期、分包与请求示例通过这些日志呈现观察结果和失败原因。
@@ -80,12 +78,6 @@ export const fixtureOverrides = [{
     'apps/weapp-wechat-zhihu/utils/util.ts',
     'apps/wevu-bug/src/app.vue',
     'apps/wevu-bug/src/pages/index/index.vue',
-    'apps/wevu-comprehensive-demo/src/app.vue',
-    'apps/wevu-comprehensive-demo/src/pages/lifecycle/index.vue',
-    'apps/wevu-comprehensive-demo/src/pages/setup/index.vue',
-    'apps/wevu-comprehensive-demo/src/pages/vue-events/index.vue',
-    'apps/wevu-comprehensive-demo/src/pages/vue-script-setup/index.vue',
-    'apps/wevu-comprehensive-demo/src/pages/wevu-hooks/index.vue',
     'apps/wevu-vue-sfc-recording-demo/src/app.vue',
     'e2e-apps/wevu-features/src/pages/router-coverage/index.vue',
     'packages/weapp-vite/test/vue/ExampleComponent.vue',

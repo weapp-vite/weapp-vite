@@ -32,9 +32,6 @@ const addonFile = `packages/ast-native-${nativeTarget}/weapp_vite_ast_native.${n
 const rounds = 40
 const warmupPairs = 10
 const files = [
-  'apps/wevu-comprehensive-demo/src/pages/component-interop/index.vue',
-  'apps/wevu-comprehensive-demo/src/pages/slot/index.vue',
-  'apps/wevu-comprehensive-demo/src/pages/created-setup/index.vue',
   'e2e-apps/wevu-runtime-e2e/src/pages/function-props-auto/index.vue',
   'e2e-apps/wevu-runtime-e2e/src/pages/non-function-prop-bind/index.vue',
   'e2e-apps/stateful-hmr/src/components/vue-counter/index.vue',

@@ -39,16 +39,6 @@ const PACKAGE_SCRIPT_HMR_CASES: PackageScriptHmrCase[] = [
     originalMarker: '首页',
     sourceReplacement: (source, marker) => source.replace('首页', marker),
   },
-  {
-    label: 'apps/wevu-vue-demo Vue SFC dev script',
-    forceClassic: true,
-    appRoot: path.resolve(ROOT, 'apps/wevu-vue-demo'),
-    script: 'dev',
-    sourcePath: path.resolve(ROOT, 'apps/wevu-vue-demo/src/pages/config-ts/index.vue'),
-    distPath: path.resolve(ROOT, 'apps/wevu-vue-demo/dist/pages/config-ts/index.js'),
-    originalMarker: '使用 TypeScript 编写页面配置',
-    sourceReplacement: (source, marker) => source.replace('使用 TypeScript 编写页面配置', marker),
-  },
 ]
 
 async function waitForHotUpdatedOutput(filePath: string, marker: string, sourcePath: string, updatedSource: string) {
