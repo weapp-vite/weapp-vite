@@ -11,8 +11,8 @@ describe('real compiler profile public command', () => {
     expect(() => parseArguments(['--synthetic'])).toThrow('Unknown')
   })
 
-  it('keeps eight real unchanged sources, including the no-batch control', async () => {
-    expect(compilerCases).toHaveLength(8)
+  it('keeps seven real unchanged sources, including the no-batch control', async () => {
+    expect(compilerCases).toHaveLength(7)
     for (const fixture of compilerCases) {
       const source = await readFile(new URL(`../${fixture.project}/${fixture.file}`, import.meta.url), 'utf8')
       expect(source).toContain('<template>')

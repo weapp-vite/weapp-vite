@@ -237,6 +237,8 @@ const SKIPPED_PROJECT_IDS = new Set([
   'apps/playground',
   'apps/raw-ts',
   'apps/rollup-watcher',
+  // 小游戏用 game.js 和独立的 dev:web，没有小程序页面或 weapp-vite dev watcher。
+  'apps/wevu-graphics-games',
   'e2e-apps/github-issues',
   // TDesign layout/scoped-slot 页面会按设计走完整快照重建，不产生 update.js patch。
   'e2e-apps/template-wevu-tdesign-regression',

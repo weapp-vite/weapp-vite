@@ -7,11 +7,11 @@ import { assertProjectPreparation, createPreparationPlan } from './preparationPl
 describe('real compiler preparation plan', () => {
   it('orders locked release native, forced serial closure, then one built CLI prepare per real project', () => {
     const plan = createPreparationPlan(compilerCases)
-    expect(plan).toHaveLength(7)
+    expect(plan).toHaveLength(6)
     expect(plan[0]).toEqual({ phase: 'native', command: 'pnpm', args: ['--filter', '@weapp-vite/ast-native', 'native:build'], cwd: '.' })
     expect(plan[1]).toEqual({ phase: 'closure', command: 'pnpm', args: ['exec', 'turbo', 'run', 'build', '--filter=weapp-vite...', '--filter=@wevu/compiler...', '--force', '--concurrency=1'], cwd: '.' })
     const projects = plan.slice(2)
-    expect(new Set(projects.map(command => command.cwd)).size).toBe(5)
+    expect(new Set(projects.map(command => command.cwd)).size).toBe(4)
     expect(projects.map(command => command.cwd)).toEqual([...new Set(compilerCases.map(fixture => fixture.project))])
     for (const command of projects) {
       expect(command.phase).toBe('project-support')

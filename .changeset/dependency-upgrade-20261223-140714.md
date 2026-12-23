@@ -39,15 +39,8 @@
 '@weapp-vite/volar': patch
 '@weapp-vite/web': patch
 '@weapp-vite/wxml': patch
-'@wevu/a2ui': patch
 '@wevu/api': patch
-'@wevu/bloub': patch
 '@wevu/compiler': patch
-'@wevu/echarts': patch
-'@wevu/hooks': patch
-'@wevu/json-render': patch
-'@wevu/json-render-components': patch
-'@wevu/pixijs': patch
 '@wevu/query': patch
 '@wevu/test-utils': patch
 '@wevu/web-apis': patch
@@ -65,4 +58,3 @@ chore(deps): 自动补充依赖升级发布记录。
 - @weapp-vite/ast-native：devDependencies.@napi-rs/cli
 - create-weapp-vite：dependencies.@inquirer/prompts、devDependencies.oxfmt
 - weapp-vite：dependencies.@vercel/detect-agent
-- @wevu/bloub：peerDependencies.wevu 工作区协议已对齐
