@@ -8,6 +8,8 @@ Fork PR 和其他作者的 PR 只派发 GitHub-hosted `macos-15` lane。Intel `d
 
 默认分支上的 schedule 和没有 PR 输入的手动任务使用稳定标签 `wv-macos-vm-ci`。宿主只接受仓库默认分支的 `schedule` 与 `workflow_dispatch` run，并且只为策略列出的 workflow 创建 JIT runner。手动指向 PR 的验证维持 hosted macOS 路径。
 
+macOS PR worker 会按所选 profile 生成一个共享 workspace build artifact。产物绑定冻结 checkout SHA、Node 主版本、macOS runner 身份、锁文件和文件校验值。质量、E2E 与 Vite host consumer 检查继续运行原测试和汇总门禁，并在恢复构建产物时验证身份。共享构建命令遵循当前 profile 的构建范围。Consumer tarball 计划和打包仍由 consumer job 生成，native addon correctness 保持独立检查。
+
 ## Runner group
 
 组织 runner group 名为 `weapp-vite-macos-ci`，策略见 [macOS runner policy](../.github/macos-runners.json)。group 只选择 `weapp-vite/weapp-vite`，并限制到策略中的 PR worker、默认分支入口和 reusable workflow。runner 不加入组织默认 group。

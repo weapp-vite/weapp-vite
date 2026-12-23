@@ -419,7 +419,7 @@ describe('macOS routing and runner boundary', () => {
 
   it('covers all macOS profiles and gates every VM-capable reusable workflow', async () => {
     const worker = await readWorkflow('ci-pr-macos-worker.yml')
-    expect(Object.keys(worker.jobs).filter(name => name !== 'plan')).toEqual(MACOS_PROFILES)
+    expect(Object.keys(worker.jobs).filter(name => !['plan', 'macos-shared-build'].includes(name))).toEqual(MACOS_PROFILES)
     expect(Object.values(worker.permissions).every(value => value === 'read')).toBe(true)
     for (const workflow of macosRunnerPolicy.vmWorkflows) {
       const definition = await readWorkflow(workflow)

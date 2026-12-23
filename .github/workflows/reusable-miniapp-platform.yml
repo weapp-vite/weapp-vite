@@ -21,6 +21,10 @@ on:
         type: string
         required: false
         default: ''
+      shared_build_artifact:
+        type: string
+        required: false
+        default: ''
 defaults:
   run:
     shell: bash
@@ -44,10 +48,11 @@ jobs:
       runs_on: ${{ inputs.runs_on }}
       node_version: '${{ inputs.node_version }}'
       timeout_minutes: 40
-      build_command: ${{ inputs.build_command }}
+      build_command: ${{ inputs.shared_build_artifact == '' && inputs.build_command || '' }}
+      consume_build_artifact: ${{ inputs.shared_build_artifact }}
       e2e_native_tools: true
       main_command: node --version
-      build_artifact_name: miniapp-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-weapp-build
+      build_artifact_name: ${{ inputs.shared_build_artifact == '' && format('miniapp-{0}-node-{1}-weapp-build', inputs.runs_on, inputs.node_version) || '' }}
       timing_artifact_name: timing-miniapp-build-${{ inputs.runs_on }}-${{ inputs.node_version }}-${{ inputs.mode }}
     secrets: inherit
   plan:
@@ -94,7 +99,7 @@ jobs:
           path: .tmp/verification-plan
           if-no-files-found: error
   simulator-browser:
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && (inputs.shared_build_artifact != '' || needs.build.result == 'success') }}
     needs:
       - build
     name: Simulator Browser E2E (${{ inputs.runs_on }} / Node ${{ inputs.node_version }})
@@ -106,7 +111,7 @@ jobs:
       runs_on: ${{ inputs.runs_on }}
       node_version: '${{ inputs.node_version }}'
       timeout_minutes: 20
-      consume_build_artifact: miniapp-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-weapp-build
+      consume_build_artifact: ${{ inputs.shared_build_artifact || format('miniapp-{0}-node-{1}-weapp-build', inputs.runs_on, inputs.node_version) }}
       install_playwright: true
       main_command: ${{ inputs.runs_on == 'windows-latest' && 'pnpm exec cross-env DEBUG=vitest:browser:*,pw:browser VITEST_PW_DEBUG=1 pnpm --filter @mpcore/simulator test:e2e' || 'pnpm --filter @mpcore/simulator test:e2e' }}
       artifact_name: simulator-browser-${{ inputs.runs_on }}-node-${{ inputs.node_version }}
@@ -115,7 +120,7 @@ jobs:
       timing_artifact_name: timing-simulator-browser-${{ inputs.runs_on }}-${{ inputs.node_version }}-${{ inputs.mode }}
     secrets: inherit
   ide-dom-headless:
-    if: ${{ needs.vm-admission.result == 'success' && !cancelled() && needs.build.result == 'success' && needs.plan.result == 'success' }}
+    if: ${{ needs.vm-admission.result == 'success' && !cancelled() && (inputs.shared_build_artifact != '' || needs.build.result == 'success') && needs.plan.result == 'success' }}
     needs:
       - vm-admission
       - build
@@ -136,7 +141,7 @@ jobs:
       runs_on: ${{ inputs.runs_on }}
       node_version: '${{ inputs.node_version }}'
       timeout_minutes: 30
-      consume_build_artifact: miniapp-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-weapp-build
+      consume_build_artifact: ${{ inputs.shared_build_artifact || format('miniapp-{0}-node-{1}-weapp-build', inputs.runs_on, inputs.node_version) }}
       e2e_native_tools: true
       consume_aux_artifact: miniapp-plan-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-${{ inputs.mode }}
       aux_artifact_path: .tmp/verification-plan
@@ -161,7 +166,7 @@ jobs:
       - plan
       - ide-dom-headless
       - miniapp
-    if: ${{ needs.vm-admission.result == 'success' && !cancelled() && needs.build.result == 'success' && needs.plan.result == 'success' }}
+    if: ${{ needs.vm-admission.result == 'success' && !cancelled() && (inputs.shared_build_artifact != '' || needs.build.result == 'success') && needs.plan.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -218,7 +223,7 @@ jobs:
           path: ${{ matrix.artifact_path }}
           if-no-files-found: error
   ide-dom-acceptance-internal:
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && (inputs.shared_build_artifact != '' || needs.build.result == 'success') }}
     needs:
       - build
     name: IDE DOM Acceptance Contracts (${{ inputs.runs_on }} / Node ${{ inputs.node_version }})
@@ -230,7 +235,7 @@ jobs:
       runs_on: ${{ inputs.runs_on }}
       node_version: '${{ inputs.node_version }}'
       timeout_minutes: 30
-      consume_build_artifact: miniapp-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-weapp-build
+      consume_build_artifact: ${{ inputs.shared_build_artifact || format('miniapp-{0}-node-{1}-weapp-build', inputs.runs_on, inputs.node_version) }}
       e2e_native_tools: true
       main_command: |
         node packages/weapp-vite/bin/weapp-vite.js prepare e2e-apps/github-issues --platform weapp
@@ -246,7 +251,7 @@ jobs:
       timing_artifact_name: timing-ide-dom-acceptance-internal-${{ inputs.runs_on }}-${{ inputs.node_version }}-${{ inputs.mode }}
     secrets: inherit
   miniapp:
-    if: ${{ needs.vm-admission.result == 'success' && !cancelled() && needs.build.result == 'success' && needs.plan.result == 'success' }}
+    if: ${{ needs.vm-admission.result == 'success' && !cancelled() && (inputs.shared_build_artifact != '' || needs.build.result == 'success') && needs.plan.result == 'success' }}
     name: Miniapp suite shard ${{ matrix.shard }}
     needs:
       - vm-admission
@@ -268,7 +273,7 @@ jobs:
       e2e_exclude_projects: ${{ inputs.exclude_projects }}
       runs_on: ${{ inputs.runs_on }}
       node_version: '${{ inputs.node_version }}'
-      consume_build_artifact: miniapp-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-weapp-build
+      consume_build_artifact: ${{ inputs.shared_build_artifact || format('miniapp-{0}-node-{1}-weapp-build', inputs.runs_on, inputs.node_version) }}
       e2e_native_tools: true
       build_artifact_scope: packages/weapp-vite,mpcore/packages/simulator
       timeout_minutes: 40
@@ -285,7 +290,7 @@ jobs:
     name: Miniapp HMR Guard
     needs:
       - build
-    if: ${{ !cancelled() && needs.build.result == 'success' && (inputs.mode == 'full' || inputs.runs_on == 'ubuntu-latest') }}
+    if: ${{ !cancelled() && (inputs.shared_build_artifact != '' || needs.build.result == 'success') && (inputs.mode == 'full' || inputs.runs_on == 'ubuntu-latest') }}
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
@@ -293,7 +298,7 @@ jobs:
       e2e_exclude_projects: ${{ inputs.exclude_projects }}
       runs_on: ${{ inputs.runs_on }}
       node_version: '${{ inputs.node_version }}'
-      consume_build_artifact: miniapp-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-weapp-build
+      consume_build_artifact: ${{ inputs.shared_build_artifact || format('miniapp-{0}-node-{1}-weapp-build', inputs.runs_on, inputs.node_version) }}
       e2e_native_tools: true
       build_artifact_scope: packages/weapp-vite,mpcore/packages/simulator
       timeout_minutes: 50
@@ -303,7 +308,7 @@ jobs:
       timing_artifact_name: timing-hmr-${{ inputs.runs_on }}-${{ inputs.node_version }}-${{ inputs.mode }}
     secrets: inherit
   bun-cli:
-    if: ${{ !cancelled() && needs.build.result == 'success' && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event))) }}
+    if: ${{ !cancelled() && (inputs.shared_build_artifact != '' || needs.build.result == 'success') && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event))) }}
     needs:
       - build
     name: Bun CLI (${{ matrix.bun-version }})
@@ -321,7 +326,7 @@ jobs:
       node_version: '${{ inputs.node_version }}'
       bun_version: ${{ matrix.bun-version }}
       timeout_minutes: 15
-      consume_build_artifact: miniapp-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-weapp-build
+      consume_build_artifact: ${{ inputs.shared_build_artifact || format('miniapp-{0}-node-{1}-weapp-build', inputs.runs_on, inputs.node_version) }}
       e2e_native_tools: true
       main_command: |
         bun --version
