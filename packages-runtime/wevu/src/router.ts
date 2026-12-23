@@ -1,5 +1,7 @@
 import type { StaticPageDeclaration } from '@wevu/compiler/page-route'
 
+import type { ParsedRouterFactory } from './routerInternal/parsers'
+import { createRouter as createRouterBase } from './router/createRouter'
 import { parseQuery, stringifyQuery } from './routerInternal/shared'
 
 /**
@@ -16,9 +18,22 @@ export interface WevuNamedRouteMap {}
 export declare function definePage(route: StaticPageDeclaration): void
 
 export {
-  createRouter,
-} from './router/createRouter'
-export type { RouterHistory, RouterHistoryAdapter, RouterHistoryCheck, RouterHistoryCheckResult, RouterHistoryContext, RouterHistoryContextBase, RouterHistoryHooks, RouterHistoryPage, RouterHistoryTraversal } from './router/history'
+  onBeforeRouteLeave,
+  onBeforeRouteUpdate,
+} from './router/componentGuards'
+export const createRouter = createRouterBase as ParsedRouterFactory & typeof createRouterBase
+export type {
+  RouterHistory,
+  RouterHistoryAdapter,
+  RouterHistoryCheck,
+  RouterHistoryCheckResult,
+  RouterHistoryContext,
+  RouterHistoryContextBase,
+  RouterHistoryEntryKeyReader,
+  RouterHistoryHooks,
+  RouterHistoryPage,
+  RouterHistoryTraversal,
+} from './router/history'
 export { parseQuery, stringifyQuery }
 export { createMiniProgramHistory } from './router/historyDriver'
 export type { MiniProgramHistory } from './router/historyDriver'
@@ -33,6 +48,8 @@ export type {
   ScrollRestorationContext,
   ScrollRestorationController,
   ScrollRestorationHandle,
+  ScrollRestorationKeyContext,
+  ScrollRestorationNavigationType,
   ScrollRestorationOptions,
   ScrollRestorationRegistrationOptions,
   ScrollViewRestorationHandle,
@@ -59,6 +76,7 @@ export type {
   NavigationGuardResult,
   NavigationMode,
   NavigationRedirect,
+  RouteLeaveGuard,
   RouteLocationNamedRaw,
   RouteLocationNormalizedByName,
   RouteLocationNormalizedLoaded,
@@ -78,6 +96,7 @@ export type {
   RouteRecordRedirect,
   RouterNavigation,
   RouterResolve,
+  RouteUpdateGuard,
   UseRouterOptions,
   WevuAutoRoute,
   WevuBroadRouteMap,
@@ -96,6 +115,7 @@ export {
 } from './router/useRoute'
 
 export { useRouter } from './router/useRouter'
+export type { RouteFieldParser, RouteFieldsNormalized, RouteFieldsRaw, RouteParsers } from './routerInternal/parsers'
 export type {
   RouterNavigateToOption,
   RouterRedirectToOption,

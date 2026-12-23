@@ -16,6 +16,8 @@ import {
   createRouter,
   definePage,
   NavigationFailureType,
+  onBeforeRouteLeave,
+  onBeforeRouteUpdate,
   resolveRouteLocation,
   useRoute,
   useRouter,
@@ -287,3 +289,28 @@ expectError(createNavigationFailure(NavigationFailureType.aborted, broadRouter.c
 
 const standalone = resolveRouteLocation({ path: '/pages/runtime/index', name: 'runtime-name' })
 expectType<RouteLocationNormalizedLoaded<WevuBroadRouteMap>>(standalone)
+
+onBeforeRouteLeave((to, from) => {
+  if (to?.name === 'home') {
+    expectType<string>(to.meta.title)
+    expectError(to.meta.section)
+  }
+  if (from.name === 'settings') {
+    expectType<number>(from.meta.depth)
+  }
+  return { name: 'home' }
+})
+
+onBeforeRouteUpdate((to, from) => {
+  if (to.name === 'settings') {
+    expectType<string>(to.meta.section)
+    expectError(to.meta.title)
+  }
+  if (from.name === 'home') {
+    expectType<string>(from.meta.title)
+  }
+  return { name: 'settings' }
+})
+
+expectError(onBeforeRouteLeave(() => ({ name: 'missing' })))
+expectError(onBeforeRouteUpdate(() => ({ name: 'missing' })))

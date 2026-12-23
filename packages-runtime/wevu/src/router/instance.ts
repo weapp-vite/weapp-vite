@@ -1,5 +1,5 @@
 import type { MiniProgramPageLike } from '../routerInternal/types'
-import type { RouterHistoryAdapter } from './history'
+import type { ResolvedRouterHistoryAdapter } from './history'
 import type { LocationQueryRaw, RouteLocationNormalizedLoaded, RouterNavigation } from './types'
 import { resolvePageRoute } from '../routerInternal/shared'
 import { injectGlobal, provideGlobal } from '../runtime/provide'
@@ -7,7 +7,9 @@ import { injectGlobal, provideGlobal } from '../runtime/provide'
 const ROUTER_INSTANCE_KEY = Symbol('wevu.router.instance')
 
 let activeRouter: RouterNavigation | undefined
-const routerHistories = new WeakMap<RouterNavigation, RouterHistoryAdapter>()
+const routerHistories = new WeakMap<RouterNavigation, ResolvedRouterHistoryAdapter>()
+// 原生页面和同步广播已经是位置快照，不应作为业务导航目标再次调用字段 set。
+export const routeEnrichers = new WeakMap<RouterNavigation, (route: RouteLocationNormalizedLoaded) => RouteLocationNormalizedLoaded>()
 
 export function setActiveRouter(router: RouterNavigation) {
   activeRouter = router
@@ -24,8 +26,13 @@ export function getActiveRouter() {
 }
 
 /** 关联路由器与位置提供者；核心不持有自定义页面状态。 */
-export function registerRouterHistory(router: RouterNavigation, history: RouterHistoryAdapter) {
+export function registerRouterHistory(router: RouterNavigation, history: ResolvedRouterHistoryAdapter) {
   routerHistories.set(router, history)
+}
+
+/** 读取指定路由器绑定的历史驱动适配器。 */
+export function getRouterHistory(router: RouterNavigation): ResolvedRouterHistoryAdapter | undefined {
+  return routerHistories.get(router)
 }
 
 /** 无 router 上下文的读取（useRoute / 原生同步）只能取当前活动路由器的驱动。 */

@@ -7,6 +7,7 @@ export {
 export {
   collectRouteNamesForRemoval,
   mergeMatchedRouteMeta,
+  normalizeRoutePathMatchKey,
   resolveMatchedRouteRecord,
 } from './matching'
 export {
@@ -36,8 +37,12 @@ export {
 } from './records'
 export {
   assertValidAddRouteInput,
+  isRouterDevEnvironment,
+  shouldWarnUnmatchedNavigation,
+  warnConflictingRoutePaths,
   warnDuplicateRouteEntries,
   warnRouteConfig,
+  warnUnmatchedNavigation,
 } from './recordsWarnings'
 export {
   cloneLocationQuery,
