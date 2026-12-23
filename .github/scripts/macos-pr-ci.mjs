@@ -144,8 +144,8 @@ export function createApi({ repository, token, apiUrl = 'https://api.github.com'
 }
 
 export async function contextArtifact(id, api, token) {
-  const artifacts = await api(`/actions/runs/${id}/artifacts?per_page=100`)
-  const artifact = artifacts.artifacts.filter(item => item.name === 'pr-context' && !item.expired).sort((a, b) => b.id - a.id)[0]
+  const artifacts = await paginatedItems(api, `/actions/runs/${id}/artifacts`, 'artifacts')
+  const artifact = artifacts.filter(item => item.name === 'pr-context' && !item.expired).sort((a, b) => b.id - a.id)[0]
   if (!artifact) {
     return undefined
   }

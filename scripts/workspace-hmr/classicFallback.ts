@@ -82,7 +82,7 @@ export class WorkspaceHmrClassicFallback {
     return ready
   }
 
-  private async assertClassicArtifacts(signal?: AbortSignal) {
+  private async classicArtifactsReady(signal?: AbortSignal) {
     for (const file of ['control.js', 'update.js', 'preload.js']) {
       try {
         await access(path.join(this.distRoot, '__weapp_vite_hmr', file))
@@ -97,14 +97,23 @@ export class WorkspaceHmrClassicFallback {
     }
     const appFile = path.join(this.distRoot, 'app.js')
     const entry = await readFile(appFile, { encoding: 'utf8', signal })
+    // 后续编辑会重写入口，ready 日志仍在；截断到写入之间的空文件不是完成证据。
+    if (!entry.trim()) {
+      return false
+    }
     this.assertNoStatefulRuntime(entry)
     const app = await this.readApp()
-    const config: unknown = JSON.parse(await readFile(path.join(this.distRoot, 'app.json'), { encoding: 'utf8', signal }))
+    this.assertNoStatefulRuntime(app)
+    const configSource = await readFile(path.join(this.distRoot, 'app.json'), { encoding: 'utf8', signal })
     signal?.throwIfAborted()
-    if (!app.trim() || !config || typeof config !== 'object') {
+    if (!app.trim() || !configSource.trim()) {
+      return false
+    }
+    const config: unknown = JSON.parse(configSource)
+    if (!config || typeof config !== 'object') {
       throw new Error('Classic fallback did not publish a complete app without stateful control.')
     }
-    this.assertNoStatefulRuntime(app)
+    return true
   }
 
   private assertNoStatefulRuntime(source: string) {
@@ -119,10 +128,11 @@ export class WorkspaceHmrClassicFallback {
       budget.signal?.throwIfAborted()
       if (this.readTransition()) {
         try {
-          await this.assertClassicArtifacts(budget.signal)
-          assertHmrAuditBudget(budget, 'Classic readiness arrived after the mutation deadline.')
-          this.settled = true
-          return true
+          if (await this.classicArtifactsReady(budget.signal)) {
+            assertHmrAuditBudget(budget, 'Classic readiness arrived after the mutation deadline.')
+            this.settled = true
+            return true
+          }
         }
         catch (error) {
           budget.signal?.throwIfAborted()
@@ -153,12 +163,12 @@ export class WorkspaceHmrClassicFallback {
       try {
         const output = await readOutput()
         options.signal?.throwIfAborted()
-        await this.assertClassicArtifacts(options.signal)
+        const complete = await this.classicArtifactsReady(options.signal)
         this.assertNoStatefulRuntime(output)
         if (!options.output.endsWith('.js') && [WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY, WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY, WEAPP_VITE_STATEFUL_HMR_DIRECTORY].some(key => output.includes(key))) {
           throw new Error('Classic fallback output retained a stateful control path.')
         }
-        if (output.trim() && output.includes(options.marker) === options.contains && Date.now() < options.deadline) {
+        if (complete && output.trim() && output.includes(options.marker) === options.contains && Date.now() < options.deadline) {
           return { delivery: 'classic', from: 'stateful-experimental', actualMode: 'classic', reason: this.reason!, output: options.output, containsMarker: options.contains }
         }
       }
