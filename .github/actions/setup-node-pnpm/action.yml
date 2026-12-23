@@ -29,6 +29,10 @@ inputs:
     description: Install now; artifact consumers can install once after restoring their dist
     required: false
     default: 'true'
+  install-extra-args:
+    description: Additional arguments for the frozen workspace install
+    required: false
+    default: ''
 
 outputs:
   node-version:
@@ -95,5 +99,5 @@ runs:
       if: inputs.install-dependencies == 'true'
       shell: bash
       env:
-        CI_TIMED_COMMAND: pnpm install --frozen-lockfile
+        CI_TIMED_COMMAND: pnpm install --frozen-lockfile ${{ inputs.install-extra-args }}
       run: node .github/scripts/ci-timing.mjs run install

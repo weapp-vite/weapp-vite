@@ -12,10 +12,19 @@ describe('PR macOS shared workspace build', () => {
       runs_on: expression('fromJSON(needs.plan.outputs.pr_context).ciToolchain.runners.macos'),
       node_version: 'lts',
       build_artifact_name: 'macos-pr-shared-workspace-build',
+      cache: 'pnpm',
+      cache_dependency_path: '.tmp/macos-pr-pnpm-cache-key',
     })
     expect(shared.with.build_command).toContain('pnpm build:ci:macos')
     expect(shared.with.build_command).toContain('pnpm build:pkgs:ci:macos')
     expect(shared.with.build_command).toContain('pnpm exec turbo run build --filter=weapp-vite...')
+    expect(shared.with.install_extra_args).toContain('--filter \'./packages/*...\'')
+    expect(shared.with.install_extra_args).toContain('--filter \'./packages-runtime/*...\'')
+    expect(shared.with.sparse_checkout).toContain('/packages/**')
+    expect(shared.with.sparse_checkout).toContain('/skills/**')
+    expect(shared.with.sparse_checkout).toContain('/mpcore/demos/**')
+    expect(shared.with.sparse_checkout).toContain('/patches/**')
+    expect(shared.with.sparse_checkout).toContain('!packages/**/test/**')
 
     for (const [jobName, workflow, profile] of [
       ['ci', 'validate-ci.yml', 'ci'],

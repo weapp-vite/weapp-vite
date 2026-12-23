@@ -26,6 +26,9 @@ inputs:
   install-dependencies:
     required: false
     default: 'true'
+  install-extra-args:
+    required: false
+    default: ''
 
 outputs:
   node-version:
@@ -52,3 +55,4 @@ runs:
         cache-dependency-path: ${{ inputs.cache-dependency-path }}
         freeze-toolchain: ${{ inputs.freeze-toolchain }}
         install-dependencies: ${{ inputs.install-dependencies }}
+        install-extra-args: ${{ inputs.install-extra-args }}

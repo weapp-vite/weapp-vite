@@ -5,10 +5,14 @@ inputs:
     required: false
     default: 'false'
     description: Skip lifecycle scripts only for explicit documentation or injected-link work
+  install-extra-args:
+    required: false
+    default: ''
+    description: Additional arguments for the frozen workspace install
 runs:
   using: composite
   steps:
     - shell: bash
       env:
-        CI_TIMED_COMMAND: pnpm install --frozen-lockfile${{ inputs.ignore-scripts == 'true' && ' --ignore-scripts' || '' }}
+        CI_TIMED_COMMAND: pnpm install --frozen-lockfile${{ inputs.ignore-scripts == 'true' && ' --ignore-scripts' || '' }} ${{ inputs.install-extra-args }}
       run: node .github/scripts/ci-timing.mjs run install
