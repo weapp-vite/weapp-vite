@@ -143,31 +143,52 @@ export async function evaluatePreflight({ context, get, changedFiles, readChange
   }
 }
 
-async function changedFiles(baseSha, checkoutSha, get) {
-  const files = []
-  for (let page = 1; page <= 3; page++) {
-    const comparison = await get(`/compare/${baseSha}...${checkoutSha}?per_page=100&page=${page}`)
-    assert(comparison?.base_commit?.sha === baseSha && Array.isArray(comparison.files), 'Invalid preflight changed-files response')
-    for (const file of comparison.files) {
-      if (typeof file?.filename === 'string' && file.filename) {
-        files.push(file.filename)
-      }
-      if (typeof file?.previous_filename === 'string' && file.previous_filename) {
-        files.push(file.previous_filename)
-      }
+function changedFilePaths(files, message) {
+  assert(Array.isArray(files), message)
+  const paths = []
+  for (const file of files) {
+    assert(typeof file?.filename === 'string' && file.filename.length > 0
+      && (file.previous_filename === undefined || (typeof file.previous_filename === 'string' && file.previous_filename.length > 0)), message)
+    paths.push(file.filename)
+    if (file.previous_filename) {
+      paths.push(file.previous_filename)
     }
-    if (comparison.files.length < 100) {
+  }
+  return paths
+}
+
+/** 读取冻结比较中的文件；达到 Compare API 上限时改用 PR 文件分页接口。 */
+export async function readChangedFiles(baseSha, checkoutSha, get, prNumber) {
+  const comparison = await get(`/compare/${baseSha}...${checkoutSha}?per_page=100`)
+  assert(comparison?.base_commit?.sha === baseSha && Array.isArray(comparison.files), 'Invalid preflight changed-files response')
+  const comparisonPaths = changedFilePaths(comparison.files, 'Invalid preflight changed-files response')
+  if (comparison.files.length < 300) {
+    return [...new Set(comparisonPaths)]
+  }
+
+  assert(Number.isSafeInteger(prNumber) && prNumber > 0, 'Preflight comparison reached the 300-file limit without a PR number for paginated retrieval')
+  const files = []
+  let fileCount = 0
+  for (let page = 1; page <= 30; page++) {
+    const rows = await get(`/pulls/${prNumber}/files?per_page=100&page=${page}`)
+    const paths = changedFilePaths(rows, 'Invalid preflight PR changed-files response')
+    files.push(...paths)
+    fileCount += rows.length
+    if (fileCount >= 3000) {
+      throw new Error('Preflight PR changed-files response reached the 3000-file API limit')
+    }
+    if (rows.length < 100) {
       return [...new Set(files)]
     }
   }
-  throw new Error('Preflight changed-files response exceeds the supported comparison limit')
+  throw new Error('Preflight PR changed-files response exceeded the supported pagination limit')
 }
 
 async function main() {
   const context = JSON.parse(process.env.PR_FROZEN_CONTEXT ?? '{}')
   const repository = process.env.GITHUB_REPOSITORY
   const get = createGitHubGet({ repository, token: process.env.GITHUB_TOKEN, apiUrl: process.env.GITHUB_API_URL })
-  const files = await changedFiles(context.baseSha, context.checkoutSha, get)
+  const files = await readChangedFiles(context.baseSha, context.checkoutSha, get, context.prNumber)
   const result = await evaluatePreflight({
     context,
     get,
