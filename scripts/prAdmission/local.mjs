@@ -142,8 +142,8 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
   const add = (name, expected, actual) => results.push(check(name, expected, actual))
   const triggers = Object.fromEntries(Object.entries(workflows).map(([name, workflow]) => [name, events(workflow?.on)]))
   const listeners = event => sorted(Object.keys(triggers).filter(name => Object.hasOwn(triggers[name], event)))
-  add('唯一 PR 入口', ['ci-pr.yml'], listeners('pull_request'))
-  add('可信 pull_request_target 入口', ['ci-pr-close.yml'], listeners('pull_request_target'))
+  add('唯一 PR 入口', ['ci-pr-close.yml', 'ci-pr.yml'], listeners('pull_request'))
+  add('pull_request_target 不启动 PR workflow', [], listeners('pull_request_target'))
   checkReleaseIntentAdmission(workflows['release-intent-auto.yml'], policy, add, expression)
   for (const event of ['pull_request_review', 'pull_request_review_comment']) {
     add(`${event} 不另行启动检查`, [], listeners(event))
@@ -166,7 +166,7 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
   const closeWorkflow = workflows['ci-pr-close.yml'] ?? {}
   add('关闭事件独立 workflow 名称', 'PR close cleanup', closeWorkflow.name)
   add('关闭事件固定运行名', 'PR close cleanup', closeWorkflow['run-name'])
-  add('关闭事件独立触发器', { pull_request_target: { types: ['closed'] } }, triggers['ci-pr-close.yml'])
+  add('关闭事件独立触发器', { pull_request: { types: ['closed'] } }, triggers['ci-pr-close.yml'])
   add('关闭 workflow 复用 PR 并发组取消旧运行', {
     'group': 'pr-ci-${{ github.event.pull_request.number || github.run_id }}',
     'cancel-in-progress': true,

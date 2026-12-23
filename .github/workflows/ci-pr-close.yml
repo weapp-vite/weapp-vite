@@ -1,7 +1,7 @@
 name: PR close cleanup
 run-name: PR close cleanup
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
 concurrency:
   group: pr-ci-${{ github.event.pull_request.number || github.run_id }}
