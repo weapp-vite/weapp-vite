@@ -27,7 +27,7 @@
     "test:types": "pnpm run test:types:check",
     "test:types:check": "tsd --files \"test-d/**/*.test-d.ts\""
   },
-  "peerDependencies": { "wevu": "^7.14.0" },
+  "peerDependencies": { "wevu": "workspace:*" },
   "dependencies": { "@meowsora/bloub-core": "3.0.0-rc.2" },
   "devDependencies": {
     "tsd": "catalog:",
