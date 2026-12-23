@@ -62,6 +62,37 @@ jobs:
       main_command: node --version
       build_artifact_name: macos-pr-shared-workspace-build
       timing_artifact_name: timing-macos-pr-shared-workspace-build
+      cache: pnpm
+      cache_dependency_path: .tmp/macos-pr-pnpm-cache-key
+      install_extra_args: >-
+        --filter .
+        --filter './packages/*...'
+        --filter './packages-runtime/*...'
+        --filter './packages-private/*...'
+        --filter './@weapp-core/*...'
+        --filter './mpcore/packages/*...'
+        --filter './benchmarks/*...'
+      sparse_checkout: |
+        /*
+        !/*/
+        /.github/**
+        /scripts/**
+        /skills/**
+        /packages/**
+        /packages-runtime/**
+        /packages-private/**
+        /@weapp-core/**
+        /mpcore/packages/**
+        /mpcore/demos/**
+        /benchmarks/**
+        /patches/**
+        /apps/*/package.json
+        /templates/*/package.json
+        /website/package.json
+        /e2e-apps/issue-814-tailwind4-broken/package.json
+        !packages/**/test/**
+        !packages-runtime/**/test/**
+        !benchmarks/**/test/**
     secrets: inherit
   ci:
     needs: [plan, macos-shared-build]

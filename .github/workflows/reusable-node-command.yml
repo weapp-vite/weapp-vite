@@ -143,6 +143,22 @@ on:
         type: string
         required: false
         default: ''
+      cache:
+        type: string
+        required: false
+        default: pnpm
+      cache_dependency_path:
+        type: string
+        required: false
+        default: pnpm-lock.yaml
+      install_extra_args:
+        type: string
+        required: false
+        default: ''
+      sparse_checkout:
+        type: string
+        required: false
+        default: ''
 
 permissions:
   pull-requests: read
@@ -194,6 +210,17 @@ jobs:
           ref: ${{ env.BUILD_ARTIFACT_EXPECTED_COMMIT }}
           fetch-depth: ${{ inputs.fetch_depth }}
           persist-credentials: false
+          # checkout v7 enables blob:none automatically for sparse checkouts. An explicit filter would override these patterns.
+          sparse-checkout: ${{ inputs.sparse_checkout }}
+          sparse-checkout-cone-mode: ${{ inputs.sparse_checkout == '' }}
+      - name: Prepare dependency cache identity
+        if: inputs.cache_dependency_path != 'pnpm-lock.yaml'
+        shell: bash
+        env:
+          CACHE_DEPENDENCY_PATH: ${{ inputs.cache_dependency_path }}
+        run: |
+          mkdir -p "$(dirname "$CACHE_DEPENDENCY_PATH")"
+          printf 'schema=macos-self-hosted-install-v1\nlock=%s\n' "$(git hash-object pnpm-lock.yaml)" > "$CACHE_DEPENDENCY_PATH"
       - name: Validate frozen identity in the executing job
         if: inputs.pr_context != ''
         uses: ./.github/actions/verify-frozen-job-context
@@ -208,6 +235,9 @@ jobs:
         id: toolchain
         with:
           node-version: '${{ inputs.node_version }}'
+          cache: ${{ inputs.cache }}
+          cache-dependency-path: ${{ inputs.cache_dependency_path }}
+          install-extra-args: ${{ inputs.install_extra_args }}
           install-dependencies: ${{ inputs.consume_build_artifact == '' }}
       - name: Record runner identity
         shell: bash
@@ -231,6 +261,7 @@ jobs:
         uses: ./.github/actions/refresh-workspace-deps
         with:
           build-command: ${{ inputs.build_command }}
+          install-extra-args: ${{ inputs.install_extra_args }}
       - name: Build private Windows E2E native tools
         if: runner.os == 'Windows' && inputs.e2e_native_tools && inputs.consume_build_artifact == ''
         run: pnpm e2e:build-tools

@@ -5,6 +5,10 @@ inputs:
   build-command:
     description: Command used to build workspace artifacts before reinstalling
     required: true
+  install-extra-args:
+    description: Additional arguments for the frozen workspace refresh install
+    required: false
+    default: ''
   working-directory:
     description: Independent checkout whose artifacts and injected links are refreshed
     required: false
@@ -25,5 +29,5 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         CI_TIMING_SCRIPT: ${{ github.action_path }}/../../scripts/ci-timing.mjs
-        CI_TIMED_COMMAND: pnpm install --frozen-lockfile --ignore-scripts
+        CI_TIMED_COMMAND: pnpm install --frozen-lockfile --ignore-scripts ${{ inputs.install-extra-args }}
       run: node "$CI_TIMING_SCRIPT" run refresh-links

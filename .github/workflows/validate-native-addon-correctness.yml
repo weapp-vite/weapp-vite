@@ -98,6 +98,7 @@ jobs:
           freeze-toolchain: 'false'
           package-json-file: package.json
           cache-dependency-path: pnpm-lock.yaml
+          cache: ${{ startsWith(matrix.runner, 'wv-macos-vm-') && '' || 'pnpm' }}
 
       - name: Install dependencies without lifecycle builds
         run: pnpm install --frozen-lockfile --ignore-scripts
