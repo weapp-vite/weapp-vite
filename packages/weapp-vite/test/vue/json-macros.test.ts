@@ -320,6 +320,47 @@ definePageJson({
     }
   })
 
+  it('normalizes PascalCase componentPlaceholder entries to match kebab-case usingComponents', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-json-macros-'))
+    const file = path.join(root, 'src/pages/index/index.vue')
+
+    try {
+      const sfc = `
+<template><view><SubChart /><SubBanner /></view></template>
+<script setup lang="ts">
+definePageJson({
+  usingComponents: {
+    SubChart: '/subpackages/charts/components/SubChart',
+    SubBanner: '/subpackages/banner/components/SubBanner',
+    ChartSkeleton: '/components/ChartSkeleton',
+  },
+  componentPlaceholder: {
+    SubChart: 'ChartSkeleton',
+    SubBanner: 'view',
+  },
+})
+</script>
+      `.trim()
+
+      const result = await compileVueFile(sfc, file)
+      expect(result.config).toBeDefined()
+      expect(JSON.parse(result.config!)).toEqual({
+        usingComponents: {
+          'sub-chart': '/subpackages/charts/components/SubChart',
+          'sub-banner': '/subpackages/banner/components/SubBanner',
+          'chart-skeleton': '/components/ChartSkeleton',
+        },
+        componentPlaceholder: {
+          'sub-chart': 'chart-skeleton',
+          'sub-banner': 'view',
+        },
+      })
+    }
+    finally {
+      await fs.remove(root)
+    }
+  })
+
   it('updates existing page json asset in fallback compilation', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-json-macros-'))
     const srcRoot = path.join(root, 'src')

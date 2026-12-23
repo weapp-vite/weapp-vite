@@ -5,7 +5,14 @@ import type {
   RuntimeSessionManager,
 } from './shared'
 import { z } from 'zod'
-import { toToolError, toToolResult } from '../../utils'
+import {
+  DESTRUCTIVE_OPEN_WORLD_TOOL_ANNOTATIONS,
+  MUTATING_TOOL_ANNOTATIONS,
+  READ_ONLY_TOOL_ANNOTATIONS,
+  toolResultOutputSchema,
+  toToolError,
+  toToolResult,
+} from '../../utils'
 import {
   callMaybe,
   callRequiredMethod,
@@ -37,6 +44,8 @@ export function registerRuntimeNodeTools(
       ...elementSelectorSchema,
       waitMs: z.number().int().nonnegative().optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: MUTATING_TOOL_ANNOTATIONS,
   }, async ({ selector, innerSelector, waitMs, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
@@ -65,6 +74,8 @@ export function registerRuntimeNodeTools(
       ...elementSelectorSchema,
       value: z.union([z.string(), z.number()]),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: MUTATING_TOOL_ANNOTATIONS,
   }, async ({ selector, innerSelector, value, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
@@ -91,6 +102,8 @@ export function registerRuntimeNodeTools(
       method: z.string().trim().min(1),
       args: z.array(z.unknown()).optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: DESTRUCTIVE_OPEN_WORLD_TOOL_ANNOTATIONS,
   }, async ({ selector, innerSelector, method, args, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
@@ -118,6 +131,8 @@ export function registerRuntimeNodeTools(
       ...elementSelectorSchema,
       path: z.string().trim().min(1).optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async ({ selector, innerSelector, path, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
@@ -143,6 +158,8 @@ export function registerRuntimeNodeTools(
       ...elementSelectorSchema,
       data: z.record(z.string(), z.unknown()),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: MUTATING_TOOL_ANNOTATIONS,
   }, async ({ selector, innerSelector, data, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
@@ -169,6 +186,8 @@ export function registerRuntimeNodeTools(
       targetSelector: z.string().trim().min(1),
       withWxml: z.boolean().optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async ({ selector, innerSelector, targetSelector, withWxml, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
@@ -199,6 +218,8 @@ export function registerRuntimeNodeTools(
       targetSelector: z.string().trim().min(1),
       withWxml: z.boolean().optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async ({ selector, innerSelector, targetSelector, withWxml, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
@@ -232,6 +253,8 @@ export function registerRuntimeNodeTools(
       ...elementSelectorSchema,
       outer: z.boolean().optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async ({ selector, innerSelector, outer, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
@@ -258,6 +281,8 @@ export function registerRuntimeNodeTools(
       ...elementSelectorSchema,
       names: z.array(z.string().trim().min(1)).min(1),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async ({ selector, innerSelector, names, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
@@ -285,6 +310,8 @@ export function registerRuntimeNodeTools(
       ...elementSelectorSchema,
       names: z.array(z.string().trim().min(1)).min(1),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async ({ selector, innerSelector, names, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
@@ -313,6 +340,8 @@ export function registerRuntimeNodeTools(
       x: z.number(),
       y: z.number(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: MUTATING_TOOL_ANNOTATIONS,
   }, async ({ selector, innerSelector, x, y, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
@@ -336,6 +365,8 @@ export function registerRuntimeNodeTools(
     title: 'Get Element Bounding Rect',
     description: '读取元素视口矩形；优先使用元素 offset/size，缺失时返回可用字段。',
     inputSchema: z.object(elementSelectorSchema),
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async ({ selector, innerSelector, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {

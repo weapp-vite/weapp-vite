@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { alipayPlatform, getMiniProgramTemplatePlatform } from '../../compiler/template'
 import { compileVueFile } from './index'
 import { refreshVueFileJsonConfig } from './jsonOnly'
 
@@ -27,6 +28,57 @@ function cachedResult(overrides: Record<string, any> = {}) {
     ...overrides,
   }
 }
+
+describe('Skyline navigator diagnostics', () => {
+  const template = '<template><navigator><view/><button/></navigator></template>'
+  const skyline = '<json>{"renderer":"skyline"}</json>'
+  const macro = (renderer: string) => `<script setup>definePageJson({ renderer: '${renderer}' })</script>`
+
+  it('tracks explicit renderer changes without touching generated code or cached diagnostics', async () => {
+    const warn = vi.fn()
+    const options = { isPage: true, warn }
+    const initial = await compileVueFile(template, filename, options)
+    expect(warn).not.toHaveBeenCalled()
+    const source = `${skyline}\n${template}`
+    const enabled = (await refreshVueFileJsonConfig(source, filename, initial, options))!
+    expect(enabled.template).toBe(initial.template)
+    expect(enabled.script).toBe(initial.script)
+    expect(JSON.parse(enabled.config!)).toEqual({ renderer: 'skyline' })
+    expect(enabled.diagnostics?.map(d => [d.code, d.loc?.start.offset])).toEqual([
+      ['WV1012', source.indexOf('<view')],
+      ['WV1012', source.indexOf('<button')],
+    ])
+    expect(warn).toHaveBeenCalledTimes(2)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`${filename}:2:22`))
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('<text>'))
+    const repeated = (await refreshVueFileJsonConfig(source, filename, enabled, options))!
+    expect(repeated.diagnostics).toEqual(enabled.diagnostics)
+    const disabled = await refreshVueFileJsonConfig(template, filename, repeated, options)
+    expect(disabled?.diagnostics).toEqual([])
+    expect(enabled.diagnostics).toHaveLength(2)
+    expect(warn).toHaveBeenCalledTimes(4)
+  })
+
+  it('uses the winning page macro and leaves text, map and reverse nesting alone', async () => {
+    const legal = '<button><navigator>去<text>首页</text></navigator></button><map/>'
+    const source = `${macro('skyline')}<json>{"renderer":"webview"}</json><template>${legal}<navigator><view/></navigator></template>`
+    const result = await compileVueFile(source, filename, { isPage: true })
+    expect(result.diagnostics).toMatchObject([{ code: 'WV1012', severity: 'warning', filename, loc: { start: { offset: source.lastIndexOf('<view') } } }])
+  })
+
+  it.each([
+    ['defaults', '', { isPage: true, json: { defaults: { page: { renderer: 'skyline' } } } }],
+    ['webview', `${skyline}${macro('webview')}`, { isPage: true }],
+    ['component', skyline, { isPage: false }],
+    ['alipay', skyline, { isPage: true, template: { platform: alipayPlatform } }],
+    ['compatible WXML', skyline, { isPage: true, template: { platform: getMiniProgramTemplatePlatform('jd') } }],
+  ] as const)('stays silent for %s', async (_, config, options) => {
+    const warn = vi.fn()
+    const result = await compileVueFile(config + template, filename, { ...options, warn })
+    expect(result.diagnostics ?? []).toEqual([])
+    expect(warn).not.toHaveBeenCalled()
+  })
+})
 
 describe('refreshVueFileJsonConfig', () => {
   it('returns undefined when the cached compilation predates json config caching', async () => {

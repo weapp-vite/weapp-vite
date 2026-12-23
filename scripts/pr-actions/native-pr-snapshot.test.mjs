@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { resolveNativePrContext } from '../../.github/scripts/native-pr-context.mjs'
+import { resolveMergeGroupContext } from '../../.github/scripts/native-pr-snapshot.mjs'
 
 const repository = 'example/project'
 const base = 'a'.repeat(40)
@@ -41,6 +42,29 @@ function fixture() {
 }
 
 describe('approved native PR snapshot', () => {
+  it('freezes merge_group base and head on the queue commit', () => {
+    const groupBase = 'e'.repeat(40)
+    const groupHead = 'f'.repeat(40)
+    const context = resolveMergeGroupContext({
+      repository,
+      runId: 456,
+      runAttempt: 1,
+      driverSha: groupHead,
+      event: { ref: 'refs/heads/gh-readonly-queue/main/pr-42-1', merge_group: { base_sha: groupBase, head_sha: groupHead, base_ref: 'main', head_ref: 'queue' } },
+    })
+    expect(context).toMatchObject({ event: 'merge_group', isPr: false, baseSha: groupBase, checkoutSha: groupHead, checkoutMode: 'merge-group' })
+  })
+
+  it('requires the queue ref as part of merge_group identity', () => {
+    expect(() => resolveMergeGroupContext({
+      repository,
+      runId: 456,
+      runAttempt: 1,
+      driverSha: 'f'.repeat(40),
+      event: { merge_group: { base_sha: 'e'.repeat(40), head_sha: 'f'.repeat(40), base_ref: 'main', head_ref: 'queue' } },
+    })).toThrow('Invalid merge_group identity')
+  })
+
   it('runs the approved merge and its compiler changes after live merge metadata advances', async () => {
     const { options, get } = fixture()
     await expect(resolveNativePrContext(options, get)).resolves.toMatchObject({ baseSha: base, headSha: head, driverSha: driver, checkoutSha: driver, selections: { compiler: true, website: false }, documentationOnly: false })

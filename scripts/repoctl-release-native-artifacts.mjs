@@ -26,7 +26,7 @@ function assertIdentifier(value, name) {
   }
 }
 
-/** 按 repoctl 6.6.15 的恢复隔离目录身份定位本次 source checkout。 */
+/** 按 repoctl source recovery 的隔离目录身份定位本次 source checkout。 */
 export async function getStagedReleaseSourceCheckoutPath({
   sourceRoot,
   sourceSha,

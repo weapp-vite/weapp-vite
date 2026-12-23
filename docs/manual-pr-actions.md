@@ -14,13 +14,23 @@
 
 ## 固定快照与合并期新鲜度
 
+### 新鲜度前置检查与 Merge Queue
+
+PR CI 在解析冻结上下文后先执行轻量 preflight。它会检查当前 PR 身份、当前 main tip、canonical merge 以及 changeset 联动规则。`weapp-vite`、`wevu` 或模板发布缺少 `create-weapp-vite` changeset 时，preflight 会在构建前直接失败。若只是 main 在冻结后推进，状态标记为 `STALE_BASE`，不会把 PR 代码标成测试失败，也不会启动 macOS、E2E 和性能任务。
+
+冻结快照仍记录本轮实际验证的 `[base, head, merge]`，用于复现和审计。它不因 main 后续推进而被改写。当前主线兼容性由 main 的 Merge Queue 负责，最终检查运行在 GitHub 提供的 `merge_group` 提交上，并使用 `merge_group.base_sha` 与 `merge_group.head_sha` 作为唯一验证边界。只有 `Merge Group Gate` 是合并所需的最终队列检查，`PR snapshot checks` 保持非必需历史证据检查。
+
+Merge Queue 初始采用 FIFO、单个合并组大小为 1。前序 PR 合并后，队列会重新生成后续 PR 的合并组，后续 PR 不会因为旧快照的 base SHA 变化而被误报为代码失败。
+
 普通 CI 成功只证明本轮已批准的 `[base, head, merge]` 快照，不证明它仍基于最新 main。终端 **PR snapshot checks** 汇总本轮冻结选择：批准及 plan 必须成功，选中的 profile 必须成功，未选中的 profile 必须按条件跳过；缺失、失败、取消或意外跳过不能产生成功裁决。文档专用切片也使用同一裁决。终态 job 始终收尾，只有批准且成功规划、未取消的路径才执行 checkout 和完整快照脚本，异常路径只以固定状态检查返回失败。关闭事件仍全部跳过，不分配 runner。该检查保留为 CI 结果，但不再阻止 PR 合并。
 
 终态取消检测使用 GitHub 支持的 `if: cancelled()` 固定失败步骤，不在 `env` 中调用状态函数。修改此 workflow 时必须验证 Actions 的表达式可用位置；YAML 能解析或合成状态测试通过，不代表 GitHub 能接受 workflow。
 
 `main` 的经典分支保护和所有适用的 active ruleset 都不得将 **PR snapshot checks** 设为必需状态检查。该约束记录在 `.github/pr-admission.json` 的 `mergeProtection.forbiddenRequiredStatusCheck`。`pnpm check:pr-admission --live` 会读取经典分支保护和适用规则集，确认这个检查未被强制要求。仓库已有的其他保护规则和必需检查保持原样。权限、网络或 API 响应不完整时，核验结果为未完成，不得记为通过。
 
-main 推进后，已完成的快照结果保留为历史证据。可信完成报告在发布前仍会检查当前 PR／基线，不能把旧快照包装成最新基线通过。需要重新验证时必须创建并批准真正的新目标，不能 rerun 旧事件来更换其 SHA。已失败运行也不会因为后来提交了脚本修复而变为成功，应观察修复提交触发的新运行。
+main 推进后，已完成的快照结果保留为历史证据。可信完成报告在发布前仍会检查当前 PR/head 和冻结 merge 父提交，不能把旧快照包装成最新基线通过。需要重新验证时必须创建并批准真正的新目标，不能 rerun 旧事件来更换其 SHA。已失败运行也不会因为后来提交了脚本修复而变为成功，应观察修复提交触发的新运行。
+
+启用这套流程还需要在仓库 Settings 的 Rules / Branch protection 中为 `main` 打开 Merge queue，并将 `Merge Group Gate` 设为队列的必需检查，同时移除 `PR snapshot checks` 的必需约束。代码和 `.github/pr-admission.json` 只声明预期配置，不会替代仓库管理员修改远端设置。
 
 Benchmark 证据归档同样认证运行的不可变 invocation 和实际 merge 父提交，不把关联 PR 元数据中的 `base.sha` 当作冻结基线；缺失或被替换的 invocation proof 仍然拒绝。
 
@@ -110,7 +120,7 @@ gh workflow run ci-e2e.yml --ref main -f pr-number=123
 
 完成状态由可信主线报告任务依据 GitHub 的真实运行结果回写。候选代码任务没有状态写入权限；报告核对首次状态记录与冻结上下文，拒绝把旧运行覆盖到更新的一轮验证。缺少首次状态的历史运行会核对可信解析 job 日志中的 artifact ID、摘要和 checkout 身份，再下载该不可变 artifact。运行中基线变化会标记为需要重新验证；PR head 更新后，旧结果仍归属旧提交。
 
-GitHub 的 PR API 可能保留旧 base 快照；目标解析和状态回写同时检查实际 base 分支 tip。快照落后时先更新 PR 分支或等待 GitHub 重新计算合并引用，再手动验证，不重复启动基于旧基线的重型任务。
+GitHub 的 PR API 可能保留旧 base 快照；preflight 以实际 base 分支 tip 和 canonical merge 为准。快照落后时标记为 `STALE_BASE`，保留历史证据并跳过重型任务，当前主线兼容性由 Merge Queue 的 `merge_group` 检查负责。
 
 若完成状态回写任务失败，修复后可以单独重新运行报告，无需重跑构建矩阵：
 

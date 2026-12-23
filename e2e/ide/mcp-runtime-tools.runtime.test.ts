@@ -1,4 +1,5 @@
 import type { RuntimeToolsContext } from './mcpRuntimeTools'
+import { Buffer } from 'node:buffer'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { closeSharedMiniProgram } from '@weapp-vite/devtools-runtime'
@@ -278,11 +279,26 @@ describe('MCP runtime tools in real WeChat DevTools', { concurrent: false }, () 
     })
     expect(hostApi.method).toBe('pageScrollTo')
 
-    const capture = await callTool<{ bytes: number, path: string }>('weapp_devtools_capture', {
+    const captureResponse = await runtimeTools.tools.get('weapp_devtools_capture')!({
+      projectPath: APP_ROOT,
       outputPath: CAPTURE_OUTPUT,
-    })
+    }) as {
+      isError?: boolean
+      content: Array<{ type: string, data?: string, text?: string, mimeType?: string }>
+      structuredContent: { result: { bytes: number, path: string, mimeType: string } }
+    }
+    expect(captureResponse.isError).not.toBe(true)
+    const capture = captureResponse.structuredContent.result
     expect(capture.bytes).toBeGreaterThan(0)
+    expect(capture.mimeType).toBe('image/png')
     await expect(fs.stat(capture.path)).resolves.toMatchObject({ size: capture.bytes })
+    const image = captureResponse.content.find(block => block.type === 'image')
+    expect(image?.mimeType).toBe('image/png')
+    expect(image?.data).toBeTruthy()
+    const imageBytes = Buffer.from(image!.data!, 'base64')
+    expect(imageBytes).toEqual(await fs.readFile(capture.path))
+    expect(imageBytes.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+    expect(captureResponse.content.find(block => block.type === 'text')?.text).not.toContain(image!.data!)
     await dom.check('captured', miniProgram, await miniProgram.currentPage())
 
     const consoleLogs = await callTool<{ count: number, logs: unknown[] }>('weapp_devtools_console', {

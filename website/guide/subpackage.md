@@ -142,11 +142,19 @@ export default defineConfig({
 }
 ```
 
-`weapp-vite` 会把 `usingComponents` 纳入逻辑模块图，确保只在 JSON 中引用的组件仍按原分包路径输出；线上下载、占位和替换由微信基础库完成。`componentPlaceholder` 的 key 必须与 `usingComponents` 的组件名一致，placeholder 也必须在当前包立即可用。
+`weapp-vite` 会把 `usingComponents` 纳入逻辑模块图，确保只在 JSON 中引用的组件仍按原分包路径输出；线上下载、占位和替换由微信基础库完成（微信官方文档要求基础库 `2.11.2+`，低于该版本等同于未配置占位组件；配合 `lazyCodeLoading: "requiredComponents"` 时，带占位的组件会按微信“用时注入”语义先渲染占位、再注入替换）。
+
+- **Vue SFC 命名对齐**：在 `.vue` SFC（`definePageJson`、`defineComponentJson` 或 `<json>` 块）中使用 PascalCase 声明 `componentPlaceholder` 时，构建期会自动把键名以及命中的当前已声明自定义占位组件名规范化为 kebab-case，与输出后的 `usingComponents` 保持一致；内置组件（如 `view`）保持原样。
+- **构建期静态告警（仅 `weapp` 平台，非阻断）**：在输出最终页面/组件 JSON 时，`weapp-vite` 会校验以下约束并输出警告，不自动静默生成占位组件：
+  - 跨分包组件引用缺少 `componentPlaceholder`（普通分包引用主包组件无需占位；独立分包引用主包或其他分包组件需配置占位）；
+  - `componentPlaceholder` 存在不在当前文件 `usingComponents` 中的孤立键；
+  - 占位值为空、非字符串，或既不是内置组件也未在当前 JSON（或全局 `app.json`）声明；
+  - 占位组件自身不可立即可用（例如指向仍需异步加载的跨包组件，或自身也配置了生效中的占位组件）。
+- **分析覆盖口径**：`wv analyze` 仅将通过上述有效性校验的 `componentPlaceholder` 计为已覆盖，避免无效占位静默掩盖组件迁移建议。
 
 ### 异步加载分包 JS
 
-微信提供 callback 与 Promise 两种写法：
+微信提供 callback 与 Promise 两种写法（微信官方文档要求基础库 `2.11.2+`，发布建议设置最低基础库 `>= 2.11.2`；监听异步加载失败的 `wx.onLazyLoadError` 需基础库 `2.24.3+`）：
 
 ```ts
 require('../../packages/order/modules/price', (moduleExport) => {
@@ -160,6 +168,8 @@ console.log(moduleExport.formatPrice(100))
 ```
 
 构建时，`weapp-vite` 会把 callback 写法规范化为等价的 `void require.async(path).then(success, fail)`，并将两种写法的目标模块作为异步 chunk 输出。源码路径带 `.ts` 等扩展名时，调用参数会同步改为实际 `.js` 产物路径。这可以避免打包器把 callback `require` 错当成同步 CommonJS 依赖并提升到主包。
+
+除 `.js` / `.ts` 外，同样支持在 `.vue` SFC（`<script>` / `<script setup>`）、`.mts` / `.cts` / `.mjs` / `.cjs` 与 `.tsx` / `.jsx` 中直接编写 `require.async`、回调 `require` 或启用 `dynamicImports: 'native'` 后的跨普通分包 `import()`；计算属性调用（如 `require[async](...)`）不会被误改写。在默认 `sharedStrategy: 'duplicate'` 下，被复制到 `<分包根>/weapp-shared/common.js` 等共享资产中的 `require.async` 路径标记也会同步按最终输出位置重写为相对路径，并保留对应的 sourcemap 映射。
 
 如果希望继续使用标准 `import()` 写法，可以显式启用微信原生分包加载模式：
 
@@ -182,7 +192,7 @@ const moduleExport = await import('../../packages/order/modules/price.ts')
 - 模块路径必须是静态相对路径字面量，不能使用运行时拼接，也不要使用绝对路径。
 - 目标 root 必须出现在最终 `app.json.subPackages` 中；使用自动路由且 root 不符合默认约定时，同时配置 `weapp.subPackages.<root>`。
 - `dynamicImports: 'preserve'` 保留 bundler 动态 chunk；只有显式使用 `native` 时才转换符合条件的跨普通分包 `import()`。
-- 动态表达式、裸模块、同包导入、独立分包目标和非微信平台不会转换。
+- 动态表达式、裸模块、同包导入、独立分包目标、非微信平台及 `requirePlugin` / `requirePlugin.async` 当前不会转换。
 - 发布前检查目标模块仍位于对应分包，并通过真机或 DevTools runtime 验证首次下载，不要只依赖本地文件已齐全的开发预览。
 
 ## 将现有原生小程序接入为宿主分包

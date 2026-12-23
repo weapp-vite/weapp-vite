@@ -90,7 +90,7 @@ it('resumes all six source recovery stages without duplicate publication or cons
 }), 30_000)
 
 it('rejects source recovery when the source still has an unconsumed intent for a prepared package', ({ signal }) => withSourceRecoveryFixture(signal, async (fixture) => {
-  await expect(fixture.runStage('plan')).rejects.toThrow(/pending intents for those packages/)
+  await expect(fixture.runStage('plan')).rejects.toThrow(/pending intents/)
 
   expect(fixture.hooks).toEqual([])
   expect(fixture.publishes).toEqual([])

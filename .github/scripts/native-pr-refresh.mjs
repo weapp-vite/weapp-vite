@@ -11,6 +11,16 @@ export function isNativePrContext(context) {
   return context?.event === 'pull_request' || context?.event === 'native_refresh'
 }
 
+/** Merge Queue 使用独立的合并组身份，不伪装成普通 PR。 */
+export function isMergeGroupContext(context) {
+  return context?.event === 'merge_group'
+}
+
+/** 所有需要验证不可变 checkout 的任务共用这组上下文判定。 */
+export function isNativeValidationContext(context) {
+  return isNativePrContext(context) || isMergeGroupContext(context)
+}
+
 /** 请求在新运行创建前固定完整元组；只接受四个明确输入。 */
 export function parseNativeRefreshInputs(inputs) {
   const keys = ['pr-number', 'head-sha', 'base-sha', 'merge-sha']

@@ -1,0 +1,5 @@
+{
+  "usingComponents": {
+    "native-card": "/components/native-card/index"
+  }
+}

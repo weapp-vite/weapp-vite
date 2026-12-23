@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
+import { restoreNativeArtifacts } from '../../.github/scripts/release-native-run.mjs'
 import { writeNativeArtifactReceipt } from '../nativeAddonPublication/artifactReceipt.mjs'
 import { nativeTargets, packageManifestForTarget } from '../nativeAddonPublication/targets.mjs'
 import { validateNativePublication } from '../nativeAddonPublication/validate.mjs'
@@ -135,6 +136,40 @@ describe('release recovery native artifacts', () => {
     await expect(prepareReleaseNativeArtifacts(fixture)).resolves.toEqual(result)
   })
 
+  it('validates the whole download before restoring only binaries and receipts', async () => {
+    const { sourceRoot, checkoutRoot, temporaryRoot, sourceSha } = await createReleaseFixture()
+    const downloadRoot = path.join(temporaryRoot, 'download')
+    for (const { packageDirectory } of nativeTargets) {
+      await cp(path.join(sourceRoot, packageDirectory), path.join(downloadRoot, packageDirectory), { recursive: true })
+    }
+    const first = nativeTargets[0]!
+    const last = nativeTargets.at(-1)!
+    const binary = path.join(checkoutRoot, first.packageDirectory, first.binaryName)
+    const lastBinary = path.join(last.packageDirectory, last.binaryName)
+    const args = { root: checkoutRoot, downloadRoot, sourceSha }
+    await writeFile(path.join(downloadRoot, lastBinary), 'corrupt')
+    await expect(restoreNativeArtifacts(args)).rejects.toThrow(/digest/)
+    await expect(readFile(binary)).rejects.toMatchObject({ code: 'ENOENT' })
+
+    await rm(path.join(downloadRoot, 'packages/ast-native'), { recursive: true })
+    await cp(path.join(sourceRoot, lastBinary), path.join(downloadRoot, lastBinary))
+    const firstReceipt = path.join(downloadRoot, first.packageDirectory, 'repoctl-native-artifact.json')
+    const savedReceipt = path.join(temporaryRoot, 'saved-receipt.json')
+    await cp(firstReceipt, savedReceipt)
+    await rm(firstReceipt)
+    await symlink(savedReceipt, firstReceipt)
+    await expect(restoreNativeArtifacts(args)).rejects.toThrow(/regular file/)
+    await expect(readFile(binary)).rejects.toMatchObject({ code: 'ENOENT' })
+
+    await rm(firstReceipt)
+    await cp(savedReceipt, firstReceipt)
+    await writeFile(path.join(downloadRoot, first.packageDirectory, 'unexpected.js'), 'unexpected')
+    await restoreNativeArtifacts(args)
+    await expect(readFile(binary, 'utf8')).resolves.toBe(`fixture native binary for ${first.id}`)
+    await expect(readFile(path.join(checkoutRoot, first.packageDirectory, 'unexpected.js'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(readFile(path.join(checkoutRoot, last.packageDirectory, 'repoctl-native-artifact.json'), 'utf8')).resolves.toContain(sourceSha)
+  })
+
   it('runs native injection only before a source-recovery upload', async () => {
     const workflowScript = fileURLToPath(
       new URL('../../.github/scripts/release-stage.sh', import.meta.url),
@@ -144,7 +179,7 @@ describe('release recovery native artifacts', () => {
     const upload = 'pnpm exec repo release ci --stage "$1"'
 
     expect(content).toMatch(
-      /if \[\[ "\$1" == upload && -n "\$\{REPO_RELEASE_RECOVERY_SOURCE_SHA:-\}" \]\]; then/,
+      /if \[\[ "\$1" == upload && -n "\$\{REPO_RELEASE_RECOVERY_SOURCE_SHA:-\}" && "\$\{REPO_RELEASE_NATIVE_REQUIRED:-false\}" == true \]\]; then/,
     )
     expect(content.indexOf('if [[ "$1" == upload')).toBeLessThan(content.indexOf(injection))
     expect(content.indexOf(injection)).toBeLessThan(content.indexOf(upload))

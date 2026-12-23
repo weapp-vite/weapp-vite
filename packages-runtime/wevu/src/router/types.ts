@@ -1,4 +1,5 @@
 import type { WevuNamedRouteMap } from '../router'
+import type { RouteParsers } from '../routerInternal/parsers'
 import type {
   SetupContextRouter,
   TypedRouterTabBarUrl,
@@ -324,6 +325,31 @@ export type NavigationGuard<TRouteMap extends object = WevuNamedRouteMap> = (
   context?: NavigationGuardContext<TRouteMap>,
 ) => NavigationGuardResult<TRouteMap> | Promise<NavigationGuardResult<TRouteMap>>
 
+/**
+ * 页面/组件离开守卫（`onBeforeRouteLeave`）。
+ *
+ * 严格采用返回值式守卫协议（不支持已弃用的 `next()` 回调）：
+ * - `void` / `true`：放行；
+ * - `false` / `Error` / `NavigationFailure`：中止导航；
+ * - 原始位置或 `NavigationRedirect`：重定向（仅程序化前向导航支持重定向，返回导航中重定向会中止）。
+ *
+ * 仅对程序化导航（`router.push` / `router.replace` / `router.back` / `router.go`）生效；
+ * 微信小程序原生导航栏返回按钮或系统手势返回在宿主已发生后无法事后取消。
+ */
+export type RouteLeaveGuard<TRouteMap extends object = WevuNamedRouteMap> = NavigationGuard<TRouteMap>
+
+/**
+ * 页面/组件路由更新守卫（`onBeforeRouteUpdate`）。
+ *
+ * 当程序化导航复用当前页面（目标与来源属于同路径/同路由记录，仅 params / query / hash 变化）时触发；
+ * 严格采用返回值式守卫协议（不支持已弃用的 `next()` 回调）。
+ */
+export type RouteUpdateGuard<TRouteMap extends object = WevuNamedRouteMap> = (
+  to: RouteLocationNormalizedLoaded<TRouteMap>,
+  from: RouteLocationNormalizedLoaded<TRouteMap>,
+  context?: NavigationGuardContext<TRouteMap>,
+) => NavigationGuardResult<TRouteMap> | Promise<NavigationGuardResult<TRouteMap>>
+
 export type NavigationAfterEach<TRouteMap extends object = WevuNamedRouteMap> = (
   to: RouteLocationNormalizedLoaded<TRouteMap> | undefined,
   from: RouteLocationNormalizedLoaded<TRouteMap>,
@@ -381,6 +407,8 @@ export interface UseRouterOptions<TRouteMap extends object = WevuNamedRouteMap> 
    */
   namedRoutes?: NamedRoutes<TRouteMap>
   paramsMode?: RouteParamsMode
+  /** 按路由名配置字段转换；未声明的字段沿用全局编解码器。 */
+  routeParsers?: Readonly<Record<string, RouteParsers>>
   maxRedirects?: number
   /**
    * 首屏导航守卫模式。默认立即挂载页面，只有明确配置 `blocking` 时才等待守卫完成。
@@ -399,6 +427,24 @@ export interface UseRouterOptions<TRouteMap extends object = WevuNamedRouteMap> 
    * - `false`：始终以返回值形式携带失败对象
    */
   rejectOnError?: boolean
+  /**
+   * 路由路径匹配是否区分大小写。
+   *
+   * 微信小程序 `app.json` 页面路径默认区分大小写，因此默认保持 `true`；
+   * 设为 `false` 时，静态路径、别名与动态路由静态段均按大小写不敏感匹配，
+   * 并在命中后回写规范路径以保持原生页面跳转拼写一致。
+   *
+   * @default true
+   */
+  caseSensitive?: boolean
+  /**
+   * 开发态导航到未匹配任何路由记录的位置时是否输出告警。
+   *
+   * - 未显式指定时：路由表已注册至少一条路由记录才输出告警，空路由表默认静默以兼容存量原生路径跳转；
+   * - `true`：开发态下无论路由表是否为空，未匹配导航均输出告警；
+   * - `false`：始终关闭未匹配导航告警。
+   */
+  warnUnmatched?: boolean
 }
 
 export type RouterResolve<TRouteMap extends object = WevuNamedRouteMap>

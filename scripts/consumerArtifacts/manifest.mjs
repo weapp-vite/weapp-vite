@@ -9,18 +9,27 @@ import { execa } from 'execa'
 import { readCiToolchain, supportedNodeMajors } from '../../.github/scripts/ci-toolchain.mjs'
 import { packConsumerTarballs } from '../../packages/weapp-vite/scripts/consumerTarballs.mjs'
 
-/** consumer 归档固定由 lts-1 波次打包，消费端可在其他支持版本上核验同一身份。 */
-export const consumerBuilderNodeMajor = String(supportedNodeMajors(readCiToolchain()).at(-2))
+const supportedMajors = supportedNodeMajors(readCiToolchain())
+const builderNodeMajors = {
+  previous: String(supportedMajors.at(-2)),
+  latest: String(supportedMajors.at(-1)),
+}
+
+/** PR 在最新支持线打包，定时与独立运行沿用上一条支持线；消费端可在其他支持版本上核验同一身份。 */
+export function resolveConsumerBuilderNodeMajor(line = process.env.CONSUMER_BUILDER_NODE_LINE || 'previous') {
+  assert(Object.hasOwn(builderNodeMajors, line), `Unsupported consumer builder Node line: ${line}`)
+  return builderNodeMajors[line]
+}
 
 const digest = value => createHash('sha256').update(value).digest('hex')
 const fileDigest = async filename => digest(await readFile(filename))
 export const consumerEntryPackages = ['weapp-vite', 'wevu', '@weapp-vite/react']
 
 /** 消费者 Node 可以不同，源码、平台、架构及构建 Node 必须与冻结的打包身份一致。 */
-export async function consumerIdentity(root, commit = process.env.BUILD_ARTIFACT_EXPECTED_COMMIT || process.env.GITHUB_SHA) {
+export async function consumerIdentity(root, commit = process.env.BUILD_ARTIFACT_EXPECTED_COMMIT || process.env.GITHUB_SHA, line = process.env.CONSUMER_BUILDER_NODE_LINE) {
   assert(/^[a-f\d]{40}$/u.test(commit ?? ''), 'Tarballs require an immutable commit')
   const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
-  return { commit, os: process.platform, arch: process.arch, builderNodeMajor: consumerBuilderNodeMajor, packageManager: process.env.BUILD_ARTIFACT_PACKAGE_MANAGER || manifest.packageManager, lockfileHash: await fileDigest(path.join(root, 'pnpm-lock.yaml')) }
+  return { commit, os: process.platform, arch: process.arch, builderNodeMajor: resolveConsumerBuilderNodeMajor(line), packageManager: process.env.BUILD_ARTIFACT_PACKAGE_MANAGER || manifest.packageManager, lockfileHash: await fileDigest(path.join(root, 'pnpm-lock.yaml')) }
 }
 
 async function packedFiles(directory) {
@@ -70,21 +79,22 @@ function verifyClosure(packages, expectedPackages) {
   assert.deepEqual(Object.fromEntries(Object.entries(packages).map(([name, entry]) => [name, entry.version])), expectedPackages, 'Consumer workspace closure mismatch')
 }
 
-export async function createConsumerArtifact(root, directory, { pack = true, identity, expectedPackages } = {}) {
+export async function createConsumerArtifact(root, directory, { pack = true, identity, expectedPackages, line = process.env.CONSUMER_BUILDER_NODE_LINE } = {}) {
   if (pack) {
-    assert.equal(process.versions.node.split('.')[0], consumerBuilderNodeMajor, `Consumer artifacts must be built on Node ${consumerBuilderNodeMajor}`)
+    const expected = resolveConsumerBuilderNodeMajor(line)
+    assert.equal(process.versions.node.split('.')[0], expected, `Consumer artifacts must be built on Node ${expected}`)
     await packConsumerTarballs(root, directory, consumerEntryPackages)
   }
-  const manifest = { schemaVersion: 1, identity: identity ?? await consumerIdentity(root), packages: await packedFiles(directory) }
+  const manifest = { schemaVersion: 1, identity: identity ?? await consumerIdentity(root, undefined, line), packages: await packedFiles(directory) }
   verifyClosure(manifest.packages, expectedPackages ?? await consumerClosure(root))
   await writeFile(path.join(directory, 'ci-provenance.json'), `${JSON.stringify(manifest, null, 2)}\n`)
   return manifest
 }
 
-export async function verifyConsumerArtifact(root, directory, identity, expectedPackages) {
+export async function verifyConsumerArtifact(root, directory, identity, expectedPackages, line = process.env.CONSUMER_BUILDER_NODE_LINE) {
   const manifest = JSON.parse(await readFile(path.join(directory, 'ci-provenance.json'), 'utf8'))
   assert.equal(manifest.schemaVersion, 1, 'Unsupported consumer artifact')
-  assert.deepEqual(manifest.identity, identity ?? await consumerIdentity(root), 'Consumer artifact identity mismatch')
+  assert.deepEqual(manifest.identity, identity ?? await consumerIdentity(root, undefined, line), 'Consumer artifact identity mismatch')
   assert.deepEqual(await packedFiles(directory), manifest.packages, 'Consumer artifact content mismatch')
   verifyClosure(manifest.packages, expectedPackages ?? await consumerClosure(root))
   return manifest

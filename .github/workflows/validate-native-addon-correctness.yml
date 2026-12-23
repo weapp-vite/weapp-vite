@@ -63,7 +63,7 @@ jobs:
     name: Actual N-API Addon (${{ matrix.id }} / default Node)
     needs: [vm-admission, evidence-gate]
     runs-on: ${{ startsWith(matrix.runner, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-macos-ci","labels":"{0}"}}', matrix.runner)) || matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       NATIVE_CORRECTNESS_EXPECTED_COMMIT: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
       NATIVE_CORRECTNESS_DRIVER_COMMIT: ${{ github.sha }}

@@ -13,7 +13,6 @@ const repository = 'example/project'
 const headSha = 'a'.repeat(40)
 const baseSha = 'b'.repeat(40)
 const driverSha = 'c'.repeat(40)
-const admissionPolicy = JSON.parse(await readFile(new URL('../../.github/pr-admission.json', import.meta.url), 'utf8'))
 const pull = { number: 42, state: 'open', merge_commit_sha: driverSha, head: { sha: headSha, ref: 'feature', repo: { id: 2, full_name: 'contributor/project' } }, base: { sha: baseSha, ref: 'main', repo: { id: 1, full_name: repository } } }
 const profiles = {
   ci: { paths: [], baseBranches: [], checkoutMode: 'merge' },
@@ -285,12 +284,13 @@ describe('native approval workflow graph', () => {
     const workflow = await read('ci-pr.yml')
     expect(workflow.on.pull_request).toEqual({ types: ['opened', 'synchronize', 'reopened'] })
     expect(workflow.on.pull_request_target).toEqual({ types: ['closed'] })
+    expect(workflow.on.merge_group).toEqual({ types: ['checks_requested'] })
     expect(workflow.on.workflow_dispatch.inputs).toEqual(Object.fromEntries(['pr-number', 'head-sha', 'base-sha', 'merge-sha'].map(name => [name, { required: true, type: 'string' }])))
-    expect(workflow.concurrency).toEqual({ 'group': 'pr-ci-${{ github.event.pull_request.number || inputs.pr-number }}', 'cancel-in-progress': true })
+    expect(workflow.concurrency).toEqual({ 'group': 'pr-ci-${{ github.event.pull_request.number || inputs.pr-number || github.event.merge_group.head_sha || github.run_id }}', 'cancel-in-progress': true })
     expect(workflow.permissions).toEqual({ 'contents': 'read', 'pull-requests': 'read', 'actions': 'read' })
     const { approval, plan, documentation, verdict, macos, 'website-preview': preview, ...checks } = workflow.jobs
-    expect(approval.environment).toBe(admissionPolicy.environment)
-    expect(approval.if).toBe('github.event_name == \'pull_request\' || (github.event_name == \'workflow_dispatch\' && github.ref_type == \'branch\' && github.ref_name == github.event.repository.default_branch)')
+    expect(approval.environment).toBe('${{ github.event_name == \'pull_request\' && \'pr-ci-approval\' || \'\' }}')
+    expect(approval.if).toContain('github.event_name == \'merge_group\'')
     expect(approval.needs).toBeUndefined()
     expect(approval.steps).toHaveLength(1)
     expect(approval.steps[0].uses).toBeUndefined()
@@ -300,7 +300,7 @@ describe('native approval workflow graph', () => {
     const { prProfiles: profiles, alwaysPaths } = resolvePrCheckPolicy(JSON.parse(await readFile(new URL('../../.github/pr-checks.json', import.meta.url), 'utf8')))
     expect(Object.keys(checks)).toEqual(Object.keys(profiles))
     expect(macos.needs).toBe('plan')
-    expect(macos.if).toBe('${{ !fromJSON(needs.plan.outputs.pr_context).documentationOnly }}')
+    expect(macos.if).toContain('github.event_name != \'merge_group\'')
     expect(macos.steps.at(-1).run).toBe('node .github/scripts/macos-pr-ci.mjs wait')
     expect(verdict.needs).toContain('macos')
     // 建议性任务复用构建产物，只提供信号，不能被裁决等待，也不能被当作独立验证入口。
@@ -315,7 +315,8 @@ describe('native approval workflow graph', () => {
     for (const shared of ['.github/scripts/native-pr-workload.mjs', NATIVE_PR_WORKLOAD_PATH, '.github/actions/setup-frozen-job/action.yml']) {
       expect(alwaysPaths.some(pattern => matchesFilters([shared], [pattern])), shared).toBe(true)
     }
-    expect(verdict.name).toBe(admissionPolicy.mergeProtection.forbiddenRequiredStatusCheck)
+    expect(verdict.name).toContain('Merge Group Gate')
+    expect(verdict.name).toContain('PR snapshot checks')
     // GitHub 对单个 job 的 needs 上限为 20；超出后整份工作流无法解析，裁决会静默消失。
     expect(verdict.needs.length).toBeLessThanOrEqual(20)
     expect(new Set(verdict.needs).size).toBe(verdict.needs.length)
@@ -345,7 +346,7 @@ describe('native approval workflow graph', () => {
     }
     expect(checks['nightly-performance']).toBeUndefined()
     expect(documentation.needs).toBe('plan')
-    expect(documentation.if).toBe('${{ fromJSON(needs.plan.outputs.pr_context).documentationOnly }}')
+    expect(documentation.if).toContain('preflightStatus == \'READY\'')
     const install = documentation.steps.find(step => step.uses === './.github/actions/install-workspace-deps')
     expect(install.with['ignore-scripts']).toBe('true')
     expect(documentation.steps.find(step => step.uses === './.github/actions/verify-frozen-job-context').with).toEqual({ context: '${{ needs.plan.outputs.pr_context }}', profile: 'documentation' })
@@ -362,7 +363,7 @@ describe('native approval workflow graph', () => {
       expect(text, name).not.toMatch(/verification[_-]topology|optimized-v1|verificationTopology/u)
     }
     const plan = (await read('ci-pr.yml')).jobs.plan
-    expect(plan.outputs).toEqual({ pr_context: '${{ steps.context.outputs.pr_context }}' })
+    expect(plan.outputs).toEqual({ pr_context: '${{ steps.preflight.outputs.pr_context }}' })
     expect(plan.steps.some(step => step.id === 'ci-toolchain')).toBe(false)
   })
 

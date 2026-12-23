@@ -71,6 +71,41 @@ describe('complete Node support contracts with exact-version deduplication', () 
     }
   })
 
+  it('freezes only the current support line for PR plans', () => {
+    const current = nodeSupportMajors.at(-1)
+    const plan = createNodeSupportPlan(identity, minimums, [current])
+    expect(plan.roles.map(role => role.id)).toEqual([`minimum-${current}`])
+    expect(plan.matrix).toHaveLength(1)
+    expect(aggregateNodeSupport(plan, reports(plan), identity.commit).logicalRoles).toHaveLength(1)
+    expect(() => createNodeSupportPlan(identity, minimums, [nodeSupportMajors[0]])).toThrow('selection')
+  })
+
+  it('emits an empty wave when the previous support line is excluded', () => {
+    const root = fileURLToPath(new URL('../../', import.meta.url))
+    const directory = mkdtempSync(join(tmpdir(), 'node-support-plan-current-'))
+    try {
+      const current = nodeSupportMajors.at(-1)
+      const omitted = nodeSupportMajors.at(-2)
+      const provenance = join(directory, 'provenance.json')
+      const planFile = join(directory, 'plan.json')
+      const githubOutput = join(directory, 'output')
+      writeFileSync(provenance, JSON.stringify({ identity: { commit: 'a'.repeat(40), os: 'linux', arch: 'x64', packageManager: 'pnpm@11.0.0' } }))
+      const env = { ...process.env, GITHUB_REPOSITORY: 'example/project', GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', GITHUB_OUTPUT: githubOutput, NODE_SUPPORT_INCLUDE_PREVIOUS: 'false' }
+      execFileSync(process.execPath, [join(root, 'scripts/nodeSupport/index.mjs'), 'plan', provenance, planFile], { cwd: root, env })
+      const plan = JSON.parse(readFileSync(planFile, 'utf8'))
+      expect(plan.roles.map(role => role.id)).toEqual([`minimum-${current}`])
+      const waves = Object.fromEntries(readFileSync(githubOutput, 'utf8').trim().split('\n').map((line) => {
+        const separator = line.indexOf('=')
+        return [line.slice(0, separator), JSON.parse(line.slice(separator + 1))]
+      }))
+      expect(Object.keys(waves)).toEqual(nodeSupportMajors.map(major => `matrix_${major}`))
+      expect(waves[`matrix_${omitted}`]).toEqual([])
+      expect(waves[`matrix_${current}`].map(row => row.node)).toEqual(plan.matrix.map(row => row.node))
+    }
+    finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
   it('rejects omitted roles, duplicates, foreign plans and missing executions', () => {
     const plan = createNodeSupportPlan(identity, minimums)
     const values = reports(plan)

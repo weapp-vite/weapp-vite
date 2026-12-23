@@ -1,0 +1,6 @@
+{
+  "appid": "wxb3d842a4a7e3440d",
+  "projectname": "issue-1447-web-picker",
+  "miniprogramRoot": "dist/",
+  "setting": { "urlCheck": false }
+}

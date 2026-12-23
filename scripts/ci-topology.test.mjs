@@ -5,6 +5,7 @@ import { consumerContractGroups } from './consumerArtifacts/contracts.mjs'
 import { expression, readWorkflowFixture, readWorkflowGraph } from './workflowFixture.mjs'
 
 const read = name => readWorkflowFixture(name)
+const prNodeSelector = expression(`fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1'`)
 
 describe('independent CI preparation with unchanged validation scope', () => {
   it('installs the build actual Node version in every coverage shard and merge', () => {
@@ -54,7 +55,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
     expect(quality.jobs['build-release-pr'].strategy).toBeUndefined()
     expect(quality.jobs['build-release-pr'].with).toMatchObject({
       runs_on: 'ubuntu-latest',
-      node_version: 'lts-1',
+      node_version: 'lts',
       build_command: 'pnpm build:ci',
       lint_command: 'pnpm lint',
       run_types: false,
@@ -140,15 +141,23 @@ describe('independent CI preparation with unchanged validation scope', () => {
     expect(child.jobs.build.with.build_artifact_name).toContain('inputs.node_version')
   })
 
-  it('packs once per OS on Node LTS-1 and retains every consumer host, profile and supported Node version', () => {
+  it('packs once per OS on the selected Node line and retains every consumer host, profile and supported Node version', () => {
     const consumer = read('validate-ci-vite-host-consumer.yml')
     expect(consumer.jobs['consumer-platform'].strategy.matrix.os).toBe(expression('fromJSON(inputs.pr_context).ciToolchain.matrices.os'))
     const child = read('reusable-consumer-platform.yml')
-    expect(child.jobs.prepare.with.node_version).toBe('lts-1')
+    expect(child.jobs.prepare.with.node_version).toBe(prNodeSelector)
+    expect(child.jobs.contracts.with.node_version).toBe(prNodeSelector)
+    expect(child.jobs['dependency-compatibility'].with.node_version).toBe(prNodeSelector)
+    expect(child.jobs.prepare.with.build_artifact_name).toBe(`consumer-\${{ inputs.runs_on }}-build`)
+    expect(child.jobs.contracts.with.consume_build_artifact).toBe(`consumer-\${{ inputs.runs_on }}-build`)
+    expect(child.jobs['dependency-compatibility'].with.consume_build_artifact).toBe(`consumer-\${{ inputs.runs_on }}-build`)
+    expect(child.jobs['consumer-batches-v2'].with.consume_build_artifact).toBe(`consumer-\${{ inputs.runs_on }}-build`)
     expect(child.jobs.prepare.with.main_command).toBe('node scripts/consumerArtifacts/manifest.mjs pack .cache/node-support-tarballs')
     expect(child.jobs['node-support-v2'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.node_support_matrix_26) }}`)
     expect(child.jobs['node-support-v2-node-24'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.node_support_matrix_24) }}`)
     expect(child.jobs['node-support-v2-node-24'].needs).toEqual(['vm-admission', 'prepare', 'node-support-v2'])
+    expect(child.jobs['node-support-v2-node-24'].if).toContain('!fromJSON(inputs.pr_context).isPr')
+    expect(child.jobs.prepare.with.include_previous_node_support).toBe(expression('!fromJSON(inputs.pr_context).isPr'))
     expect(child.jobs['node-support-aggregate-v2'].needs).toEqual(['vm-admission', 'prepare', 'node-support-v2', 'node-support-v2-node-24'])
     expect(child.jobs['dependency-compatibility'].strategy.matrix.manager).toEqual(['pnpm', 'npm'])
     expect(child.jobs['consumer-batches-v2'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.consumer_batch_matrix) }}`)
@@ -210,6 +219,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
       expect(download.with.pattern).not.toContain(attemptSuffix)
       expect(download.with.pattern.endsWith('*')).toBe(true)
     }
+    expect(consumer.jobs['node-support-aggregate-v2'].if).toContain('!fromJSON(inputs.pr_context).isPr')
     expect(consumer.jobs['consumer-batches-v2'].with.artifact_name.endsWith(attemptSuffix)).toBe(true)
     const supportUpload = support.runs.steps.find(step => step.uses?.startsWith('actions/upload-artifact'))
     expect(supportUpload.with.name.endsWith(attemptSuffix)).toBe(true)
@@ -242,6 +252,14 @@ describe('independent CI preparation with unchanged validation scope', () => {
     expect(steps[verify].if).toBe('inputs.consumer_tarballs != \'\'')
     expect(steps[pack].run).toContain('scripts/consumerArtifacts/manifest.mjs pack')
     expect(steps[verify].run).toContain('scripts/consumerArtifacts/manifest.mjs verify')
+    const builderLine = expression(`fromJSON(inputs.pr_context || '{}').isPr && 'latest' || 'previous'`)
+    expect(steps[pack].env).toEqual({ CONSUMER_BUILDER_NODE_LINE: builderLine })
+    expect(steps[verify].env).toEqual({ CONSUMER_BUILDER_NODE_LINE: builderLine })
+    expect(steps.find(step => step.name === 'Run command').env.CONSUMER_BUILDER_NODE_LINE).toBe(builderLine)
+    const supportAction = parse(readFileSync(new URL('../.github/actions/run-consumer-node-support-v2/action.yml', import.meta.url), 'utf8'))
+    expect(supportAction.runs.steps.find(step => step.name === 'Verify immutable candidate archives').env).toEqual({
+      CONSUMER_BUILDER_NODE_LINE: expression(`fromJSON(inputs.pr_context).isPr && 'latest' || 'previous'`),
+    })
     expect(steps[pack]['continue-on-error']).toBeUndefined()
     expect(steps[verify]['continue-on-error']).toBeUndefined()
   })

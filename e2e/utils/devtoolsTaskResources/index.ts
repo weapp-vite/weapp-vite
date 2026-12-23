@@ -9,7 +9,7 @@ import process from 'node:process'
 import { INHERITED_LEASE_ENV } from '../../../packages/devtools-runtime/src/lease/machineScope'
 import { isManagedWechatProjectFullyReleased, MANAGED_PROJECT_MAX_WINDOWS_ENV, readManagedWechatProjectRecords } from '../../../packages/weapp-ide-cli/src/devtoolsProjectOwnership'
 import { resolveManagedJournalScope } from '../../../packages/weapp-ide-cli/src/devtoolsProjectOwnership/journal/scope'
-import { ACCEPTANCE_ROOT, sanitizeAcceptanceValue } from '../../scripts/domAcceptanceReport/helpers'
+import { e2eReportsRoot, sanitizeAcceptanceValue } from '../../scripts/domAcceptanceReport/helpers'
 import { sampleInstallationProcesses } from './processes'
 import { summarizeTaskWindows } from './windows'
 import { parseWrapperResourceEvents, summarizeWrapperResources, TASK_RESOURCE_EVENTS_ENV } from './wrappers'
@@ -46,7 +46,7 @@ function scopeIds(scope?: MachineE2EChildScope) {
 /** 三个现有边界保存被动证据；所有采样错误先记录，资源收尾由 runner 原流程负责。 */
 export function createTaskResourceRecorder(options: ResourceRecorderOptions) {
   const safeSegment = (value: string) => value.replace(/[^\w-]/g, '_') || 'unknown'
-  const directory = path.join(options.reportRoot ?? path.join(ACCEPTANCE_ROOT, 'docs/reports/dom-acceptance'), safeSegment(options.runId), 'task-resources', safeSegment(options.suiteName))
+  const directory = path.join(options.reportRoot ?? path.join(e2eReportsRoot(), 'dom-acceptance'), safeSegment(options.runId), 'task-resources', safeSegment(options.suiteName))
   const stem = String(options.taskIndex + 1).padStart(4, '0')
   const indexPath = path.join(directory, `${stem}.json`)
   const eventsPath = path.join(directory, `${stem}.wrapper-events.jsonl`)

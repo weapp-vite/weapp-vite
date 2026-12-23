@@ -9,6 +9,10 @@ on:
         type: string
         required: false
         default: full
+      timeout_minutes:
+        type: number
+        required: false
+        default: 30
 permissions:
   contents: read
   actions: read
@@ -29,7 +33,7 @@ jobs:
         os: ${{ fromJSON(inputs.pr_context).ciToolchain.matrices.os }}
     needs: vm-admission
     runs-on: ${{ startsWith(matrix.os, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-macos-ci","labels":"{0}"}}', matrix.os)) || matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.timeout_minutes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -39,7 +43,7 @@ jobs:
         with:
           context: ${{ inputs.pr_context }}
           profile: ci-acceptance
-          node-version: lts-1
+          node-version: "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
           install-dependencies: 'false'
           freeze-toolchain: 'false'
 
@@ -68,18 +72,18 @@ jobs:
 
   windows-runtime-diagnostic:
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.scope == 'windows-runtime-diagnostic') }}
-    name: Windows acceptance runtime (Node lts-1)
+    name: Windows acceptance runtime (Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-acceptance
       runs_on: windows-latest
-      node_version: lts-1
+      node_version: "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
       timeout_minutes: 25
       build_command: pnpm exec turbo run build --filter=@weapp-agent/mini-program...
       main_command: |
         pnpm --filter @weapp-agent/mini-program typecheck
         pnpm --filter @weapp-agent/mini-program exec vitest run --configLoader bundle --coverage.enabled --maxWorkers=50% test/acceptance.test.ts --reporter=default --reporter=json --outputFile=../../.tmp/acceptance-runtime-report.json
-      artifact_name: acceptance-runtime-windows-node-lts-1-${{ (fromJSON(inputs.pr_context).checkoutSha) }}
+      artifact_name: acceptance-runtime-windows-node-${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}-${{ (fromJSON(inputs.pr_context).checkoutSha) }}
       artifact_path: .tmp/acceptance-runtime-report.json
     secrets: inherit
