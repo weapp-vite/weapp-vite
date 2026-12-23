@@ -243,7 +243,7 @@ export function isReleaseWorthyWorkspaceFile(file: string, packageDir: string) {
   }
 
   const lowerRelativePath = relativePath.toLowerCase()
-  if (/(?:^|\/)(?:dist|__tests__|__snapshots__)(?:\/|$)|\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(lowerRelativePath)) {
+  if (/(?:^|\/)(?:dist|__tests__|__snapshots__)(?:\/|$)|\.(?:test|spec|tla)\.[cm]?[jt]sx?$/u.test(lowerRelativePath)) {
     return false
   }
   if (NON_RELEASE_PREFIXES.some(prefix => lowerRelativePath.startsWith(prefix))) {

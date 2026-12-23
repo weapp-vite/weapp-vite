@@ -933,6 +933,9 @@ importers:
       tinypool:
         specifier: ^2.2.0
         version: 2.2.0
+      tla:
+        specifier: ^0.0.22
+        version: 0.0.22
       ts-morph:
         specifier: 'catalog:'
         version: 29.1.0
@@ -17630,6 +17633,10 @@ packages:
     resolution: {integrity: sha512-LgO3D9yZJjApUiuUfl9iFAwrtaX4+lok3wJIqttGoKCHlWUqHqbQpnxCf82L8FjgKsh4iGo78hqJwgL8F6To2A==}
     engines: {node: '>=14.0.0'}
 
+  tla@0.0.22:
+    resolution: {integrity: sha512-uQfnqeSJRuQrx47RytYnSRiyPpDk0AaV0y92c1+YB8H1eFX+PufhAMy5bCsnuogHrEtKE10LThpQFSq4l+pRKg==}
+    hasBin: true
+
   to-arraybuffer@1.0.1:
     resolution: {integrity: sha512-okFlQcoGTi4LQBG/PgSYblw9VOyptsz2KJZqc6qtgGdes8VktzUQkj4BI2blit072iS8VODNcMA+tvnS9dnuMA==}
 
@@ -31569,6 +31576,10 @@ snapshots:
   tinyps@0.5.2: {}
 
   tinyrainbow@3.2.0: {}
+
+  tla@0.0.22:
+    dependencies:
+      '@typescript/typescript6': 6.0.2
 
   to-arraybuffer@1.0.1: {}
 

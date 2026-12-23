@@ -192,6 +192,10 @@ const guideSidebarItems: DefaultTheme.SidebarItem[] = [
         text: '配置服务',
         link: '/deep/config-service',
       },
+      {
+        text: '形式化状态机（TLA-ts）',
+        link: '/deep/tla-statecharts',
+      },
     ],
   },
 ]

@@ -22,16 +22,35 @@ export function watchAssetSources(config: CompilerContext['configService'], opti
       session.start()
     }
   }, session.fail)
-  watcher.onError(session.fail)
+  let closingErrors: unknown[] | undefined
+  watcher.onError((error) => {
+    if (closingErrors) {
+      closingErrors.push(error)
+      return
+    }
+    session.fail(error)
+  })
   let closing: Promise<void> | undefined
   return {
     ready: session.ready,
     close() {
       closing ??= (async () => {
-        const results = await Promise.allSettled([watcher.close(), session.close()])
-        const errors = results.flatMap(result => result.status === 'rejected' ? [result.reason] : [])
+        const errors: unknown[] = []
+        closingErrors = errors
+        let results: PromiseSettledResult<void>[]
+        try {
+          results = await Promise.allSettled([
+            Promise.resolve().then(() => watcher.close()),
+            Promise.resolve().then(() => session.close()),
+          ])
+        }
+        finally {
+          closingErrors = undefined
+        }
+        errors.push(...results.flatMap(result => result.status === 'rejected' ? [result.reason] : []))
         if (errors.length) {
-          throw errors.length === 1 ? errors[0] : new AggregateError(errors, 'Asset watcher cleanup failed', { cause: errors[0] })
+          const unique = [...new Set(errors)]
+          throw unique.length === 1 ? unique[0] : new AggregateError(unique, 'Asset watcher cleanup failed', { cause: unique[0] })
         }
       })()
       return closing

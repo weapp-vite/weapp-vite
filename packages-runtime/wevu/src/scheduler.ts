@@ -47,7 +47,21 @@ function flushJobs(): void | Promise<void> {
   }
   if (pendingJobs.length || shouldFlushDeferred) {
     return Promise.all(pendingJobs)
-      .then(() => shouldFlushDeferred ? flushJobs() : undefined)
+      .then(
+        () => shouldFlushDeferred ? flushJobs() : undefined,
+        async (error: unknown) => {
+          const primaryError = hasError ? firstError : error
+          if (shouldFlushDeferred) {
+            try {
+              await flushJobs()
+            }
+            catch {
+              // 保留先发生的错误，同时确保延迟队列已排空且 isFlushPending 归零。
+            }
+          }
+          throw primaryError
+        },
+      )
       .then(
         () => {
           if (hasError) {

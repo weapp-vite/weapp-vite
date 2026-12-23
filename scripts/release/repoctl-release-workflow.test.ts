@@ -322,7 +322,7 @@ it('runs release guards in the gated policy job before publishing', async () => 
   const workflow = readWorkflowFixture('ci-policy.yml') as { jobs?: Record<string, { with?: { build_command?: string, main_command?: string } }> }
   const inputs = workflow.jobs?.policy?.with
   // 冷环境必须先准备正式包入口，工具契约不能隐式依赖其他 job 的 dist。
-  assert.equal(inputs?.build_command, 'pnpm exec turbo run build --filter=weapp-ide-cli...')
+  assert.equal(inputs?.build_command, 'pnpm exec turbo run build --filter=weapp-ide-cli... --filter=\'weapp-vite^...\' --concurrency=4')
   const commands = inputs?.main_command ?? ''
   assert.match(commands, /^\s*pnpm test:release\s*$/m)
   assert.match(commands, /^\s*pnpm test:pr-actions\s*$/m)

@@ -29,11 +29,18 @@ jobs:
       runs_on: ubuntu-latest
       node_version: '${{ matrix.node-version }}'
       timeout_minutes: 10
-      build_command: pnpm exec turbo run build --filter=weapp-ide-cli...
+      artifact_name: tla-evidence-${{ matrix.node-version }}
+      artifact_path: .tmp/tla/run-*/*.json
+      build_command: pnpm exec turbo run build --filter=weapp-ide-cli... --filter='weapp-vite^...' --concurrency=4
       main_command: |
         pnpm test:release
         if [[ -f scripts/pr-actions/manual-pr-actions.test.mjs ]]; then
           pnpm test:pr-actions
+        fi
+        if [[ "${{ fromJSON(inputs.pr_context).isPr }}" == "true" ]]; then
+          pnpm verify:tla:affected --base "${PR_BASE_SHA:?missing PR base}"
+        elif [[ "${{ matrix.node-version }}" == "lts-1" ]]; then
+          pnpm verify:tla
         fi
         pnpm check:changeset:frontmatter
         pnpm agents:check

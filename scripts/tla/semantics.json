@@ -1,0 +1,87 @@
+{
+  "packages-runtime/wevu/src/scheduler.tla.ts": {
+    "states": 201,
+    "edges": 481,
+    "digest": "a886d6f36e65c3fc8abe2ca9cbf30fdcbd7129f6f4bf8df9919d9b0e473e1519"
+  },
+  "packages/agent-core/src/session.tla.ts": {
+    "states": 124,
+    "edges": 268,
+    "digest": "a081a66a2f63e8abe35fe5c5834a653f0efeebb1786e52373960047cbbd497f6"
+  },
+  "packages/devtools-runtime/src/lease/directoryLease.tla.ts": {
+    "states": 67,
+    "edges": 180,
+    "digest": "fa671b36c937bd5c56b34641d635d02b95b3ac68d288ab814f1c30d2a27a23c9"
+  },
+  "packages/devtools-runtime/src/lease/machineRecovery.tla.ts": {
+    "states": 42,
+    "edges": 80,
+    "digest": "13b60714389b2314aba25923bddb4dc043ded4b7bd5ead6e6f199f93d734ee5b"
+  },
+  "packages/hmr/src/deliveryCoordinator.tla.ts": {
+    "states": 2965,
+    "edges": 9064,
+    "digest": "562cb2a104ab02cef5f2abdb5a7c28bf09fd015a8ec7a924f7982951d4537cc9"
+  },
+  "packages/mcp/src/server/runtime/runtimeSessionManager.tla.ts": {
+    "states": 26,
+    "edges": 40,
+    "digest": "b3ba252424111e720ffcfa06d8831bd138016ca58a7c79fcd81f7fda964f1d78"
+  },
+  "packages/miniprogram-automator/src/connection.tla.ts": {
+    "states": 38,
+    "edges": 157,
+    "digest": "305a2ed08d0260349855484a4b7941eea8dbe853e27adc2847394391767e7dcb"
+  },
+  "packages/weapp-ide-cli/src/devtoolsProjectOwnership/devtoolsProjectOwnership.tla.ts": {
+    "states": 75,
+    "edges": 104,
+    "digest": "871870575f2b46cf6a5c84bb0cde6a3f78791246eb090801fa279bff9aad861b"
+  },
+  "packages/weapp-vite/src/runtime/buildPlugin/classicConfigWatcher.tla.ts": {
+    "states": 2038,
+    "edges": 3770,
+    "digest": "5965ca31f6c08a69a1c56c52080888674a9d6e923dc2131213f9d7866e6a4c5b"
+  },
+  "packages/weapp-vite/src/runtime/buildPlugin/devWatcherSession.tla.ts": {
+    "states": 504,
+    "edges": 1414,
+    "digest": "111efca81059d6cc3f8147d3071389ac2e1629866adf418224952ae1c626f26f"
+  },
+  "packages/weapp-vite/src/runtime/compilerSession/compilerSession.tla.ts": {
+    "states": 48,
+    "edges": 97,
+    "digest": "7293bdbed88ca4ef415f4f19fbca4257d7046db0ee79b7d333e5c56d1f5a564a"
+  },
+  "packages/weapp-vite/src/runtime/statefulHmr/snapshotScheduler.tla.ts": {
+    "states": 146,
+    "edges": 271,
+    "digest": "2d4319632e1659ee430f0a5dc8ef8404878c55d04540d5b07a7286f0c1013eed"
+  },
+  "packages/weapp-vite/src/runtime/statefulHmr/transport.tla.ts": {
+    "states": 2084,
+    "edges": 12953,
+    "digest": "30bbcf5b089306f1755ea8ca245b7a9995b9d82646ab937628e38ea750f336f5"
+  },
+  "packages/weapp-vite/src/runtime/watch/assetSession.tla.ts": {
+    "states": 1584,
+    "edges": 4250,
+    "digest": "c6f05de9354768cc2a8a3ddbd314e0cdc2e11c9bd025d95283d3b19974a62820"
+  },
+  "packages/weapp-vite/src/runtime/watch/nativeWatch.tla.ts": {
+    "states": 66,
+    "edges": 295,
+    "digest": "31e2aa3ec64e2af3d8e8b2d5a1443d53b5e39be26129eb25d46859aafc62e78b"
+  },
+  "packages/weapp-vite/src/runtime/watcher/watcherService.tla.ts": {
+    "states": 172,
+    "edges": 491,
+    "digest": "b8462af4eb11646f43ba03f73b4f939dc87b4224319d662811fa160392eabd0d"
+  },
+  "packages/weapp-vite/src/runtime/watcher/watcherServiceSession.tla.ts": {
+    "states": 30,
+    "edges": 33,
+    "digest": "0344d6a3eb2f65573212a365537f79336200a8b3796a71a3baa87757d311718e"
+  }
+}

@@ -42,6 +42,9 @@ const WevuExtensions = defineAsyncComponent(
 const WevuApiReference = defineAsyncComponent(
   () => import('../components/WevuApiReference.vue'),
 )
+const TlaStatechartExplorer = defineAsyncComponent(
+  () => import('../components/tla/TlaStatechartExplorer.vue'),
+)
 
 export default {
   extends: DefaultTheme,
@@ -62,6 +65,7 @@ export default {
     app.component('WeapiCompatibilityCatalog', WeapiCompatibilityCatalog)
     app.component('WeapiReference', WeapiReference)
     app.component('WevuApiReference', WevuApiReference)
+    app.component('TlaStatechartExplorer', TlaStatechartExplorer)
     app.component('WevuExtensions', WevuExtensions)
   },
   setup() {

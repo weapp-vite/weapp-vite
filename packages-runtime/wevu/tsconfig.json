@@ -34,5 +34,8 @@
   "include": [
     "src",
     "test"
+  ],
+  "exclude": [
+    "src/**/*.tla.ts"
   ]
 }
