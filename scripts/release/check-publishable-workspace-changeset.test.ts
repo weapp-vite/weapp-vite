@@ -408,8 +408,12 @@ it('collectConstantsReleaseVersionIssues accepts constants versions without an e
   assert.deepEqual(issues, [])
 })
 
-it('collectWorkspaceProtocolViolations requires exact workspace protocol for publishable packages', () => {
+it('collectWorkspaceProtocolViolations allows compatible ranges for internal peer dependencies', () => {
   const workspacePackageNames = new Set(['@weapp-core/constants', 'wevu'])
+  const workspacePackageVersions = new Map([
+    ['@weapp-core/constants', '0.1.7'],
+    ['wevu', '7.15.0'],
+  ])
 
   assert.deepEqual(
     collectWorkspaceProtocolViolations({
@@ -421,6 +425,7 @@ it('collectWorkspaceProtocolViolations requires exact workspace protocol for pub
         },
       },
       workspacePackageNames,
+      workspacePackageVersions,
     }),
     [],
   )
@@ -434,24 +439,41 @@ it('collectWorkspaceProtocolViolations requires exact workspace protocol for pub
       },
     },
     workspacePackageNames,
+    workspacePackageVersions,
   })
 
   assert.equal(violations.length, 1)
   assert.match(violations[0]!, /workspace:\^/)
+
+  for (const spec of ['workspace:^', 'workspace:~', '^7.14.0']) {
+    assert.deepEqual(
+      collectWorkspaceProtocolViolations({
+        file: 'packages-runtime/bloub/package.json',
+        packageJson: {
+          name: '@wevu/bloub',
+          peerDependencies: { wevu: spec },
+        },
+        workspacePackageNames,
+        workspacePackageVersions,
+      }),
+      [],
+    )
+  }
 
   const peerViolations = collectWorkspaceProtocolViolations({
     file: 'packages-runtime/wevu-test-utils/package.json',
     packageJson: {
       name: '@wevu/test-utils',
       peerDependencies: {
-        wevu: '>=6.20.4',
+        wevu: '<7.15.0',
       },
     },
     workspacePackageNames,
+    workspacePackageVersions,
   })
 
   assert.equal(peerViolations.length, 1)
-  assert.match(peerViolations[0]!, /peerDependencies\.wevu=>=6\.20\.4/)
+  assert.match(peerViolations[0]!, /peerDependencies\.wevu=<7\.15\.0/)
 })
 
 it('collectWorkspaceProtocolViolations ignores private package manifests', () => {
@@ -465,6 +487,7 @@ it('collectWorkspaceProtocolViolations ignores private package manifests', () =>
       },
     },
     workspacePackageNames: new Set(['wevu']),
+    workspacePackageVersions: new Map([['wevu', '7.15.0']]),
   })
 
   assert.deepEqual(violations, [])
