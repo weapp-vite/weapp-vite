@@ -1,5 +1,7 @@
+import { promises as fsPromises } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { vi } from 'vitest'
 import { fs } from '@/fs'
 
 describe('shared fs', () => {
@@ -38,5 +40,31 @@ describe('shared fs', () => {
     expect(await fs.readdir(movedDir)).toEqual([])
 
     await fs.remove(root)
+  })
+
+  it('reuses equivalent relative symlinks and forwards the link type when rebuilding', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'shared-fs-'))
+    const linkPath = path.join(root, 'nested/link')
+    const target = path.join(root, 'target')
+    const readlink = vi.spyOn(fsPromises, 'readlink').mockResolvedValue('../target')
+    const remove = vi.spyOn(fsPromises, 'rm').mockResolvedValue()
+    const symlink = vi.spyOn(fsPromises, 'symlink').mockResolvedValue()
+
+    try {
+      await fs.ensureSymlink(target, linkPath, 'junction')
+      expect(remove).not.toHaveBeenCalled()
+      expect(symlink).not.toHaveBeenCalled()
+
+      readlink.mockResolvedValueOnce('../other')
+      remove.mockResolvedValueOnce()
+      symlink.mockResolvedValueOnce()
+      await fs.ensureSymlink(target, linkPath, 'junction')
+      expect(remove).toHaveBeenCalledWith(linkPath, { force: true, recursive: true })
+      expect(symlink).toHaveBeenCalledWith(target, linkPath, 'junction')
+    }
+    finally {
+      vi.restoreAllMocks()
+      await fs.remove(root)
+    }
   })
 })

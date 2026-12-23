@@ -83,11 +83,11 @@ async function remove(target: string) {
   await nodeFs.rm(target, { force: true, recursive: true })
 }
 
-async function ensureSymlink(target: string, file: string) {
+async function ensureSymlink(target: string, file: string, type?: string) {
   await ensureDir(path.dirname(file))
   try {
     const existing = await nodeFs.readlink(file)
-    if (existing === target) {
+    if (path.resolve(path.dirname(file), existing) === path.resolve(path.dirname(file), target)) {
       return
     }
     await remove(file)
@@ -97,7 +97,7 @@ async function ensureSymlink(target: string, file: string) {
       throw error
     }
   }
-  await nodeFs.symlink(target, file)
+  await nodeFs.symlink(target, file, type)
 }
 
 async function emptyDir(dir: string) {
