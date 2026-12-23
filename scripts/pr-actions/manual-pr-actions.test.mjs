@@ -30,13 +30,14 @@ describe('manual PR workflow entry points', () => {
         continue
       }
       const workflow = await readWorkflow(name)
-      expect(Boolean(workflow.on.pull_request), name).toBe(name === 'ci-pr.yml')
+      expect(Boolean(workflow.on.pull_request), name).toBe(['ci-pr.yml', 'ci-pr-close.yml'].includes(name))
       if (name === 'ci-pr.yml') {
         expect(workflow.on).not.toHaveProperty('pull_request_target')
         expect(workflow.on.workflow_dispatch.inputs).toEqual(Object.fromEntries(['pr-number', 'head-sha', 'base-sha', 'merge-sha'].map(input => [input, { required: true, type: 'string' }])))
       }
       else if (name === 'ci-pr-close.yml') {
-        expect(workflow.on.pull_request_target).toEqual({ types: ['closed'] })
+        expect(workflow.on.pull_request).toEqual({ types: ['closed'] })
+        expect(workflow.on).not.toHaveProperty('pull_request_target')
         expect(workflow.permissions).toEqual({})
         expect(Object.keys(workflow.jobs)).toEqual(['close'])
         expect(workflow.jobs.close.environment).toBeUndefined()
