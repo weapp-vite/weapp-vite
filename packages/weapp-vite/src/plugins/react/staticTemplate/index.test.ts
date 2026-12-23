@@ -1,3 +1,8 @@
+import {
+  WEAPP_REACT_BUBBLE_EVENT_METHOD_NAME,
+  WEAPP_REACT_CAPTURE_EVENT_METHOD_NAME,
+  WEAPP_REACT_EVENT_METHOD_NAME,
+} from '@weapp-core/constants'
 import { parse } from '@weapp-vite/wxml'
 import { describe, expect, it } from 'vitest'
 import { compileStaticReactPage } from './index'
@@ -25,7 +30,7 @@ describe('static React template compiler', () => {
 
     expect(result.template).toContain('<view class="{{slots.s0.className}}" style="padding:16px">')
     expect(result.template).toContain('<text id="count">{{slots.s1.text}}</text>')
-    expect(result.template).toContain('<button id="increment" bind:tap="__weapp_vite_react_event" data-sid="s2"')
+    expect(result.template).toContain(`<button id="increment" bind:tap="${WEAPP_REACT_BUBBLE_EVENT_METHOD_NAME}" data-sid="s2"`)
     expect(result.template).toContain('<input id="name" value="{{slots.s3.value}}" bindinput="__weapp_vite_react_event" data-sid="s3" />')
     expect(result.template).not.toContain('react_node_')
     expect(result.code).toContain('__slot="s0"')
@@ -61,7 +66,7 @@ describe('static React template compiler', () => {
       return [[tag.name, attrs['data-sid'], attrs['data-react-tap-owner'], attrs['mark:reactTapOwner'], ...Object.keys(attrs).filter(name => name.endsWith('tap'))]]
     })
     expect(bindings).toEqual([
-      ['view', 's0', 's0', 's0', 'bind:tap'],
+      ['view', 's0', 's0', 's0', 'capture-bind:tap', 'bind:tap'],
       ['button', 's1', 's1', 's1', 'bind:tap'],
       ['text', 's2', 's1', undefined],
       ['native-card', 's3', 's3', 's3', 'capture-bind:tap', 'bind:tap'],
@@ -138,6 +143,45 @@ describe('static React template compiler', () => {
     expect(result.template).toContain('<text>projected</text>')
     expect(result.template).toContain('<slot />')
     expect(result.code).toContain('__bindingFields="data-e2e-result,label"')
+  })
+
+  it('routes paired native tap bindings through separate React phases', () => {
+    const result = compileStaticReactPage(`
+      import { createNativeComponent } from '@weapp-vite/react'
+      const Card = createNativeComponent('native-card')
+      export function Page({ capture, bubble }) {
+        return <Card onTapCapture={capture} onTap={bubble} />
+      }
+    `, 'native-tap-phases.tsx')
+
+    expect(result.template).toContain(`capture-bind:tap="${WEAPP_REACT_CAPTURE_EVENT_METHOD_NAME}"`)
+    expect(result.template).toContain(`bind:tap="${WEAPP_REACT_BUBBLE_EVENT_METHOD_NAME}"`)
+  })
+
+  it('routes a single native bubble binding through the bubble-only dispatcher', () => {
+    const result = compileStaticReactPage(`
+      import { createNativeComponent } from '@weapp-vite/react'
+      const Card = createNativeComponent('native-card')
+      export function Page({ bubble }) {
+        return <Card onTap={bubble} />
+      }
+    `, 'native-tap-bubble-only.tsx')
+
+    expect(result.template).toContain(`bind:tap="${WEAPP_REACT_BUBBLE_EVENT_METHOD_NAME}"`)
+    expect(result.template).not.toContain(WEAPP_REACT_EVENT_METHOD_NAME)
+  })
+
+  it('routes a single native capture binding through the capture-only dispatcher', () => {
+    const result = compileStaticReactPage(`
+      import { createNativeComponent } from '@weapp-vite/react'
+      const Card = createNativeComponent('native-card')
+      export function Page({ capture }) {
+        return <Card onTapCapture={capture} />
+      }
+    `, 'native-tap-capture-only.tsx')
+
+    expect(result.template).toContain(`capture-bind:tap="${WEAPP_REACT_CAPTURE_EVENT_METHOD_NAME}"`)
+    expect(result.template).not.toContain(WEAPP_REACT_EVENT_METHOD_NAME)
   })
 
   it('mounts dynamic native props only after their first atomic slot snapshot', () => {

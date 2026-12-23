@@ -2,7 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/server'
 
 import { Buffer } from 'node:buffer'
 
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 
 import { tmpdir } from 'node:os'
 
@@ -476,17 +476,64 @@ describe('runtime MCP tools', () => {
     const result = await getTool(tools, 'weapp_devtools_capture')({
       projectPath: 'apps/demo',
       timeout: 60_000,
-    })
+    }) as {
+      content: Array<{ type: string, text?: string, data?: string, mimeType?: string }>
+      structuredContent: { result: Record<string, unknown> }
+    }
 
     expect(readStructuredResult(result)).toMatchObject({
+      base64: Buffer.from('png').toString('base64'),
       bytes: 3,
+      mimeType: 'image/png',
     })
+    expect(result.content).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        type: 'image',
+        data: Buffer.from('png').toString('base64'),
+        mimeType: 'image/png',
+      }),
+    ]))
+    expect(result.content.find(item => item.type === 'text')?.text).not.toContain(Buffer.from('png').toString('base64'))
 
     expect(fixture.miniProgram.screenshot).toHaveBeenCalledTimes(2)
 
     expect(fixture.miniProgram.screenshot).toHaveBeenCalledWith({ timeout: 60_000 })
 
     expect(fixture.miniProgram.currentPage).toHaveBeenCalled()
+  })
+
+  it('writes screenshot to outputPath while also returning standard image content block', async () => {
+    const fixture = createMiniProgram()
+    const payload = Buffer.from('png-file')
+    fixture.miniProgram.screenshot.mockResolvedValueOnce(`data:image/png;base64,${payload.toString('base64')}`)
+    mocks.acquireSharedMiniProgram.mockResolvedValue(fixture.miniProgram)
+
+    const outputPath = path.resolve(workspaceRoot, '.tmp/capture.png')
+    await mkdir(path.dirname(outputPath), { recursive: true })
+    await writeFile(outputPath, 'previous screenshot')
+
+    const { tools } = createRuntimeToolRegistry()
+    const result = await getTool(tools, 'weapp_devtools_capture')({
+      projectPath: 'apps/demo',
+      outputPath: '.tmp/capture.png',
+    }) as {
+      content: Array<{ type: string, text?: string, data?: string, mimeType?: string }>
+      structuredContent: { result: { path: string, bytes: number, mimeType: string } }
+    }
+
+    expect(result.structuredContent.result).toEqual({
+      path: outputPath,
+      bytes: payload.byteLength,
+      mimeType: 'image/png',
+    })
+    expect(result.content).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        type: 'image',
+        data: payload.toString('base64'),
+        mimeType: 'image/png',
+      }),
+    ]))
+    expect(await readFile(outputPath)).toEqual(payload)
   })
 
   it('invokes page and component methods through automator callMethod', async () => {

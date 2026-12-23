@@ -1,4 +1,5 @@
-import type { HostEventHandler, HostProps, SerializedHostNode } from './types'
+import type { HostEventHandler, HostProps, MiniProgramEventLike, MiniProgramPageAdapter, SerializedHostNode } from './types'
+import { WEAPP_REACT_BUBBLE_EVENT_METHOD_NAME, WEAPP_REACT_CAPTURE_EVENT_METHOD_NAME } from '@weapp-core/constants'
 import { createElement, startTransition, useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { Button, createNativeComponent, Slot, Text, View } from './components'
@@ -18,6 +19,129 @@ function findNode(nodes: SerializedHostNode[], predicate: (node: SerializedHostN
 }
 
 describe('react runtime spike renderer', () => {
+  it('installs missing static tap phase bridges on a legacy page adapter', () => {
+    const calls: string[] = []
+    const adapter: MiniProgramPageAdapter = { setData() {} }
+    const root = createReactMiniProgramRoot(adapter, { renderMode: 'static-bindings' })
+    root.render(createElement('view', {
+      __slot: 's0',
+      id: 'target',
+      onTapCapture: () => calls.push('capture'),
+      onTap: () => calls.push('bubble'),
+    }))
+    const target = findNode(root.getSnapshot().cn, node => node.p?.id === 'target')!
+    const event: MiniProgramEventLike = {
+      currentTarget: { dataset: { sid: target.sid } },
+      target: { dataset: { sid: target.sid } },
+      type: 'tap',
+    }
+
+    const capture = Reflect.get(adapter, WEAPP_REACT_CAPTURE_EVENT_METHOD_NAME) as (event: MiniProgramEventLike) => void
+    const bubble = Reflect.get(adapter, WEAPP_REACT_BUBBLE_EVENT_METHOD_NAME) as (event: MiniProgramEventLike) => void
+    expect(capture).toBeTypeOf('function')
+    expect(bubble).toBeTypeOf('function')
+    capture(event)
+    bubble(event)
+
+    expect(calls).toEqual(['capture', 'bubble'])
+    root.unmount()
+    expect(Reflect.get(adapter, WEAPP_REACT_CAPTURE_EVENT_METHOD_NAME)).toBeUndefined()
+    expect(Reflect.get(adapter, WEAPP_REACT_BUBBLE_EVENT_METHOD_NAME)).toBeUndefined()
+  })
+
+  it('dispatches separate native bridge tap phases without relying on native event identity', () => {
+    const calls: string[] = []
+    const Card = createNativeComponent('native-card')
+    const root = createReactMiniProgramRoot({ setData() {} })
+    root.render(
+      <View
+        id="outer"
+        onTapCapture={() => calls.push('outer-capture')}
+        onTap={() => calls.push('outer-bubble')}
+      >
+        <Card
+          id="card"
+          onTapCapture={() => calls.push('card-capture')}
+          onTap={() => calls.push('card-bubble')}
+        />
+      </View>,
+    )
+    const card = findNode(root.getSnapshot().cn, node => node.p?.id === 'card')!
+    const receiver = { dataset: { sid: card.sid, reactTapOwner: card.sid } }
+    const target = { dataset: { sid: card.sid, reactTapOwner: card.sid } }
+
+    // Native capture and bubble forwarding can construct distinct event objects
+    // with identical public data. The explicit phase controls dispatch behavior.
+    root.dispatchEvent({ currentTarget: receiver, detail: { value: 'same' }, target, type: 'tap' }, 'capture')
+    root.dispatchEvent({ currentTarget: receiver, detail: { value: 'same' }, target, type: 'tap' }, 'bubble')
+    expect(calls).toEqual(['outer-capture', 'card-capture', 'card-bubble', 'outer-bubble'])
+
+    calls.length = 0
+    root.dispatchEvent({ currentTarget: receiver, detail: { value: 'capture-only' }, target, type: 'tap' }, 'capture')
+    expect(calls).toEqual(['outer-capture', 'card-capture'])
+
+    calls.length = 0
+    root.dispatchEvent({ currentTarget: receiver, detail: { value: 'direct' }, target, type: 'tap' }, 'bubble')
+    expect(calls).toEqual(['card-bubble', 'outer-bubble'])
+
+    calls.length = 0
+    root.render(
+      <View id="outer" onTap={() => calls.push('outer-bubble')}>
+        <Card id="capture-only" onTapCapture={() => calls.push('card-capture')} />
+      </View>,
+    )
+    const captureOnlyCard = findNode(root.getSnapshot().cn, node => node.p?.id === 'capture-only')!
+    const captureOnlyReceiver = { dataset: { sid: captureOnlyCard.sid, reactTapOwner: captureOnlyCard.sid } }
+    root.dispatchEvent({ currentTarget: captureOnlyReceiver, target: { dataset: { sid: captureOnlyCard.sid } }, type: 'tap' })
+    expect(calls).toEqual(['card-capture', 'outer-bubble'])
+    root.unmount()
+  })
+
+  it('routes capture and bubble callbacks to their nearest React listener independently', () => {
+    const calls: string[] = []
+    const Card = createNativeComponent('native-card')
+    const root = createReactMiniProgramRoot({ setData() {} })
+    root.render(
+      <View
+        id="outer"
+        onTap={() => calls.push('outer-bubble')}
+      >
+        <View
+          id="middle"
+          onTap={() => calls.push('middle-bubble')}
+        >
+          <Card id="capture-only" onTapCapture={() => calls.push('capture-only')} />
+        </View>
+      </View>,
+    )
+    const outer = findNode(root.getSnapshot().cn, node => node.p?.id === 'outer')!
+    const middle = findNode(root.getSnapshot().cn, node => node.p?.id === 'middle')!
+    const card = findNode(root.getSnapshot().cn, node => node.p?.id === 'capture-only')!
+    const target = { dataset: { sid: card.sid, reactTapOwner: card.sid } }
+
+    root.dispatchEvent({
+      currentTarget: { dataset: { sid: card.sid, reactTapOwner: card.sid } },
+      mark: { reactTapOwner: card.sid },
+      target,
+      type: 'tap',
+    }, 'capture')
+    root.dispatchEvent({
+      currentTarget: { dataset: { sid: middle.sid } },
+      mark: { reactTapOwner: card.sid },
+      target,
+      type: 'tap',
+    }, 'bubble')
+    root.dispatchEvent({
+      currentTarget: { dataset: { sid: outer.sid } },
+      mark: { reactTapOwner: card.sid },
+      target,
+      type: 'tap',
+    }, 'bubble')
+
+    expect(calls).toEqual(['capture-only', 'middle-bubble', 'outer-bubble'])
+    root.unmount()
+  })
+
   it('keeps static tap ownership local to each root and accepts non-bubbling native taps', () => {
     const calls: string[] = []
     const Card = createNativeComponent('native-card')

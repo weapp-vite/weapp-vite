@@ -44,7 +44,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-node
         with:
-          node-version: lts-1
+          node-version: lts
       - id: context
         env:
           GITHUB_TOKEN: ${{ github.token }}

@@ -4,6 +4,20 @@
 
 发布配置启用 `commands.release.notes.mode: 'summary'`。当完整说明接近 GitHub PR 正文上限时，repoctl 会合并共享来源的条目并折叠详细内容，同时保留每个包的版本和 CHANGELOG 链接。
 
+## 复用已通过的 native 构建
+
+GitHub-hosted macOS ARM64 runner 受共享队列调度，不能为单次工作流提高优先级。若某次正式 Release 的六个 native build job 都成功，之后的发布阶段才失败，可从主线手动运行 Release 并填写 `mode=publish`、原始 `source-sha`、`native-run-id` 和已人工核实的 Marketplace acknowledgement。`native-run-id` 使用六个平台都构建成功的原 Release run ID，无需重跑六平台构建。
+
+恢复入口仅接受本仓库 `main` 上通过 `workflow_dispatch` 启动的 `publish`。选择阶段验证 run 所属仓库与工作流、主线提交、事件、run/attempt、六个成功 job 及六份未过期 artifact，下载时再校验 artifact 摘要。恢复包在临时目录逐份核验来源 SHA、平台包版本及二进制 SHA-256 后才写入工作区；release plan 和完整 verify 仍会对当前恢复轮次运行。请同时确认 registry 已有发布、Marketplace 版本准确，且 Marketplace tag 指向原发布提交，再勾选 acknowledgement。任一证据不符时停止恢复，不使用新的 tag、版本或构建来源替代。
+
+```sh
+gh workflow run release.yml --ref main \
+  -f mode=publish \
+  -f source-sha=<原始来源提交 SHA> \
+  -f native-run-id=<六个 native job 全部成功的 Release run ID> \
+  -f acknowledge-marketplace-hook=true
+```
+
 ## Release verify 的模板测试
 
 2026-12-14 的 [Wevu TDesign](https://github.com/weapp-vite/weapp-vite/actions/runs/49237069293) 和 [Vant](https://github.com/weapp-vite/weapp-vite/actions/runs/49244499053) 页面测试先后触发 30 秒超时。多个模板在上游测试完成后同时构建，Vant 的一次构建就占了 25.9 秒，渲染和断言也在同一个用例内计时。
@@ -24,9 +38,11 @@ gh workflow run release.yml --ref main -f mode=publish -f source-sha=<错误输�
 
 恢复按原来源继续未完成阶段。它只处理来源提交中变更或登记的 prepared package，不消费其他包的待处理 changeset；若待处理 changeset 仍指向 prepared package，则停止并要求选用正确的 merged version commit。不能改用 `publish-unpublished`、递增版本、手改账本或只重跑失败 job。registry、tag 或 provenance 与来源无法核实时停止并排查，不覆盖现有版本。确认远端 checkpoint 和 completion record 均为 complete 后，再运行 `mode=auto` 处理仍待处理的 changeset。
 
-恢复运行会先从对应 `native-addon-build` job 下载六个平台产物。repoctl 6.6.15 的 stable source recovery 会重新检出原始版本提交，而 `.node` 文件受 `.gitignore` 忽略，Git checkout 不会保留这些构建产物。每个平台在构建后写入来源提交、目标平台、包版本和二进制 SHA-256 回执。Release upload 在执行 repoctl 上传阶段前，会按当前 run/attempt 定位隔离恢复 checkout，验证回执、冻结来源、release receipt、六个 native package 版本和非空二进制，再将文件复制进去。任一来源、版本、目标或文件校验不匹配都会在开始上传前失败；已发布包仍由 repoctl checkpoint 和 registry 对账跳过。
+恢复运行会先从对应 `native-addon-build` job 下载六个平台产物。repoctl 的 stable source recovery 会重新检出原始版本提交，而 `.node` 文件受 `.gitignore` 忽略，Git checkout 不会保留这些构建产物。每个平台在构建后写入来源提交、目标平台、包版本和二进制 SHA-256 回执。Release upload 在执行 repoctl 上传阶段前，会按当前 run/attempt 定位隔离恢复 checkout，验证回执、冻结来源、release receipt、六个 native package 版本和非空二进制，再将文件复制进去。任一来源、版本、目标或文件校验不匹配都会在开始上传前失败；已发布包仍由 repoctl checkpoint 和 registry 对账跳过。
 
-2026-12-21 的 [Release 运行 50753317772](https://github.com/weapp-vite/weapp-vite/actions/runs/50753317772) 在 `verify` 阶段遇到该保护。native addon 构建成功，`repoctl-ci-progress.json` 显示 action 为 `prepare`，`publish` 为 false；失败运行没有进入 release upload。待恢复批次是 `@wevu/echarts@0.1.0`，来源为 `61b864059f8dd17ebda42e5e4251eb2ca0ad5177`。该来源只准备了 ECharts 版本，同时保留了其他包的 46 份待处理 changeset。[恢复运行 50771838539](https://github.com/weapp-vite/weapp-vite/actions/runs/50771838539) 证明旧版 source-recovery 会因这些无关 intent 拒绝运行。仓库补丁现在按 prepared package 检查待处理 intent，并保留其余 changeset 原样；随后可按上面的来源恢复，再让自动运行处理剩余 intent。
+repoctl `6.7.1` 已原生按 prepared candidate package 过滤未消费 intents，本仓库移除了此前为此行为维护的 `@icebreakers/monorepo` 补丁。发布恢复继续通过本仓库的公开行为回归验证。
+
+2026-12-21 的 [Release 运行 50753317772](https://github.com/weapp-vite/weapp-vite/actions/runs/50753317772) 在 `verify` 阶段遇到该保护。native addon 构建成功，`repoctl-ci-progress.json` 显示 action 为 `prepare`，`publish` 为 false；失败运行没有进入 release upload。待恢复批次是 `@wevu/echarts@0.1.0`，来源为 `61b864059f8dd17ebda42e5e4251eb2ca0ad5177`。该来源只准备了 ECharts 版本，同时保留了其他包的 46 份待处理 changeset。[恢复运行 50771838539](https://github.com/weapp-vite/weapp-vite/actions/runs/50771838539) 证明旧版 source-recovery 会因这些无关 intent 拒绝运行。后续临时补丁曾按 prepared package 检查待处理 intent；repoctl `6.7.1` 已原生包含此规则，工作区补丁已移除，其余 changeset 仍保留原样。
 
 npmmirror 已从 `afterPublish` 移出。只有 finalize 生成真实 completion record 后，独立 `mirror` job 才下载本次 run 的 `pnpm-publish-summary.json`，通过 `REPO_RELEASE_PUBLISH_SUMMARY` 同步精确包版本。发布摘要 artifact 使用 `npm-publish-progress-<run>` 的稳定名称，重跑 failed jobs 时仍能复用 release job 首次成功上传的摘要。repoctl 的镜像同步有两个 worker，但 `--timeout` 是整个批次共享的截止时间；当前批次约 53 个包需要更长的总预算，因此固定为 900 秒，step 上限为 16 分钟，job 上限为 20 分钟。镜像失败保留逐包警告、task ID 和重试命令，job 失败也不阻塞发布记账、npm 队列或文档部署。需要重试时下载该运行的 `npm-publish-progress-<run>` artifact，再执行：
 

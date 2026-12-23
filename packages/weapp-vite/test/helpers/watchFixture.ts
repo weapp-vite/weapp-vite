@@ -21,7 +21,7 @@ export function waitForAssetBuild(
       if (event.code === 'ERROR') {
         finish(event.error)
       }
-      if (event.code === 'BUNDLE_END') {
+      if (event.code === 'END') {
         try {
           if (await verify()) {
             finish()

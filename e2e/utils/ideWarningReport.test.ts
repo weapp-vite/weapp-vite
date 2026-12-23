@@ -81,13 +81,17 @@ describe('ideWarningReport', () => {
     }
   })
 
-  it('uses the OS temporary directory and keeps same-second invocation evidence separate', () => {
+  it('uses the configured evidence root and keeps same-second invocation evidence separate', () => {
     vi.spyOn(fs, 'writeFileSync').mockReturnValue(undefined)
     vi.spyOn(fs, 'mkdirSync').mockReturnValue(undefined)
+    const reportsRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ide-warning-root-'))
+    tempReportRoots.add(reportsRoot)
+    vi.stubEnv('WEAPP_VITE_E2E_REPORTS_ROOT', reportsRoot)
     const now = new Date('2026-09-01T00:00:00.000Z')
     const first = initializeIdeWarningReportRun(now)
     const second = initializeIdeWarningReportRun(now)
-    expect(path.dirname(first.eventLogPath)).toBe(os.tmpdir())
+    expect(first.reportDir.startsWith(`${reportsRoot}${path.sep}`)).toBe(true)
+    expect(first.eventLogPath).toBe(path.join(first.reportDir, 'events.jsonl'))
     expect(first.eventLogPath).not.toBe(second.eventLogPath)
     expect(first.reportDir).not.toBe(second.reportDir)
   })
