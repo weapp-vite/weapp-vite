@@ -10,50 +10,110 @@ keywords:
 
 # @wevu/a2ui（实验）
 
-`@wevu/a2ui` 是 A2UI 1.0 协议 Wevu 渲染适配层的运行时部分，直接复用 `@a2ui/web_core@0.16.1` 的消息处理、节点解析与信号。当前为仓库内的实验性 workspace 包，尚未发布到 npm。
+把服务端的 A2UI 1.0 消息转换成节点树。小程序用自己的 [Wevu 模板](/wevu/vue-sfc/template) 渲染节点，不执行服务端下发的代码。
 
-包只负责会话与视图投影：接收服务端下发的 surface 状态消息，维护组件树与数据模型，把解析后的绑定求值成一份组件无关的 JSON 节点树。渲染宿主由消费项目提供预编译 SFC，本包不生成模板，也不在 AppService 中执行模型返回的代码。
+<WevuExtensions demo="a2ui" />
 
-本包随 npm 包分发 `wevu-a2ui-best-practices`，覆盖 surface 消息、catalog、数据模型、视图投影、输入与动作交互、函数实现及递归宿主。手动安装：
+## 安装
 
 ```sh
-npx skills add sonofmagic/skills --skill wevu-a2ui-best-practices
+pnpm add @wevu/a2ui
 ```
 
-## 与 json-render 的差异
+## 显示订单状态
 
-`@wevu/json-render` 使用自有的 JSON 描述与 JSONL Patch 协议，业务状态由渲染器持有；`@wevu/a2ui` 直接消费上游 A2UI 消息流，界面与数据由 `createSurface`、`updateComponents`、`updateDataModel`、`deleteSurface` 四类状态消息驱动，动作以 `action.event` 外发给 agent，回包再改写数据模型。两者共用同一套小程序渲染约束：不使用 `<component :is>`，递归宿主 SFC，不引入 lit 或 Web 自定义元素。
+`catalog` 声明页面允许的组件，`surfaceId` 标识要更新的界面。这里注册一个 `Text`，把文字绑定到 `/status`。
+
+```vue
+<script setup lang="ts">
+import { createA2uiSession } from '@wevu/a2ui'
+import { onUnload, ref } from 'wevu'
+
+const text = ref('')
+const catalogId = 'https://example.org/order'
+const session = createA2uiSession({
+  catalog: {
+    protocolVersion: '1.0',
+    catalogId,
+    components: {
+      Text: {
+        type: 'object',
+        properties: {
+          component: { const: 'Text' },
+          text: { $ref: 'common_types.json#/$defs/DynamicString' },
+        },
+        required: ['component', 'text'],
+      },
+    },
+  },
+  onSurfaces(views) {
+    const order = views.find(view => view.id === 'order')
+    text.value = String(order?.root.props.text ?? '')
+  },
+  onAction(message) { console.log(message.action) },
+  onError(error) { console.error(error) },
+})
+
+session.receive({
+  version: '1.0',
+  createSurface: {
+    surfaceId: 'order',
+    catalogId,
+    components: [
+      { id: 'root', component: 'Text', text: { '@path': '/status' } },
+    ],
+    dataModel: { status: '等待发货' },
+  },
+})
+onUnload(() => session.dispose())
+</script>
+
+<template>
+  <text>{{ text }}</text>
+</template>
+```
+
+### 物流变化时更新一个字段
+
+在上面的会话中接收下一条消息。页面文字变成「运输中」，不需要重新创建节点。
+
+```ts
+session.receive({
+  version: '1.0',
+  updateDataModel: {
+    surfaceId: 'order',
+    path: '/status',
+    value: '运输中',
+  },
+})
+```
+
+| 消息 | 用途 |
+| --- | --- |
+| `createSurface` | 创建界面，提供根节点和初始数据 |
+| `updateDataModel` | 更新绑定的值，写入 `null` 删除对应路径 |
+| `updateComponents` | 改变组件结构，例如增加售后表单 |
+| `deleteSurface` | 移除界面，宿主同步清空视图 |
 
 ## 接入入口
 
-- `@wevu/a2ui`：`createA2uiSession`、`createA2uiCatalog`、`readA2uiEnvelope`、`A2UI_PROTOCOL_VERSION` 及 `A2uiNode`、`A2uiSurfaceView`、`A2uiInteraction`、`A2uiActionMessage` 等类型。
-- 宿主渲染：由应用提供递归组件，按 `A2uiNode.type` 静态分支，使用 `node.componentId` 作为稳定标识。
+扩展到表单时，按 `node.type` 静态分支渲染，不使用 `<component :is>`。服务端和本地必须使用同一份目录。宿主用最新投影的 `node.id` 回传交互，不能用协议的 `componentId` 代替。
 
 ```ts
-import type { A2uiSurfaceView } from '@wevu/a2ui'
-import { createA2uiSession } from '@wevu/a2ui'
-import { shallowRef } from 'wevu'
-
-const views = shallowRef<A2uiSurfaceView[]>([])
-const session = createA2uiSession({
-  catalog: demoCatalog,
-  onSurfaces: (next) => {
-    views.value = next
-  },
-  onAction: async (message) => {
-    await agent.send(message)
-  },
-  onError: (error) => {
-    report(error)
-  },
-  functionImplementations: {
-    format: async args => String(args.value),
-  },
+// 输入节点的 writableBindings 包含 value
+await session.interact('order', {
+  type: 'input',
+  nodeId: node.id,
+  bindingName: 'value',
+  value: '换货',
 })
-session.receive({ version: '1.0', createSurface: { surfaceId: 'after-sales', catalogId: DEMO_CATALOG_ID, components: [], dataModel: {} } })
 ```
 
-页面在同步 setup 中创建会话并在卸载时 `dispose()`，模板里递归渲染 `views`，把宿主组件的输入与点击事件原样交给 `session.interact(surfaceId, event)`。目录（catalog）由调用方注入，业务组件与基础组件写在同一份 JSON Schema 目录里。
+动作按钮从 `node.actions` 中选择 `actionName`。`onAction` 把消息交给业务层，由业务层负责请求和错误处理。若要展示助手的回复状态，参见 [@wevu/bloub](/packages/wevu-bloub)。
+
+## 与 json-render 的差异
+
+服务端已使用 A2UI 1.0 时，直接传入上述消息。若应用使用 JSON 描述、JSONL Patch 和本地状态，参见 [@wevu/json-render](/packages/wevu-json-render)。
 
 ## 支持范围
 
@@ -66,6 +126,11 @@ session.receive({ version: '1.0', createSurface: { surfaceId: 'after-sales', cat
 - 异步函数实现不接收 `AbortSignal`，`dispose()` 不会强制取消已启动实现；动作 handler 内不要 `await interact`，避免等待同一动作队列。
 - 每次组件或对象级数据替换会提升 generation，投影节点 id 形如 `${Core 解析节点 id}-v${generation}`，不等同于协议 `componentId` 加后缀，用于宿主重建与选择器稳定。
 
-不支持 `callRendererFunction`、agent 函数响应等完整 Basic Catalog 能力；`Checkable` 仅投影校验结果供宿主展示，不自动阻止动作，也不接管 transport、agent 或 RPC。Core 的依赖图会带入 `zod@3` 与 `zod-to-json-schema`（约 77 kB gzip），`lit` 等声明依赖在小程序入口不可达。当前验证目标是微信 DevTools 与 mpcore headless。
+## 注意事项
+
+- `Checkable` 只提供校验结果，不自动阻止提交。宿主负责展示错误和决定是否发送动作。
+- 不支持 `callRendererFunction` 或 agent 函数响应。页面卸载时先停止投递，再调用 `session.dispose()`。
+- 目录固定时可用 `@wevu/a2ui/precompile` 在构建期生成校验器。页面改用 `@wevu/a2ui/precompiled`，传已注册的 `catalogId`。修改目录后重新构建。
+- 使用 AI 辅助开发时可安装 `npx skills add sonofmagic/skills --skill wevu-a2ui-best-practices`。
 
 完整会话语义与投影规则见 [包 README](https://github.com/weapp-vite/weapp-vite/tree/main/packages-runtime/a2ui)。可运行的售后示例见 [wevu-a2ui-demo](https://github.com/weapp-vite/weapp-vite/tree/main/apps/wevu-a2ui-demo)。

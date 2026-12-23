@@ -15,7 +15,11 @@ keywords:
 
 `weapp-vite` 不只是一个构建器。围绕“创建项目、开发构建、IDE 自动化、运行时、AI 协作、编辑器提示”这条链路，仓库里的多个包会一起工作。
 
-做技术选型时，建议先看本页，再按需进入对应子页面。
+## Wevu 扩展包
+
+<WevuExtensions />
+
+[Wevu 快速上手](/wevu/quick-start) · [运行时与生命周期](/wevu/runtime) · [查看完整包能力矩阵](#包能力矩阵)
 
 ## 选型建议（先看这个）
 
@@ -44,7 +48,7 @@ keywords:
 - 想低成本测试不依赖模板的 Wevu Composition API：用 `@wevu/test-utils`
 - 想跨页面共享服务端数据、协调请求并在变更后刷新列表：用 `@wevu/query`
 - 想在 Wevu 中渲染受组件目录约束的 JSON 界面：用实验性的 `@wevu/json-render`
-- 想在 Wevu 中渲染服务端下发的 A2UI 1.0 surface：用实验性的 `@wevu/a2ui`
+- 想在 Wevu 中渲染服务端下发的 A2UI 1.0 surface：用实验性的 [`@wevu/a2ui`](/packages/wevu-a2ui)
 - 想在 Wevu 页面中订阅可见性、窗口尺寸和网络状态：用 [`@wevu/hooks`](/packages/wevu-hooks)
 - 想绘制折线图、柱状图等数据图表并按需引入 ECharts 模块：用 [`@wevu/echarts`](/packages/wevu-echarts)
 - 想在 Wevu 页面或跨端小游戏中编写 Canvas 2D / WebGL 3D 交互图形：用 [`@wevu/pixijs`](/packages/wevu-pixijs)
