@@ -71,6 +71,16 @@ export const wevuCompatibilityCatalog: readonly WevuCompatibilityEntry[] = [
     surfaces: ['runtime'],
   }),
   entry({
+    upstream: 'vue',
+    api: 'ComputedOptions',
+    wevuEntry: 'wevu',
+    compatibility: 'supported-with-differences',
+    diagnostic: 'warn',
+    summary: 'Wevu 的 ComputedOptions 用于 computed() 结果比较，Vue 同名类型用于 Options API 的 computed 属性映射。',
+    docs: '/wevu/api/types#computedoptions',
+    surfaces: ['type'],
+  }),
+  entry({
     upstream: 'pinia',
     api: 'createPinia',
     wevuEntry: 'wevu/store',

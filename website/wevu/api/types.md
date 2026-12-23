@@ -84,6 +84,10 @@ Wevu state、computed、methods、props 与 `$nextTick/$watch/$emit` 的代理�
 
 浅层响应式引用类型。
 
+### `ComputedOptions<T>` {#computedoptions}
+
+`computed()` 的结果比较配置。可提供 `equals(previousValue, nextValue)`，仅在比较结果变化时通知依赖方。Vue 同名类型用于 Options API 的 `computed` 属性映射，两者用途不同。
+
 ### `WatchOptions` {#watchoptions}
 
 `watch/watchEffect` 配置类型。
