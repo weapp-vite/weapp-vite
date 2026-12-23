@@ -13,6 +13,9 @@ export interface ReactiveEffect<T = any> {
   _fn: () => T
   _computed?: boolean
   onStop?: () => void
+  /** 当前 effect 执行期间创建的嵌套 effect。 */
+  _children?: Set<ReactiveEffect>
+  _parent?: ReactiveEffect
 }
 
 const targetMap = new WeakMap<object, Map<PropertyKey, Dep>>()
@@ -139,12 +142,47 @@ function cleanupEffect(effect: ReactiveEffect) {
   deps.length = 0
 }
 
+function cleanupNestedEffects(effect: ReactiveEffect) {
+  const children = effect._children
+  if (!children?.size) {
+    return
+  }
+  const previousActiveEffect = activeEffect
+  const previousShouldTrack = shouldTrack
+  activeEffect = null
+  shouldTrack = false
+  let firstError: unknown
+  try {
+    for (const child of [...children]) {
+      try {
+        // eslint-disable-next-line ts/no-use-before-define -- stop 需要复用同一套递归清理逻辑
+        stop(child)
+      }
+      catch (error) {
+        firstError ??= error
+      }
+    }
+  }
+  finally {
+    activeEffect = previousActiveEffect
+    shouldTrack = previousShouldTrack
+  }
+  if (firstError) {
+    throw firstError
+  }
+}
+
 export function stop(runner: ReactiveEffect) {
   if (!runner.active) {
     return
   }
   runner.active = false
   cleanupEffect(runner)
+  cleanupNestedEffects(runner)
+  if (runner._parent?._children) {
+    runner._parent._children.delete(runner)
+    runner._parent = undefined
+  }
   runner.onStop?.()
 }
 
@@ -327,6 +365,7 @@ export function createReactiveEffect<T>(fn: () => T, options: EffectOptions = {}
       effect._running = true
       effectStack.push(effect)
       activeEffect = effect
+      cleanupNestedEffects(effect)
       return fn()
     }
     finally {
@@ -345,6 +384,10 @@ export function createReactiveEffect<T>(fn: () => T, options: EffectOptions = {}
   effect._running = false
   effect._fn = fn
   effect._scope = activeEffectScope
+  if (activeEffect?.active && activeEffect !== effect) {
+    effect._parent = activeEffect
+    ;(activeEffect._children ||= new Set()).add(effect)
+  }
 
   return effect
 }

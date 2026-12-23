@@ -9,6 +9,7 @@ export {
 export {
   computed,
   type ComputedGetter,
+  type ComputedOptions,
   type ComputedRef,
   type ComputedSetter,
   type WritableComputedOptions,
