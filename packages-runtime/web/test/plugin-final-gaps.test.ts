@@ -34,6 +34,47 @@ describe('web plugin final boundary contracts', () => {
     expect(noRuntimeOptions).not.toContain('"rpx":')
   })
 
+  it('resolves function-form routing.customRoutes and falls back on invalid results', () => {
+    const customRoutesFn = vi.fn((pages: readonly string[]) =>
+      Object.fromEntries(pages.map(id => [id, `/${id.replace(/^pages\//, '').replace(/\/index$/, '')}`])),
+    )
+    const dynamicRouting = generateEntryModule({
+      pages: [
+        { id: 'pages/index/index', script: '/project/src/pages/index/index.js' },
+        { id: 'pages/detail/index', script: '/project/src/pages/detail/index.js' },
+      ],
+      components: [],
+      layouts: [],
+    }, '/project', undefined, {
+      __runtimeProvider: { moduleId: 'virtual:runtime' },
+      runtime: {
+        routing: {
+          mode: 'history',
+          customRoutes: customRoutesFn,
+          redirects: { '/old': '/detail' },
+        },
+      },
+    })
+    expect(customRoutesFn).toHaveBeenCalledWith(['pages/index/index', 'pages/detail/index'])
+    expect(dynamicRouting).toContain('"customRoutes":{"pages/index/index":"/index","pages/detail/index":"/detail"}')
+    expect(dynamicRouting).toContain('"redirects":{"/old":"/detail"}')
+
+    const invalidArray = generateEntryModule({
+      pages: [{ id: 'pages/index/index', script: '/project/src/pages/index/index.js' }],
+      components: [],
+      layouts: [],
+    }, '/project', undefined, {
+      __runtimeProvider: { moduleId: 'virtual:runtime' },
+      runtime: {
+        routing: {
+          mode: 'history',
+          customRoutes: () => ['invalid'] as any,
+        },
+      },
+    })
+    expect(invalidArray).toContain('"routing":{"mode":"history"}')
+  })
+
   it('handles malformed SFC configs and script-only page candidates', async () => {
     expect(parseSfcJsonConfig('{invalid')).toBeUndefined()
     expect(parseSfcJsonConfig('[]')).toBeUndefined()

@@ -645,4 +645,4 @@ export function weappWebPlugin(options: WeappWebPluginOptions = {}): WeappWebVit
   }
 }
 
-export type { WeappWebPluginOptions } from './types'
+export type { WeappWebPluginOptions, WebPluginCustomRoutes, WebPluginRoutingConfig } from './types'
