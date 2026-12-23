@@ -12,7 +12,15 @@ keywords:
 
 # Wevu 概览
 
-`wevu` 是一个面向小程序（以微信小程序为主）的轻量运行时。可以把它看作“把 Vue 3 的响应式心智模型带到小程序里”，但不引入 Virtual DOM，而是用快照 diff 来尽量减少 `setData` 的更新量。
+Wevu 为小程序提供响应式状态和[页面生命周期](/wevu/runtime)。用 [Vue SFC](/wevu/vue-sfc/) 写页面，交给 `weapp-vite` 编译。第一次使用？从[快速上手](/wevu/quick-start)开始。
+
+## 按需安装的扩展包
+
+<WevuExtensions />
+
+访问趋势用 [ECharts](/packages/wevu-echarts)，自由绘制与触摸拾取用 [PixiJS](/packages/wevu-pixijs)。聊天页可以用 [Bloub](/packages/wevu-bloub) 显示请求状态，用 [A2UI](/packages/wevu-a2ui) 渲染服务端下发的表单。
+
+页面可见性与网络状态见 [@wevu/hooks](/packages/wevu-hooks)，跨页面请求缓存见 [@wevu/query](/packages/wevu-query)。
 
 :::warning 安装方式
 `wevu` 在 `weapp-vite` 项目里通常建议安装在 `devDependencies` 中：
@@ -91,17 +99,6 @@ Wevu 不改变小程序“数据驱动 + 模板渲染”的基本模型：你仍
 - [wevu/fetch](/wevu/fetch)：基于 `wpi.request` 的 Fetch 风格接口
 - [wevu/router](/wevu/router)：更接近 Vue Router 心智的路由入口
 - [Wevu JSX 类型入口](/wevu/jsx-runtime)：按微信、支付宝、抖音、中立或三端公共源码选择纯类型前缀
-
-### 按需安装的扩展包
-
-下面这些包独立于 `wevu` 主入口。按页面需求安装，不需要全部引入。
-
-| 需求 | 选择 | 从这里开始 |
-| --- | --- | --- |
-| 页面隐藏时暂停刷新，断网时提示用户 | [`@wevu/hooks`](/packages/wevu-hooks) | 在 `setup()` 中订阅页面可见性、窗口尺寸和网络状态 |
-| 用折线图展示访问趋势，按需打包图表模块 | [`@wevu/echarts`](/packages/wevu-echarts) | 配置 Vite 插件，从包根入口导入 `ECharts` 和 `defineEChartsOptions` |
-| 绘制可交互的 2D / 3D 场景或开发小游戏 | [`@wevu/pixijs`](/packages/wevu-pixijs) | 普通页面挂载画布，小游戏按宿主选择启动函数 |
-| 在页面中展示带扁平/毛绒材质与状态动效的动态 Bot 头像 | [`@wevu/bloub`](/packages/wevu-bloub) | 从包根导入 `Bloub`，按需切换造型、状态、材质与暂停控制 |
 
 ## 7. 开发产物与源码调试
 

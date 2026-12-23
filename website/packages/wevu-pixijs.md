@@ -11,7 +11,75 @@ keywords:
 
 # @wevu/pixijs
 
-`@wevu/pixijs` 是用于 Wevu 小程序动画与跨端小游戏的独立图形库。场景组织、动画调度与拾取模式参考 PixiJS，但不引入 PixiJS 运行时依赖，也不是 PixiJS 的 API 兼容层。
+在 Wevu 页面绘制可交互的 2D 图形、3D 场景，或开发跨端小游戏。它不依赖 PixiJS，也不是 PixiJS 的 API 兼容层。只需画数据图表时，选 [@wevu/echarts](/packages/wevu-echarts)。
+
+<WevuExtensions demo="pixijs" />
+
+## 安装与最小用法
+
+```sh
+pnpm add @wevu/pixijs
+```
+
+### 让方块跟随手指
+
+在同步 `setup()` 中挂载画布。下面用圆角方块代替示意图中的角色。`bindTouch()` 给出画布逻辑坐标，减去半个边长就能让方块中心对准手指。
+
+```vue
+<script setup lang="ts">
+import { useGraphicsPage } from '@wevu/pixijs'
+import { createRenderer2D } from '@wevu/pixijs/2d'
+
+const page = useGraphicsPage()
+let move: (x: number, y: number) => void
+const surface = page.mount('#scene', createRenderer2D, ({ stage }) => {
+  const box = stage.rect({ width: 44, height: 44, cornerRadius: 9, color: '#39bbcc' })
+  move = (x, y) => {
+    box.x = x - 22
+    box.y = y - 22
+  }
+  return ({ width, height }) => move(width / 2, height / 2)
+})
+
+const touch = surface.bindTouch({
+  input(kind, x, y) {
+    if (kind === 'start' || kind === 'move') {
+      page.update(() => move(x, y))
+    }
+  },
+})
+</script>
+
+<template>
+  <canvas
+    id="scene" type="2d" style="width: 100%; height: 400rpx;"
+    @touchstart="touch.start" @touchmove="touch.move"
+    @touchend="touch.end" @touchcancel="touch.cancel"
+  />
+</template>
+```
+
+### 换成图片精灵
+
+把图片放入小程序包，替换上例中的 `mount` 调用。锚点设在中心后，直接使用触点坐标；图片加载完成前仍可移动，加载后在最新位置绘制。
+
+```ts
+const surface = page.mount('#scene', createRenderer2D, ({ stage }, assets) => {
+  let position = { x: 0, y: 0 }
+  move = (x, y) => {
+    position.x = x
+    position.y = y
+  }
+  assets.loadImage('/assets/hero.png').then((image) => {
+    const hero = stage.sprite(image, { anchorX: 0.5, anchorY: 0.5 })
+    hero.x = position.x
+    hero.y = position.y
+    position = hero
+    assets.invalidate()
+  }).catch(console.error)
+  return ({ width, height }) => move(width / 2, height / 2)
+})
+```
 
 ## 子路径与常用入口
 
@@ -21,34 +89,6 @@ keywords:
 | `@wevu/pixijs/2d` | `createRenderer2D`、`loadSpriteAtlas`、`createSpriteAnimation`、`createRasterLayer2D`：2D 场景树、图集、九宫格拉伸与拾取。 |
 | `@wevu/pixijs/3d` | `createScene3D`、`createRenderer3D`：WebGL 1 基础几何、贴图、透明度排序、投影与盒子拾取。 |
 | `@wevu/pixijs/game` | 按宿主具名导入启动函数：`startMiniGame`（微信）、`startDouyinGame`（抖音）、`startAlipayGame`（支付宝）、`startBaiduGame`（百度）、`startJdGame`（京东）、`startXiaohongshuGame`（小红书试验入口）与 `startWebGame`（H5 / App WebView）。 |
-
-## 安装与最小用法
-
-```bash
-pnpm add @wevu/pixijs
-```
-
-在已有的 Wevu 页面中，先给画布设置明确的宽高，再在同步 `setup()` 中调用 `useGraphicsPage()`。下面的矩形会随画布尺寸变化保持居中。
-
-```vue
-<script setup lang="ts">
-import { useGraphicsPage } from '@wevu/pixijs'
-import { createRenderer2D } from '@wevu/pixijs/2d'
-
-const graphics = useGraphicsPage()
-graphics.mount('#scene', createRenderer2D, ({ stage }) => {
-  const card = stage.rect({ width: 80, height: 48, color: '#4655cc' })
-  return ({ width, height }) => {
-    card.x = (width - card.width) / 2
-    card.y = (height - card.height) / 2
-  }
-})
-</script>
-
-<template>
-  <canvas id="scene" type="2d" style="width: 100%; height: 400rpx;" />
-</template>
-```
 
 ## 小游戏与 Web 入口
 
@@ -86,6 +126,10 @@ pnpm --filter wevu-graphics-games dev:web --mode fleet
 要在普通页面中使用粒子或 WebGL 场景，可参考[粒子实验台](https://github.com/weapp-vite/weapp-vite/tree/main/apps/wevu-graphics-particles)。图集、动画、拾取和各平台的启动参数见[包 README](https://github.com/weapp-vite/weapp-vite/tree/main/packages-runtime/wevu-pixijs)。
 
 ## 适用边界
+
+- **画布空白**：先检查容器宽高。布局变化后调用 `page.refresh()`；如果 `v-if` 替换了画布节点，在 `await nextTick()` 后调用 `surface.remount()`。
+- **触点偏移**：`stage.hitTest(x, y)` 使用逻辑坐标，不要再乘 DPR。不要用响应式代理包装场景节点。
+- **页面切换**：页面隐藏时自动暂停，显示时重新测量，卸载时释放资源。自建订阅放在场景返回的 `dispose` 中清理，参见[页面生命周期](/wevu/runtime)。
 
 - 独立使用 `@wevu/pixijs/2d`、`@wevu/pixijs/3d` 或 `@wevu/pixijs/game` 不要求安装 `wevu`。根入口用于 Wevu 普通页面，默认支持微信、抖音的节点式 Canvas、支付宝 Canvas 2D 和 H5／App WebView 的 DOM Canvas。
 - 六个小游戏入口不代表六个普通小程序页面都有同步画布。小红书、百度和京东普通页面若能取得兼容节点，可通过 `useGraphicsPage({ resolveCanvas })` 提供画布和布局；旧式异步绘图上下文不能直接传入。

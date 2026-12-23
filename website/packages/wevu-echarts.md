@@ -11,7 +11,9 @@ keywords:
 
 # @wevu/echarts
 
-`@wevu/echarts` 适合在 Wevu 页面中展示趋势、排行和数据分布。组件负责画布、触摸事件和图表生命周期。需要自己组织精灵、场景或游戏循环时，参见 [@wevu/pixijs](/packages/wevu-pixijs)。
+在 Wevu 页面用 Apache ECharts 绘制趋势、排行和分布。组件管理画布、触摸和图表生命周期。需要自己绘制图形、处理拖动时，选 [@wevu/pixijs](/packages/wevu-pixijs)。
+
+<WevuExtensions demo="echarts" />
 
 ## 安装与最小用法
 
@@ -20,14 +22,6 @@ keywords:
 ```sh
 pnpm add @wevu/echarts
 ```
-
-::: details 版本尚未发布？在仓库里运行综合示例
-```sh
-pnpm install --frozen-lockfile
-pnpm exec turbo run build --filter=@wevu/echarts...
-pnpm --filter wevu-comprehensive-demo dev
-```
-:::
 
 ### 配置 Vite 插件
 
@@ -44,28 +38,53 @@ export default defineConfig({
 
 ### 绘制访问量折线图
 
-从包根入口导入组件和配置函数。插件按需注册模块，组件默认使用 Canvas 引擎，小程序编译器自动生成 `usingComponents`。给父容器设置明确的高度，否则画布可能一直等不到有效尺寸。
+用 `ref` 保存选中的时间段，`computed` 生成新的图表配置。点击按钮切换两周数据，无需销毁重建图表。
 
 ```vue
 <script setup lang="ts">
 import { defineEChartsOptions, ECharts } from '@wevu/echarts'
+import { computed, ref } from 'wevu'
 
-const option = defineEChartsOptions({
-  tooltip: { trigger: 'axis' },
-  xAxis: { type: 'category', data: ['周一', '周二', '周三'] },
+const lastWeek = ref(false)
+const option = computed(() => defineEChartsOptions({
+  tooltip: { trigger: 'axis', renderMode: 'richText', confine: true },
+  xAxis: { type: 'category', data: ['一', '二', '三', '四', '五', '六', '日'] },
   yAxis: { type: 'value' },
-  series: [{ id: 'visits', name: '访问量', type: 'line', data: [120, 200, 150] }],
-})
+  series: [{
+    id: 'visits',
+    type: 'line',
+    smooth: true,
+    lineStyle: { color: '#088468' },
+    areaStyle: { color: '#b7eddb' },
+    data: lastWeek.value
+      ? [108, 78, 155, 117, 178, 136, 212]
+      : [46, 84, 63, 129, 105, 157, 182],
+  }],
+}))
+
+function switchWeek() {
+  lastWeek.value = !lastWeek.value
+}
 </script>
 
 <template>
-  <view style="width: 100%; height: 480rpx;">
-    <ECharts :option="option" autoresize />
+  <view>
+    <button @tap="switchWeek">{{ lastWeek ? '上周' : '本周' }}</button>
+    <view style="width: 100%; height: 480rpx;">
+      <ECharts :option="option" autoresize />
+    </view>
   </view>
 </template>
 ```
 
-`autoresize` 让图表跟随容器尺寸变化。数据更新时，可用 `computed()` 生成新的 `option`。如果启用了 `manual-update`，组件只自动应用初始配置，后续更新需通过组件实例调用 `setOption()`。
+## 更新与注意事项
+
+| 场景 | 做法 |
+| --- | --- |
+| 首屏图表空白 | 给父容器明确的宽高。`autoresize` 跟随尺寸变化，但不会替你撑开容器。 |
+| 数据量大 | 开启 `shallow-update` 并替换整个 `option` 引用，不要只修改数组元素。 |
+| 手动控制刷新 | 开启 `manual-update` 后只自动应用初始配置，后续用组件实例的 `setOption()`。 |
+| 配置包含函数 | 用 `provideEChartsOption('visits', getter)` 提供配置，模板传 `option-key="visits"`，不要通过小程序属性传递函数。 |
 
 ## 动态配置与分包
 
@@ -77,7 +96,7 @@ wevuECharts({ modules: ['BarChart', 'GridComponent', 'TooltipComponent'] })
 
 页面中仍需调用 `defineEChartsOptions(data)`。多个分包使用不同图表时，可将 `modules` 设为按源文件路径返回模块列表的函数。
 
-- **微信分包**：把图表页与 `defineEChartsOptions()` 放在同一分包。主包页面需要展示分包图表时，可在页面中用 `provideEChartsBundle()` 异步加载，避免把引擎打进主包。
+- **微信分包**：把图表页与 `defineEChartsOptions()` 放在同一[普通分包](/guide/subpackage)。主包需要展示图表时，可用 `provideEChartsBundle()` 异步加载，见[分包加载示例](https://github.com/weapp-vite/weapp-vite/tree/main/apps/wevu-comprehensive-demo/src/pages/chart-loader)。
 - **自定义引擎**：页面提供的 `provideECharts()` 或 `provideEChartsLoader()` 优先于默认引擎，普通页面无需调用。
 - **长列表**：用 `init-on-visible` 延迟到图表首次可见时再创建画布。需要滚出后释放实例时，使用 `dispose-on-exit`。
 - **完整引擎**：`@wevu/echarts/auto` 提供完整 ECharts 入口。对包体积敏感的小程序优先使用按需注册。
