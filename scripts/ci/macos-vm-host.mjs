@@ -87,6 +87,50 @@ export function assignedVmRunnerJob(jobs, runnerId) {
   return jobs.find(job => job.runner_id === runnerId)
 }
 
+/** 等 GitHub 将刚完成的 runner job 状态写入详情接口，再释放其 VM。 */
+export async function waitForVmAssignedJobCompletion(api, owner, {
+  attempts = 20,
+  intervalMs = 3_000,
+  wait = delay,
+} = {}) {
+  if (!owner.assignedJobId) {
+    return undefined
+  }
+
+  let job
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    job = await api(`/actions/jobs/${owner.assignedJobId}`)
+    if (job.run_id !== undefined && Number(job.run_id) !== Number(owner.runId)) {
+      throw new Error(`Assigned job ${owner.assignedJobId} belongs to workflow run ${job.run_id}, expected ${owner.runId}`)
+    }
+    if (job.status === 'completed') {
+      return job
+    }
+    if (attempt + 1 < attempts) {
+      await wait(intervalMs)
+    }
+  }
+
+  throw new Error(`Refusing to stop VM ${owner.vm} while assigned job ${owner.assignedJobId} is ${job?.status ?? 'unknown'}`)
+}
+
+/** Tart 宿主意外退出后取消仍运行的 workflow，避免离线 runner 永久占住 job。 */
+export async function cancelRunAfterVmExit(api, owner, job) {
+  if (!owner.vmExit || job?.status === 'completed' || owner.runCancellationRequested) {
+    return false
+  }
+  await api(`/actions/runs/${owner.runId}/force-cancel`, 'POST')
+  owner.runCancellationRequested = true
+  return true
+}
+
+/** 只有 VM 和 runner 收尾成功后才移除持久 owner，失败时保留以便调度循环重试。 */
+export async function releaseVmOwner(owner, activeOwners, cleanup, save) {
+  await cleanup(owner)
+  activeOwners.delete(owner.candidateJobId ?? owner.jobId)
+  await save()
+}
+
 /** Softnet 默认仅放行公网 IPv4，再显式屏蔽宿主机地址和保留网段。 */
 export function vmRunArguments(name, interfaces = networkInterfaces()) {
   assert(/^wv-ci-[a-z\d-]+$/u.test(name), 'Invalid owned VM name')
@@ -196,10 +240,11 @@ async function main() {
   process.on('SIGTERM', stopOwned)
 
   async function cleanup(owner) {
-    if (owner.assignedJobId) {
+    if (owner.vmExit && owner.assignedJobId) {
       const job = await api(`/actions/jobs/${owner.assignedJobId}`)
-      assert(job.status === 'completed', `Refusing to stop VM ${owner.vm} while assigned job ${owner.assignedJobId} is ${job.status}`)
+      await cancelRunAfterVmExit(api, owner, job)
     }
+    await waitForVmAssignedJobCompletion(api, owner)
     owner.guestProcess?.kill('SIGTERM')
     if (owner.runnerId) {
       let removed = false
@@ -332,6 +377,10 @@ async function main() {
       command('tart', ['set', owner.vm, '--cpu', '4', '--memory', '8192'])
       vmProcess = spawn('tart', vmRunArguments(owner.vm), { stdio: ['ignore', 'inherit', 'inherit'] })
       owner.vmProcess = vmProcess
+      const vmExit = new Promise((resolve) => {
+        vmProcess.once('error', error => resolve({ error: error.message }))
+        vmProcess.once('exit', (code, signal) => resolve({ code, signal }))
+      })
       vmProcess.on('error', error => process.stderr.write(`VM ${owner.vm} failed to start: ${error.message}\n`))
       let ready = false
       for (let retry = 0; retry < 90 && !isStopping(); retry++) {
@@ -394,6 +443,17 @@ exec /usr/bin/sudo -n -u ci /usr/bin/env -i HOME=/Users/ci PATH=${vmRunnerPath()
             break
           }
         }
+        if (!owner.vmExit) {
+          owner.vmExit = await Promise.race([vmExit, delay(0).then(() => undefined)])
+          if (owner.vmExit) {
+            await save()
+            if (assignedJob?.status !== 'completed') {
+              throw new Error(`Tart VM ${owner.vm} exited while runner job ${assignedJob?.id ?? candidate.job.id} was not complete`)
+            }
+            jobCompleted = true
+            break
+          }
+        }
       }
       if (!jobCompleted && !isStopping()) {
         throw new Error(`Runner did not finish before timeout for job ${candidate.job.id}`)
@@ -409,15 +469,34 @@ exec /usr/bin/sudo -n -u ci /usr/bin/env -i HOME=/Users/ci PATH=${vmRunnerPath()
       if (vmProcess) {
         owner.vmProcess = vmProcess
       }
-      await cleanup(owner)
-      active.delete(candidate.job.id)
-      await save()
+      try {
+        await releaseVmOwner(owner, active, cleanup, save)
+      }
+      catch (error) {
+        owner.cleanupPending = true
+        owner.cleanupError = error.message
+        await save()
+        process.stderr.write(`macOS VM job ${owner.jobId} cleanup deferred: ${error.message}\n`)
+      }
     }
   }
 
   const tasks = new Set()
   try {
     while (!isStopping()) {
+      for (const owner of [...active.values()]) {
+        if (!owner.cleanupPending) {
+          continue
+        }
+        try {
+          await releaseVmOwner(owner, active, cleanup, save)
+        }
+        catch (error) {
+          owner.cleanupError = error.message
+          await save()
+          process.stderr.write(`macOS VM job ${owner.jobId} cleanup deferred: ${error.message}\n`)
+        }
+      }
       let candidates = []
       if (active.size < MAX_CONCURRENT_VMS) {
         candidates = await discover()
@@ -457,11 +536,22 @@ exec /usr/bin/sudo -n -u ci /usr/bin/env -i HOME=/Users/ci PATH=${vmRunnerPath()
     }
     await Promise.allSettled(tasks)
     for (const owner of [...active.values()]) {
-      await cleanup(owner)
-      active.delete(owner.candidateJobId ?? owner.jobId)
+      try {
+        await releaseVmOwner(owner, active, cleanup, save)
+      }
+      catch (error) {
+        owner.cleanupPending = true
+        owner.cleanupError = error.message
+        process.stderr.write(`macOS VM job ${owner.jobId} cleanup retained owner: ${error.message}\n`)
+      }
     }
     await save()
-    await rm(lock, { recursive: true })
+    if (active.size === 0) {
+      await rm(lock, { recursive: true })
+    }
+    else {
+      process.stderr.write(`Host lease retained at ${lock} because owned VM cleanup is incomplete\n`)
+    }
     process.off('SIGINT', stopOwned)
     process.off('SIGTERM', stopOwned)
   }

@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { promisify } from 'node:util'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
 import { MACOS_PROFILES, MACOS_VM_MAIN_LABEL, selectCiPlatforms } from '../../.github/scripts/ci-platforms.mjs'
 import { exportCiToolchain, readCiToolchain } from '../../.github/scripts/ci-toolchain.mjs'
 import { contextArtifact, controllerTitle, controllerWaitOutcome, createApi, paginatedItems, parseWorkerTitle, sourceRunEndedBeforeMacosDispatch, verifyDefaultRun, verifySource, verifyWorker, workerOutcome, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
 import { assertMacosRunnerGroup, macosRunnerPolicy, macosRunnerSettings } from '../ci/macos-runner-policy.mjs'
-import { assignedVmRunnerJob, orderVmJobCandidates, vmCloneArguments, vmJobCandidate, vmLabelHasActiveOwner, vmReadinessCheckCommand, vmRunArguments, vmRunnerPath } from '../ci/macos-vm-host.mjs'
+import { assignedVmRunnerJob, cancelRunAfterVmExit, orderVmJobCandidates, releaseVmOwner, vmCloneArguments, vmJobCandidate, vmLabelHasActiveOwner, vmReadinessCheckCommand, vmRunArguments, vmRunnerPath } from '../ci/macos-vm-host.mjs'
 
 const execute = promisify(execFile)
 const sha = value => value.repeat(40)
@@ -373,6 +373,34 @@ describe('macOS routing and runner boundary', () => {
     const jobs = [{ id: 1, runner_id: 777, status: 'queued' }, { id: 2, runner_id: 501, status: 'in_progress' }]
     expect(assignedVmRunnerJob(jobs, 501)).toEqual(jobs[1])
     expect(assignedVmRunnerJob(jobs, 502)).toBeUndefined()
+  })
+
+  it('force-cancels the owning workflow when its Tart VM exits during an assigned job', async () => {
+    const calls = []
+    const api = async (...args) => {
+      calls.push(args)
+    }
+    const owner = { runId: 456, vmExit: { code: 1, signal: null } }
+    await expect(cancelRunAfterVmExit(api, owner, { status: 'in_progress' })).resolves.toBe(true)
+    expect(calls).toEqual([['/actions/runs/456/force-cancel', 'POST']])
+    expect(owner.runCancellationRequested).toBe(true)
+    await expect(cancelRunAfterVmExit(api, owner, { status: 'in_progress' })).resolves.toBe(false)
+    await expect(cancelRunAfterVmExit(api, { runId: 456 }, { status: 'in_progress' })).resolves.toBe(false)
+    await expect(cancelRunAfterVmExit(api, { runId: 456, vmExit: { code: 0 } }, { status: 'completed' })).resolves.toBe(false)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('retains an owner when cleanup is incomplete and releases it after retry succeeds', async () => {
+    const owner = { jobId: 789, candidateJobId: 456 }
+    const active = new Map([[456, owner]])
+    const cleanup = vi.fn().mockRejectedValueOnce(new Error('job status is still in_progress')).mockResolvedValueOnce(undefined)
+    const save = vi.fn(async () => {})
+    await expect(releaseVmOwner(owner, active, cleanup, save)).rejects.toThrow('still in_progress')
+    expect(active.get(456)).toBe(owner)
+    await expect(releaseVmOwner(owner, active, cleanup, save)).resolves.toBeUndefined()
+    expect(active.has(456)).toBe(false)
+    expect(cleanup).toHaveBeenCalledTimes(2)
+    expect(save).toHaveBeenCalledTimes(1)
   })
 
   it('refuses broader runner group access and other repositories', () => {

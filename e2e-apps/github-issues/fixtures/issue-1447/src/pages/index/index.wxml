@@ -1,0 +1,11 @@
+<view>
+  <picker
+    id="issue-1447-picker"
+    mode="multiSelector"
+    range="{{columns}}"
+    value="{{picked}}"
+    bind:columnchange="columnChange"
+    bind:change="confirm"
+  ><view id="open">Open picker</view></picker>
+  <text id="result">{{result || 'waiting'}}</text>
+</view>
