@@ -195,7 +195,7 @@ describe('offline PR admission contract', () => {
       else {
         delete target.needs
       }
-    })).toContainEqual(expect.objectContaining({ name: job === 'approval' ? '审批为唯一根任务' : job === 'plan' ? '冻结目标等待审批' : `${job} 等待冻结目标` }))
+    })).toContainEqual(expect.objectContaining({ name: job === 'approval' ? '审批任务不依赖其他任务' : job === 'plan' ? '冻结目标等待审批' : `${job} 等待冻结目标` }))
   })
 
   it('rejects an independent root job even if it is not registered as a validation', () => {
@@ -459,7 +459,13 @@ describe('offline PR admission contract', () => {
     expect(checks).toContainEqual(expect.objectContaining({ name: expected }))
   })
 
-  it('keeps closing a PR as a cancellation event with no independent work', () => {
+  it('keeps closing a PR as a minimal cancellation event', () => {
+    expect(failures(({ workflows }) => {
+      workflows['ci-pr.yml'].jobs.close.if = 'true'
+    })).toContainEqual(expect.objectContaining({ name: '关闭事件仅运行取消哨兵' }))
+    expect(failures(({ workflows }) => {
+      workflows['ci-pr.yml'].jobs.close.steps.push({ run: 'gh pr close 42' })
+    })).toContainEqual(expect.objectContaining({ name: '关闭事件仅运行取消哨兵' }))
     expect(failures(({ workflows }) => {
       workflows['ci-pr.yml'].on.pull_request_target.types.push('opened')
       workflows['ci-pr.yml'].jobs.approval.if = 'true'

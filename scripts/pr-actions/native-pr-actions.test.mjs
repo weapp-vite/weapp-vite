@@ -288,12 +288,15 @@ describe('native approval workflow graph', () => {
     expect(workflow.on.workflow_dispatch.inputs).toEqual(Object.fromEntries(['pr-number', 'head-sha', 'base-sha', 'merge-sha'].map(name => [name, { required: true, type: 'string' }])))
     expect(workflow.concurrency).toEqual({ 'group': 'pr-ci-${{ github.event.pull_request.number || inputs.pr-number || github.event.merge_group.head_sha || github.run_id }}', 'cancel-in-progress': true })
     expect(workflow.permissions).toEqual({ 'contents': 'read', 'pull-requests': 'read', 'actions': 'read' })
-    const { approval, plan, documentation, verdict, macos, 'website-preview': preview, ...checks } = workflow.jobs
+    const { approval, close, plan, documentation, verdict, macos, 'website-preview': preview, ...checks } = workflow.jobs
     expect(approval.environment).toBe('${{ github.event_name == \'pull_request\' && \'pr-ci-approval\' || \'\' }}')
     expect(approval.if).toContain('github.event_name == \'merge_group\'')
     expect(approval.needs).toBeUndefined()
     expect(approval.steps).toHaveLength(1)
     expect(approval.steps[0].uses).toBeUndefined()
+    expect(close.if).toBe('github.event_name == \'pull_request_target\' && github.event.action == \'closed\'')
+    expect(close.permissions).toEqual({})
+    expect(close.steps).toHaveLength(1)
     expect(plan.needs).toBe('approval')
     expect(plan.steps.find(step => step.uses?.startsWith('actions/checkout@')).with).toMatchObject({ 'ref': '${{ github.sha }}', 'persist-credentials': false })
     expect(plan.steps.filter(step => step.uses?.startsWith('actions/upload-artifact@')).map(step => step.with.name)).toEqual(['pr-context'])

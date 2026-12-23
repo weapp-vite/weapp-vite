@@ -103,13 +103,23 @@ describe('PR resource admission before allocating runners', () => {
     expect(condition(workflow.jobs.performance.if, github)).toBe(admitted)
   })
 
-  it('uses closing a PR only to cancel its concurrency group with every job skipped', async () => {
+  it('runs only the minimal cancellation job when a PR closes', async () => {
     const workflow = await read('ci-pr.yml')
     expect(workflow.on.pull_request_target).toEqual({ types: ['closed'] })
     const github = { event_name: 'pull_request_target', event: { action: 'closed' } }
+    expect(condition(workflow.jobs.close.if, github)).toBe(true)
+    expect(workflow.jobs.close.needs).toBeUndefined()
+    expect(workflow.jobs.close.permissions).toEqual({})
+    expect(workflow.jobs.close.steps).toEqual([{
+      name: 'Release the previous PR run',
+      run: 'echo "PR closed; active validation runs are cancelled by concurrency."',
+    }])
     expect(condition(workflow.jobs.approval.if, github)).toBe(false)
     expect(workflow.jobs.plan.needs).toBe('approval')
     for (const [name, job] of Object.entries(workflow.jobs)) {
+      if (name === 'close') {
+        continue
+      }
       if (name === 'verdict') {
         expect(condition(job.if, github, { always: () => true, cancelled: () => false, needs: { plan: { result: 'skipped' } } })).toBe(false)
         continue

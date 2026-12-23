@@ -42,6 +42,15 @@ jobs:
     steps:
       - name: Approve this revision
         run: echo "PR checks approved for this revision"
+  close:
+    name: Finish PR close event
+    if: github.event_name == 'pull_request_target' && github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Release the previous PR run
+        run: echo "PR closed; active validation runs are cancelled by concurrency."
   plan:
     name: Freeze approved PR target
     needs: approval
