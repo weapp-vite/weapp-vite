@@ -142,8 +142,10 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
   const add = (name, expected, actual) => results.push(check(name, expected, actual))
   const triggers = Object.fromEntries(Object.entries(workflows).map(([name, workflow]) => [name, events(workflow?.on)]))
   const listeners = event => sorted(Object.keys(triggers).filter(name => Object.hasOwn(triggers[name], event)))
-  add('唯一 PR 入口', ['ci-pr-close.yml', 'ci-pr.yml'], listeners('pull_request'))
-  add('pull_request_target 不启动 PR workflow', [], listeners('pull_request_target'))
+  const pullRequestListeners = listeners('pull_request')
+  add('唯一 PR 入口', ['ci-pr.yml'], pullRequestListeners.filter(name => !list(triggers[name].pull_request?.types).includes('closed')))
+  add('关闭事件使用 pull_request 入口', ['ci-pr-close.yml'], pullRequestListeners.filter(name => list(triggers[name].pull_request?.types).length === 1 && list(triggers[name].pull_request?.types).includes('closed')))
+  add('关闭事件不使用 pull_request_target 入口', [], listeners('pull_request_target'))
   checkReleaseIntentAdmission(workflows['release-intent-auto.yml'], policy, add, expression)
   for (const event of ['pull_request_review', 'pull_request_review_comment']) {
     add(`${event} 不另行启动检查`, [], listeners(event))

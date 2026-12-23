@@ -106,7 +106,7 @@ describe('PR resource admission before allocating runners', () => {
   it('runs only the minimal cancellation job when a PR closes', async () => {
     const workflow = await read('ci-pr-close.yml')
     expect(workflow.on.pull_request).toEqual({ types: ['closed'] })
-    expect(workflow.on.pull_request_target).toBeUndefined()
+    expect(workflow.on).not.toHaveProperty('pull_request_target')
     const github = { event_name: 'pull_request', event: { action: 'closed' } }
     expect(workflow.jobs.close.needs).toBeUndefined()
     expect(workflow.permissions).toEqual({})

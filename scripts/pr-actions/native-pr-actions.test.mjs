@@ -328,7 +328,7 @@ describe('native approval workflow graph', () => {
     expect(approval.steps[0].uses).toBeUndefined()
     const closeWorkflow = await read('ci-pr-close.yml')
     expect(closeWorkflow.on.pull_request).toEqual({ types: ['closed'] })
-    expect(closeWorkflow.on.pull_request_target).toBeUndefined()
+    expect(closeWorkflow.on).not.toHaveProperty('pull_request_target')
     expect(closeWorkflow.concurrency).toEqual({ 'group': 'pr-ci-${{ github.event.pull_request.number || github.run_id }}', 'cancel-in-progress': true })
     expect(closeWorkflow.permissions).toEqual({})
     expect(Object.keys(closeWorkflow.jobs)).toEqual(['close'])

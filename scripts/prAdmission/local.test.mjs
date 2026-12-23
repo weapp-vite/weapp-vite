@@ -79,7 +79,7 @@ describe('offline PR admission contract', () => {
   it.each(['pull_request', ['pull_request'], { pull_request: null }])('detects another PR entry using on: %j', (on) => {
     expect(failures(({ workflows }) => {
       workflows['unexpected.yaml'] = { on, jobs: { build: { 'runs-on': 'ubuntu-latest' } } }
-    })).toContainEqual(expect.objectContaining({ name: '唯一 PR 入口', actual: ['ci-pr-close.yml', 'ci-pr.yml', 'unexpected.yaml'] }))
+    })).toContainEqual(expect.objectContaining({ name: '唯一 PR 入口', actual: ['ci-pr.yml', 'unexpected.yaml'] }))
   })
 
   it.each(['pull_request_target', 'pull_request_review', 'pull_request_review_comment'])('detects an independent %s entry', (event) => {
@@ -465,7 +465,10 @@ describe('offline PR admission contract', () => {
     })).toContainEqual(expect.objectContaining({ name: '关闭事件不访问仓库内容或执行候选代码' }))
     expect(failures(({ workflows }) => {
       workflows['ci-pr-close.yml'].on.pull_request_target = { types: ['closed'] }
-    })).toContainEqual(expect.objectContaining({ name: 'pull_request_target 不启动 PR workflow' }))
+    })).toContainEqual(expect.objectContaining({ name: '关闭事件不使用 pull_request_target 入口' }))
+    expect(failures(({ workflows }) => {
+      workflows['ci-pr-close.yml'].on.pull_request.types = ['opened', 'closed']
+    })).toContainEqual(expect.objectContaining({ name: '关闭事件独立触发器' }))
     expect(failures(({ workflows }) => {
       workflows['ci-pr-close.yml'].concurrency['cancel-in-progress'] = false
     })).toContainEqual(expect.objectContaining({ name: '关闭 workflow 复用 PR 并发组取消旧运行' }))
