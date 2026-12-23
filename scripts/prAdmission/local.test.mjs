@@ -461,18 +461,14 @@ describe('offline PR admission contract', () => {
 
   it('keeps closing a PR as a minimal cancellation event', () => {
     expect(failures(({ workflows }) => {
-      workflows['ci-pr.yml'].jobs.close.if = 'true'
-    })).toContainEqual(expect.objectContaining({ name: '关闭事件仅运行取消哨兵' }))
+      workflows['ci-pr-close.yml'].jobs.close.steps.push({ run: 'gh pr close 42' })
+    })).toContainEqual(expect.objectContaining({ name: '关闭事件不访问仓库内容或执行候选代码' }))
     expect(failures(({ workflows }) => {
-      workflows['ci-pr.yml'].jobs.close.steps.push({ run: 'gh pr close 42' })
-    })).toContainEqual(expect.objectContaining({ name: '关闭事件仅运行取消哨兵' }))
+      workflows['ci-pr.yml'].on.pull_request_target = { types: ['closed'] }
+    })).toContainEqual(expect.objectContaining({ name: '原生触发事件' }))
     expect(failures(({ workflows }) => {
-      workflows['ci-pr.yml'].on.pull_request_target.types.push('opened')
-      workflows['ci-pr.yml'].jobs.approval.if = 'true'
-    })).toEqual(expect.arrayContaining([
-      expect.objectContaining({ name: '原生触发事件' }),
-      expect.objectContaining({ name: '关闭事件跳过审批' }),
-    ]))
+      workflows['ci-pr-close.yml'].concurrency['cancel-in-progress'] = false
+    })).toContainEqual(expect.objectContaining({ name: '关闭 workflow 复用 PR 并发组取消旧运行' }))
   })
 
   it('rejects an explicit success condition that can still bypass a skipped approval', () => {

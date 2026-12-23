@@ -1,0 +1,17 @@
+name: PR close cleanup
+run-name: PR close cleanup
+on:
+  pull_request_target:
+    types: [closed]
+concurrency:
+  group: pr-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+permissions: {}
+jobs:
+  close:
+    name: Finish PR close event
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Release the previous PR run
+        run: echo "PR closed; active validation runs are cancelled by concurrency."

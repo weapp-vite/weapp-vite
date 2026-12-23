@@ -1,6 +1,7 @@
 {
   "alwaysPaths": [
     ".github/workflows/ci-pr.yml",
+    ".github/workflows/ci-pr-close.yml",
     ".github/workflows/reusable-*.yml",
     "$github-actions",
     ".github/scripts/*.mjs",
