@@ -51,6 +51,17 @@ describe('CI toolchain policy', () => {
     expect(policy.nativeAddon.targets).toContainEqual({ id: 'darwin-x64', runner: 'macos-15-intel' })
   })
 
+  it('gates weapi compatibility by scope except manual full or merge group', () => {
+    const policy = readCiToolchain()
+    const run = context => selectCiPlatforms({ ciToolchain: policy, ...context }).ciToolchain.matrices.quality[0].run_weapi_compat
+    expect(run({ isPr: true, event: 'pull_request', scopes: { weapiCompat: false } })).toBe(false)
+    expect(run({ isPr: true, event: 'pull_request', scopes: {} })).toBe(true)
+    expect(run({ isPr: true, event: 'native_refresh', scopes: { weapiCompat: false } })).toBe(false)
+    expect(run({ isPr: true, event: 'merge_group', scopes: { weapiCompat: false } })).toBe(false)
+    expect(run({ isPr: true, event: 'workflow_dispatch', scopes: { weapiCompat: false } })).toBe(true)
+    expect(run({ isPr: false, event: 'schedule', scopes: { weapiCompat: false } })).toBe(true)
+  })
+
   it('exports the derived Node fields without a default version', () => {
     const exported = exportCiToolchain(readCiToolchain())
     // 只导出单表 support：不再派生 preferred/minimum 两份副本，避免重新引入交叉漂移。

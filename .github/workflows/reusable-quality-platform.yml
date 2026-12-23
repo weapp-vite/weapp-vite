@@ -150,11 +150,12 @@ jobs:
       artifact_path: .tmp/ci-type-contracts-plan.json
       timing_artifact_name: timing-types-${{ inputs.runs_on }}-${{ inputs.node_version }}
     secrets: inherit
+  # 手动 PR 上下文可能来自尚未返回 scopes 的默认分支脚本；toJSON 区分缺失（null）与显式 false，缺失时保守执行。
   template-corpus:
     name: Frozen template corpus, fuzz and source coverage
     needs:
       - build
-    if: ${{ !cancelled() && (inputs.shared_build_artifact != '' || needs.build.result == 'success') && inputs.runs_on == 'ubuntu-latest' }}
+    if: ${{ !cancelled() && (inputs.shared_build_artifact != '' || needs.build.result == 'success') && inputs.runs_on == 'ubuntu-latest' && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event)) || toJSON(fromJSON(inputs.pr_context).scopes.templateCorpus) != 'false') }}
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       e2e_exclude_projects: ${{ inputs.e2e_exclude_projects }}
