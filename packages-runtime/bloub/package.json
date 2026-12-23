@@ -1,0 +1,45 @@
+{
+  "name": "@wevu/bloub",
+  "type": "module",
+  "version": "0.0.0",
+  "description": "面向 Wevu 小程序的 Bloub 动态头像组件，支持毛绒与扁平材质",
+  "license": "MIT",
+  "homepage": "https://github.com/weapp-vite/weapp-vite/tree/main/packages-runtime/bloub",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/weapp-vite/weapp-vite.git",
+    "directory": "packages-runtime/bloub"
+  },
+  "bugs": { "url": "https://github.com/weapp-vite/weapp-vite/issues" },
+  "keywords": ["wevu", "bloub", "avatar", "miniprogram"],
+  "sideEffects": ["./components/**/*.vue"],
+  "repoctl": { "packageCheck": { "runtimeAssets": ["."] } },
+  "exports": {
+    ".": { "types": "./index.d.ts", "import": "./index.mjs" },
+    "./package.json": "./package.json"
+  },
+  "main": "./index.mjs",
+  "types": "./index.d.ts",
+  "files": ["components", "index.d.ts", "index.mjs"],
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test:types": "pnpm run test:types:check",
+    "test:types:check": "tsd --files \"test-d/**/*.test-d.ts\""
+  },
+  "peerDependencies": { "wevu": "^7.14.0" },
+  "dependencies": { "@meowsora/bloub-core": "3.0.0-rc.2" },
+  "devDependencies": {
+    "tsd": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "wevu": "workspace:*"
+  },
+  "tsd": {
+    "compilerOptions": {
+      "module": "NodeNext",
+      "moduleResolution": "NodeNext"
+    }
+  },
+  "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org" }
+}

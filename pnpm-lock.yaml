@@ -1991,6 +1991,9 @@ importers:
       '@weapp-vite/volar':
         specifier: workspace:*
         version: link:../../packages/volar
+      '@wevu/bloub':
+        specifier: workspace:*
+        version: link:../../packages-runtime/bloub
       '@wevu/pixijs':
         specifier: workspace:*
         version: link:../../packages-runtime/wevu-pixijs
@@ -3049,6 +3052,25 @@ importers:
       miniprogram-api-typings:
         specifier: 'catalog:'
         version: 5.3.2
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.5(patch_hash=ebbb27ab59be51877735742493fb1637d169bbb169acbd015b3f383eba6eadf7)(@types/node@26.6.12)(@vitejs/devtools@0.9.2)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.109.0)(sass@1.109.0)(tsx@4.23.16)(yaml@2.9.1)
+      wevu:
+        specifier: workspace:*
+        version: link:../wevu
+
+  packages-runtime/bloub:
+    dependencies:
+      '@meowsora/bloub-core':
+        specifier: 3.0.0-rc.2
+        version: 3.0.0-rc.2
+    devDependencies:
+      tsd:
+        specifier: 'catalog:'
+        version: 0.33.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
       vite:
         specifier: 'catalog:'
         version: 8.4.5(patch_hash=ebbb27ab59be51877735742493fb1637d169bbb169acbd015b3f383eba6eadf7)(@types/node@26.6.12)(@vitejs/devtools@0.9.2)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.109.0)(sass@1.109.0)(tsx@4.23.16)(yaml@2.9.1)
@@ -8455,6 +8477,9 @@ packages:
 
   '@loaderkit/resolve@1.0.6':
     resolution: {integrity: sha512-G8FdIoF5CypfwmD9rl8BXod5HDn8JqB0CCNBXDTaRZ+yRYhARrrSToX1zg1zy9jX3zLqigsELwhT4gNtkdQAUg==}
+
+  '@meowsora/bloub-core@3.0.0-rc.2':
+    resolution: {integrity: sha512-ktnCWM4demMLGYHrjiv7L9jdPqjCFPk/FyEPUGx0JOhVnCXX7l/mVGHYO8/j4SFMgYZCLAhAeXM3Mvnf3U835g==}
 
   '@mermaid-js/mermaid-mindmap@9.3.0':
     resolution: {integrity: sha512-IhtYSVBBRYviH1Ehu8gk69pMDF8DSRqXBRDMWrEfHoaMruHeaP2DXA3PBnuwsMaCdPQhlUUcy/7DBLAEIXvCAw==}
@@ -21852,6 +21877,8 @@ snapshots:
   '@loaderkit/resolve@1.0.6':
     dependencies:
       '@braidai/lang': 1.1.2
+
+  '@meowsora/bloub-core@3.0.0-rc.2': {}
 
   '@mermaid-js/mermaid-mindmap@9.3.0':
     dependencies:
