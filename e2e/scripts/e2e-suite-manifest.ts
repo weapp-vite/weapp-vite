@@ -195,6 +195,7 @@ const IDE_GITHUB_ISSUES_PATTERNS = [
   'ide/wxml-transform-watch.runtime.test.ts',
   'ide/wevu-runtime.pruning.test.ts',
   'ide/github-issues.runtime.issue1035.test.ts',
+  'ide/github-issues.runtime.wevu-reactivity.test.ts',
   'ide/github-issues.runtime.teleport-root-portal.test.ts',
   'ide/issue-963-plugin-es6.runtime.test.ts',
   'ide/issue-997-rebuild.runtime.test.ts',

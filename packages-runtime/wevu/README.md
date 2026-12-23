@@ -185,6 +185,8 @@ const onActiveChange = bindModel.model<boolean>('isActive').onChange
 - 可用 `setData.debugPhases: true` 在现有 `debug` 回调中关联 prepare、物理 dispatch 与 commit。合并调用按 ID 去重；callback/Promise/同步返回不等于可见视图完成，未观测边界保持 `null`。参见 [阶段观测与测量示例](../../docs/wevu/setdata-observation.md)。
 - `weapp.wevu.preset: 'performance'` 默认开启 patch、隐藏时暂停和 `diagnostics: 'fallback'`。首次快照收集也会记录 `needsFullSnapshot`；启用阶段观测后，同一 revision 可有多条日志，不能将 warning 条数视为失败或回退次数。配置覆盖见 [预设说明](https://vite.weapp.dev/config/wevu#weapp-wevu-preset)。
 - 提供 `batch`/`startBatch`/`endBatch` 用于同步更新合并触发；以及 `effectScope`/`getCurrentScope`/`onScopeDispose` 统一管理 effect/watch 的销毁，`setup()` 同步阶段内创建的副作用会自动归属到实例级 scope，便于避免泄漏。
+- `computed(getter, { equals })` 可在派生结果保持相等时跳过消费者通知。Options API 的 computed 绑定默认使用 `Object.is` 比较，以减少无效的组件刷新和 `setData` 调度；需要保留每次依赖失效通知时可省略 `equals`。
+- 在 effect 执行期间创建的嵌套 effect 会归属当前父 effect。父 effect 重跑或停止时，上一轮创建的嵌套 effect 会先被清理，避免条件分支切换后残留订阅。
 
 ## 开发产物与源码调试
 

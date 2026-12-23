@@ -41,11 +41,16 @@ export function createComputedAccessors(options: ComputedOptions) {
       lazy: true,
       scheduler: () => {
         if (!dirty) {
-          dirty = true
-          if (options.setDataStrategy === 'patch' && options.includeComputed) {
-            dirtyComputedKeys.add(key)
+          const previousValue = value
+          const nextValue = runner()
+          value = nextValue
+          dirty = false
+          if (!Object.is(previousValue, nextValue)) {
+            if (options.setDataStrategy === 'patch' && options.includeComputed) {
+              dirtyComputedKeys.add(key)
+            }
+            trigger(obj, 'value')
           }
-          trigger(obj, 'value')
         }
       },
     })
