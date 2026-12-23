@@ -67,7 +67,13 @@ describe('CI artifact coverage', () => {
     ] as const
     for (const [jobName, artifact] of producers) {
       const job = workflow.jobs[jobName]
-      expect(job.with?.build_artifact_name, jobName).toBe(artifact)
+      if (jobName === 'e2e-workspace-build-macos') {
+        expect(job.with?.build_artifact_name, jobName).toContain('inputs.shared_macos_build_artifact')
+        expect(job.with?.build_artifact_name, jobName).toContain(artifact)
+      }
+      else {
+        expect(job.with?.build_artifact_name, jobName).toBe(artifact)
+      }
       expect(job.with?.main_command, jobName).toBe('node --version')
     }
     const consumers = [
@@ -80,7 +86,13 @@ describe('CI artifact coverage', () => {
     for (const [jobName, dependency, artifact] of consumers) {
       const job = workflow.jobs[jobName]
       expect(job.needs, jobName).toBe(dependency)
-      expect(job.with?.consume_build_artifact, jobName).toBe(artifact)
+      if (jobName === 'web-e2e-baseline-pr') {
+        expect(job.with?.consume_build_artifact, jobName).toContain('inputs.shared_macos_build_artifact')
+        expect(job.with?.consume_build_artifact, jobName).toContain(artifact)
+      }
+      else {
+        expect(job.with?.consume_build_artifact, jobName).toBe(artifact)
+      }
       expect(job.with?.build_command, jobName).toBeUndefined()
     }
   })
