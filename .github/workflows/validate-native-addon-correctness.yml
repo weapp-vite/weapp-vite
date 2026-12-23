@@ -11,9 +11,17 @@ permissions:
   pull-requests: read
 
 jobs:
+  vm-admission:
+    uses: ./.github/workflows/reusable-macos-admission.yml
+    with:
+      pr_context: ${{ inputs.pr_context }}
+      runner_target: ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
+
   # 契约门禁只依赖冻结上下文，与目标平台无关：集中跑一次，任何一条失败都不再启动 Rust 构建矩阵。
   evidence-gate:
+    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' }}
     name: Correctness evidence gate
+    needs: vm-admission
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -51,11 +59,11 @@ jobs:
         run: pnpm exec vitest run --root .tmp/pr-driver --config scripts/vitest.config.mjs scripts/verify-native-addon-correctness.test.mjs scripts/nativeAddonCorrectness --maxWorkers=1 --no-file-parallelism
 
   actual-addon:
-    if: ${{ always() && !cancelled() && needs.evidence-gate.result == 'success' }}
+    if: ${{ always() && !cancelled() && needs.vm-admission.result == 'success' && (fromJSON(inputs.pr_context).platformLane == 'macos' || needs.evidence-gate.result == 'success') }}
     name: Actual N-API Addon (${{ matrix.id }} / default Node)
-    needs: [evidence-gate]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    needs: [vm-admission, evidence-gate]
+    runs-on: ${{ startsWith(matrix.runner, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-macos-ci","labels":"{0}"}}', matrix.runner)) || matrix.runner }}
+    timeout-minutes: 45
     env:
       NATIVE_CORRECTNESS_EXPECTED_COMMIT: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
       NATIVE_CORRECTNESS_DRIVER_COMMIT: ${{ github.sha }}

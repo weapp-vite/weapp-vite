@@ -1,4 +1,7 @@
 import type { z } from 'zod'
+import { Buffer } from 'node:buffer'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { registerWeappIdeMcpTools } from '../src/mcp/server'
@@ -48,6 +51,114 @@ describe('weapp-ide-cli mcp server', () => {
       'weapp_runtime_tap_node',
       'weapp_runtime_input_node',
     ]))
+    for (const [name, tool] of server.tools) {
+      expect(tool.options.annotations, `missing annotations on ${name}`).toBeDefined()
+      expect(tool.options.outputSchema, `missing outputSchema on ${name}`).toBeDefined()
+    }
+    expect(server.tools.get('weapp_devtools_active_page')?.options.annotations).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+    })
+    expect(server.tools.get('weapp_devtools_host_api')?.options.annotations).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
+      openWorldHint: true,
+    })
+    expect(server.tools.get('weapp_devtools_capture')?.options.annotations).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
+    })
+  })
+
+  it('returns standard image content blocks from weapp_devtools_capture', async () => {
+    const server = createMockServer()
+    const base64 = Buffer.from('png-data').toString('base64')
+    const withMiniProgram = vi.fn(async (_options, runner) => await runner({
+      screenshot: vi.fn(async () => `data:image/png;base64,${base64}`),
+    }))
+
+    registerWeappIdeMcpTools(server as any, {
+      runtimeHooks: { withMiniProgram },
+      workspaceRoot: '/workspace',
+    })
+
+    const result = await server.tools.get('weapp_devtools_capture')!.handler({
+      projectPath: 'dist/dev/mp-weixin',
+    })
+
+    expect(result.content).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        type: 'image',
+        data: base64,
+        mimeType: 'image/png',
+      }),
+    ]))
+    expect(result.structuredContent.result).toMatchObject({
+      base64,
+      bytes: 8,
+      mimeType: 'image/png',
+    })
+  })
+
+  it('returns tool error when DevTools screenshot returns no data', async () => {
+    const server = createMockServer()
+    const withMiniProgram = vi.fn(async (_options, runner) => await runner({
+      screenshot: vi.fn(async () => undefined),
+    }))
+
+    registerWeappIdeMcpTools(server as any, {
+      runtimeHooks: { withMiniProgram },
+      workspaceRoot: '/workspace',
+    })
+
+    const result = await server.tools.get('weapp_devtools_capture')!.handler({
+      projectPath: 'dist/dev/mp-weixin',
+    })
+
+    expect(result.isError).toBe(true)
+    expect(result.content[0]?.text).toContain('no data')
+  })
+
+  it('declares external access when forwarding arbitrary wx methods', async () => {
+    const server = createMockServer()
+    const callWxMethod = vi.fn(async () => ({ statusCode: 200 }))
+    registerWeappIdeMcpTools(server as any, {
+      runtimeHooks: { withMiniProgram: async (_options, runner) => await runner({ callWxMethod } as any) },
+    })
+    const tool = server.tools.get('weapp_devtools_host_api')!
+    const args = [{ url: 'https://example.invalid', method: 'POST' }]
+    const input = { projectPath: 'fixture', method: 'request', args }
+    expect((tool.options.inputSchema as z.ZodType).safeParse(input).success).toBe(true)
+    const result = await tool.handler(input)
+    expect(result.isError).not.toBe(true)
+    expect(callWxMethod).toHaveBeenCalledWith('request', ...args)
+    expect(tool.options.annotations).toMatchObject({ openWorldHint: true })
+  })
+
+  it('declares destructive updates when a screenshot replaces an existing output file', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'weapp-ide-mcp-capture-'))
+    try {
+      const outputPath = path.join(root, 'capture.png')
+      const payload = Buffer.from('new screenshot')
+      await writeFile(outputPath, 'previous screenshot')
+      const server = createMockServer()
+      registerWeappIdeMcpTools(server as any, {
+        workspaceRoot: root,
+        runtimeHooks: { withMiniProgram: async (_options, runner) => await runner({
+          screenshot: async () => payload,
+        } as any) },
+      })
+      const tool = server.tools.get('weapp_devtools_capture')!
+      const result = await tool.handler({ projectPath: 'fixture', outputPath: 'capture.png' })
+      expect(result.isError).not.toBe(true)
+      expect(await readFile(outputPath)).toEqual(payload)
+      expect(result.structuredContent.result).toMatchObject({ path: outputPath, bytes: payload.byteLength })
+      expect(result.content).toContainEqual({ type: 'image', data: payload.toString('base64'), mimeType: 'image/png' })
+      expect(tool.options.annotations).toMatchObject({ destructiveHint: true })
+    }
+    finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 
   it('forwards validated channel and version selection to the runtime hook', async () => {

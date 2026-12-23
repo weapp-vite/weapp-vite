@@ -39,7 +39,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const [provenanceFile, output] = args
     const provenance = JSON.parse(await readFile(provenanceFile, 'utf8'))
     const manifest = JSON.parse(await readFile('package.json', 'utf8'))
-    const plan = createNodeSupportPlan(freezeConsumerIdentity(provenance.identity), minimumNodeVersions(manifest.engines.node))
+    const includePrevious = process.env.NODE_SUPPORT_INCLUDE_PREVIOUS !== 'false'
+    const majors = includePrevious ? nodeSupportMajors : nodeSupportMajors.slice(-1)
+    const plan = createNodeSupportPlan(freezeConsumerIdentity(provenance.identity), minimumNodeVersions(manifest.engines.node), majors)
     await writeJson(output, plan)
     if (process.env.GITHUB_OUTPUT) {
       // 按支持线分波输出，由 workflow 串行消费：较新的支持线整波跑完才开始下一条线。

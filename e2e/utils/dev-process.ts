@@ -223,8 +223,8 @@ export function startDevProcess(
     if (!child.all && !child.stdout && !child.stderr) {
       throw new Error(appendRecentOutput(`Waiting for ${description} requires captured stdout or stderr; use pipe or inherit output`, outputChunks, spawnInfo))
     }
-    const start = Date.now()
-    while (Date.now() - start < timeoutMs) {
+    const deadline = Date.now() + timeoutMs
+    while (true) {
       const output = outputChunks.join('')
       const matched = typeof matcher === 'string'
         ? output.includes(matcher)
@@ -232,8 +232,13 @@ export function startDevProcess(
       if (matched) {
         return output
       }
+      // 超时只限制等待新输出，已捕获的内容始终先检查一次。
+      const remaining = deadline - Date.now()
+      if (!(remaining > 0)) {
+        break
+      }
       const exited = await Promise.race([
-        sleep(200).then(() => false),
+        sleep(Math.min(200, remaining)).then(() => false),
         settledExit.then(() => true),
       ])
       if (exited) {

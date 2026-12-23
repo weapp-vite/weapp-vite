@@ -40,3 +40,26 @@ it('preserves normal releases and source recovery without an acknowledgement', (
   expect(() => assertReleaseRecoveryInputs({ REPO_RELEASE_MODE: 'auto' })).not.toThrow()
   expect(() => assertReleaseRecoveryInputs({ REPO_RELEASE_MODE: 'publish', REPO_RELEASE_RECOVERY_SOURCE_SHA: source })).not.toThrow()
 })
+
+it('allows a native run only for explicit main branch source recovery', () => {
+  const env = {
+    GITHUB_EVENT_NAME: 'workflow_dispatch',
+    GITHUB_REF: 'refs/heads/main',
+    GITHUB_REPOSITORY: 'weapp-vite/weapp-vite',
+    REPO_RELEASE_MODE: 'publish',
+    REPO_RELEASE_RECOVERY_SOURCE_SHA: source,
+    REPO_RELEASE_NATIVE_RUN_ID: '123',
+  }
+  expect(() => assertReleaseRecoveryInputs(env)).not.toThrow()
+  for (const overrides of [
+    { GITHUB_EVENT_NAME: 'push' },
+    { GITHUB_REF: 'refs/heads/alpha' },
+    { GITHUB_REPOSITORY: 'fork/weapp-vite' },
+    { REPO_RELEASE_MODE: 'publish-unpublished' },
+    { REPO_RELEASE_RECOVERY_SOURCE_SHA: '' },
+    { REPO_RELEASE_NATIVE_RUN_ID: '../123' },
+    { REPO_RELEASE_NATIVE_RUN_ID: '0' },
+  ]) {
+    expect(() => assertReleaseRecoveryInputs({ ...env, ...overrides })).toThrow(/Native artifact recovery/)
+  }
+})

@@ -30,12 +30,11 @@ describe('CI toolchain policy', () => {
     expect(policy.parallel).toEqual({ default: 4, macos: 2 })
   })
 
-  it('derives one complete PR matrix with hosted runners for every platform', () => {
+  it('derives one complete hosted PR matrix before selecting a trusted worker lane', () => {
     const policy = readCiToolchain()
     const context = selectCiPlatforms({ isPr: true, ciToolchain: policy })
     const { matrices, nativeAddon } = context.ciToolchain
-
-    expect(context.platformLane).toBeUndefined()
+    expect(context.platformLane).toBe('all')
     expect(matrices.os).toEqual(['ubuntu-latest', 'windows-latest', 'macos-15'])
     expect(matrices.quality.map(row => [row.os, row.build_command, row.lint_command, row.run_types, row.run_coverage, row.run_weapi_compat])).toEqual([
       ['ubuntu-latest', 'pnpm build:ci', 'pnpm lint', true, true, true],

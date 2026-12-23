@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
+import type { ReactEventPhase } from './event'
 import type { HostRenderMode } from './hostTree'
 import type { HostProps, MiniProgramEventLike, MiniProgramPageAdapter } from './types'
+import { WEAPP_REACT_BUBBLE_EVENT_METHOD_NAME, WEAPP_REACT_CAPTURE_EVENT_METHOD_NAME } from '@weapp-core/constants'
 import { createContext } from 'react'
 import Reconciler from 'react-reconciler'
 import { DefaultEventPriority, NoEventPriority } from 'react-reconciler/constants'
@@ -213,7 +215,7 @@ const hostConfig: MiniProgramHostConfig = {
 const renderer = Reconciler(hostConfig)
 
 export interface ReactMiniProgramRoot {
-  dispatchEvent: (event: MiniProgramEventLike) => void
+  dispatchEvent: (event: MiniProgramEventLike, phase?: ReactEventPhase) => void
   flush: () => void
   getSnapshot: () => ReturnType<HostRoot['snapshot']>
   render: (element: ReactNode) => void
@@ -244,6 +246,54 @@ function createContainer(root: HostRoot) {
   )
 }
 
+function installStaticTapPhaseBridges(adapter: MiniProgramPageAdapter, root: ReactMiniProgramRoot) {
+  const page = adapter as MiniProgramPageAdapter & Record<string, unknown>
+  const methods = [
+    [WEAPP_REACT_CAPTURE_EVENT_METHOD_NAME, 'capture'],
+    [WEAPP_REACT_BUBBLE_EVENT_METHOD_NAME, 'bubble'],
+  ] as const
+  const missing = methods.filter(([name]) => typeof page[name] !== 'function')
+
+  for (const [name] of missing) {
+    if (page[name] !== undefined) {
+      throw new Error(`React static tap bridge ${name} already exists and is not a function`)
+    }
+    if (!Object.isExtensible(page)) {
+      throw new Error(`React static tap bridge ${name} is missing and the page instance cannot be extended`)
+    }
+  }
+
+  const installed: Array<{
+    name: string
+    handler: (event: MiniProgramEventLike) => void
+    previous: PropertyDescriptor | undefined
+  }> = []
+  for (const [name, phase] of missing) {
+    const handler = (event: MiniProgramEventLike) => root.dispatchEvent(event, phase)
+    const previous = Object.getOwnPropertyDescriptor(page, name)
+    Object.defineProperty(page, name, {
+      configurable: true,
+      value: handler,
+      writable: true,
+    })
+    installed.push({ handler, name, previous })
+  }
+
+  return () => {
+    for (const { handler, name, previous } of installed) {
+      if (page[name] !== handler) {
+        continue
+      }
+      if (previous) {
+        Object.defineProperty(page, name, previous)
+      }
+      else {
+        Reflect.deleteProperty(page, name)
+      }
+    }
+  }
+}
+
 export function createReactMiniProgramRoot(
   adapter: MiniProgramPageAdapter,
   options: ReactMiniProgramRootOptions = {},
@@ -260,10 +310,11 @@ export function createReactMiniProgramRoot(
   })
   root = new HostRoot(adapter, options.renderMode, backend)
   const container = createContainer(root)
+  let removeStaticTapPhaseBridges = () => {}
 
-  return {
-    dispatchEvent(event) {
-      renderer.flushSyncFromReconciler(() => dispatchHostEvent(root, event))
+  const reactRoot: ReactMiniProgramRoot = {
+    dispatchEvent(event, phase) {
+      renderer.flushSyncFromReconciler(() => dispatchHostEvent(root, event, phase))
       root.assertStaticTemplateValid()
       root.flush()
     },
@@ -281,10 +332,21 @@ export function createReactMiniProgramRoot(
       root.flush()
     },
     unmount() {
-      root.beginUnmount()
-      renderer.updateContainerSync(null, container, null)
-      renderer.flushSyncWork()
-      root.flush()
+      try {
+        root.beginUnmount()
+        renderer.updateContainerSync(null, container, null)
+        renderer.flushSyncWork()
+        root.flush()
+      }
+      finally {
+        removeStaticTapPhaseBridges()
+      }
     },
   }
+
+  if (options.renderMode === 'static-bindings') {
+    removeStaticTapPhaseBridges = installStaticTapPhaseBridges(adapter, reactRoot)
+  }
+
+  return reactRoot
 }

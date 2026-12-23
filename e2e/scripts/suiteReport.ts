@@ -7,13 +7,13 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { excludedE2EProjects } from '../../scripts/e2eProjectScope'
+import { e2eReportsRoot } from '../utils/e2eReportsRoot.ts'
 import { createAcceptanceIdentity, sanitizeAcceptanceValue } from './domAcceptanceReport/helpers'
 import { providerOutOfScopeCases } from './domAcceptanceReport/taskCases'
 import { assertE2ETimings } from './verification/timing'
 import { VERIFICATION_TOOL_VERSION } from './verification/types'
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '../..')
-const REPORTS_ROOT_DIR = path.join(ROOT_DIR, 'docs/reports')
 const NON_FILE_STEM_PATTERN = /[^\w.-]+/g
 const MULTI_DASH_PATTERN = /-+/g
 const EDGE_DASH_PATTERN = /^-|-$/g
@@ -213,7 +213,7 @@ export function createSuiteReport(
   taskResults: SuiteTaskReportEntry[],
   suiteName: string,
   now = new Date(),
-  reportsRootDir = REPORTS_ROOT_DIR,
+  reportsRootDir = e2eReportsRoot(),
   context: SuiteReportContext = { ...createAcceptanceIdentity(), strict: false, partial: false, plannedTasks: taskResults },
 ) {
   assertE2ETimings([...(context.timings ?? []), ...taskResults.flatMap(task => task.timings ?? [])])
