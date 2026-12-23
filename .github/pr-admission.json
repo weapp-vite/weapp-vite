@@ -8,6 +8,12 @@
   "forkApprovalPolicy": "all_external_contributors",
   "mergeProtection": {
     "branch": "main",
-    "forbiddenRequiredStatusCheck": "PR snapshot checks"
+    "forbiddenRequiredStatusCheck": "PR snapshot checks",
+    "mergeQueue": {
+      "enabled": true,
+      "requiredStatusCheck": "Merge Group Gate",
+      "initialGroupSize": 1,
+      "strategy": "fifo"
+    }
   }
 }

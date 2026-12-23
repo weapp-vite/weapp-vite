@@ -5,6 +5,7 @@ import { consumerContractGroups } from './consumerArtifacts/contracts.mjs'
 import { expression, readWorkflowFixture, readWorkflowGraph } from './workflowFixture.mjs'
 
 const read = name => readWorkflowFixture(name)
+const prNodeSelector = expression(`fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1'`)
 
 describe('independent CI preparation with unchanged validation scope', () => {
   it('installs the build actual Node version in every coverage shard and merge', () => {
@@ -54,7 +55,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
     expect(quality.jobs['build-release-pr'].strategy).toBeUndefined()
     expect(quality.jobs['build-release-pr'].with).toMatchObject({
       runs_on: 'ubuntu-latest',
-      node_version: 'lts-1',
+      node_version: 'lts',
       build_command: 'pnpm build:ci',
       lint_command: 'pnpm lint',
       run_types: false,
@@ -122,33 +123,42 @@ describe('independent CI preparation with unchanged validation scope', () => {
     expect(outer.jobs['miniapp-platform'].strategy.matrix.include).toBe(expression('fromJSON(inputs.pr_context).ciToolchain.matrices.miniapp'))
     expect(outer.jobs['miniapp-platform'].with.mode).toBe(`\${{ fromJSON(inputs.pr_context).isPr && 'pr' || 'full' }}`)
     const child = read('reusable-miniapp-platform.yml')
-    expect(child.jobs.plan.needs).toBeUndefined()
+    expect(child.jobs['vm-admission'].uses).toBe('./.github/workflows/reusable-macos-admission.yml')
+    expect(child.jobs.plan.needs).toBe('vm-admission')
     expect(child.jobs.miniapp.strategy.matrix.shard).toEqual([1, 2, 3, 4])
     for (const name of ['simulator-browser', 'ide-dom-headless', 'ide-dom-acceptance-internal', 'miniapp', 'hmr', 'bun-cli']) {
       expect(child.jobs[name].needs).toContain('build')
-      expect(child.jobs[name].needs.every(dependency => ['build', 'plan'].includes(dependency))).toBe(true)
+      expect(child.jobs[name].needs.every(dependency => ['vm-admission', 'build', 'plan'].includes(dependency))).toBe(true)
       expect(child.jobs[name].with.consume_build_artifact).toBe(child.jobs.build.with.build_artifact_name)
     }
     expect(child.jobs['ide-dom-headless'].with.main_command).toContain('run-e2e-suite.ts ide-dom-headless')
     expect(child.jobs['ide-dom-headless'].with).not.toHaveProperty('checkout_ref')
     expect(child.jobs['ide-dom-headless'].with.e2e_exclude_projects).toBe(`\${{ inputs.exclude_projects }}`)
-    expect(child.jobs.aggregate.needs).toEqual(['build', 'plan', 'ide-dom-headless', 'miniapp'])
+    expect(child.jobs.aggregate.needs).toEqual(['vm-admission', 'build', 'plan', 'ide-dom-headless', 'miniapp'])
     expect(child.jobs.aggregate.if).toContain('!cancelled()')
     expect(child.jobs.aggregate.steps.find(step => step.name === 'Verify frozen aggregate bundle and complete original evidence').run).toContain('run-verification-aggregate.mjs --bundle=')
     expect(child.jobs.build.with.build_artifact_name).toContain('inputs.runs_on')
     expect(child.jobs.build.with.build_artifact_name).toContain('inputs.node_version')
   })
 
-  it('packs once per OS on Node LTS-1 and retains every consumer host, profile and supported Node version', () => {
+  it('packs once per OS on the selected Node line and retains every consumer host, profile and supported Node version', () => {
     const consumer = read('validate-ci-vite-host-consumer.yml')
     expect(consumer.jobs['consumer-platform'].strategy.matrix.os).toBe(expression('fromJSON(inputs.pr_context).ciToolchain.matrices.os'))
     const child = read('reusable-consumer-platform.yml')
-    expect(child.jobs.prepare.with.node_version).toBe('lts-1')
+    expect(child.jobs.prepare.with.node_version).toBe(prNodeSelector)
+    expect(child.jobs.contracts.with.node_version).toBe(prNodeSelector)
+    expect(child.jobs['dependency-compatibility'].with.node_version).toBe(prNodeSelector)
+    expect(child.jobs.prepare.with.build_artifact_name).toBe(`consumer-\${{ inputs.runs_on }}-build`)
+    expect(child.jobs.contracts.with.consume_build_artifact).toBe(`consumer-\${{ inputs.runs_on }}-build`)
+    expect(child.jobs['dependency-compatibility'].with.consume_build_artifact).toBe(`consumer-\${{ inputs.runs_on }}-build`)
+    expect(child.jobs['consumer-batches-v2'].with.consume_build_artifact).toBe(`consumer-\${{ inputs.runs_on }}-build`)
     expect(child.jobs.prepare.with.main_command).toBe('node scripts/consumerArtifacts/manifest.mjs pack .cache/node-support-tarballs')
     expect(child.jobs['node-support-v2'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.node_support_matrix_26) }}`)
     expect(child.jobs['node-support-v2-node-24'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.node_support_matrix_24) }}`)
-    expect(child.jobs['node-support-v2-node-24'].needs).toEqual(['prepare', 'node-support-v2'])
-    expect(child.jobs['node-support-aggregate-v2'].needs).toEqual(['prepare', 'node-support-v2', 'node-support-v2-node-24'])
+    expect(child.jobs['node-support-v2-node-24'].needs).toEqual(['vm-admission', 'prepare', 'node-support-v2'])
+    expect(child.jobs['node-support-v2-node-24'].if).toContain('!fromJSON(inputs.pr_context).isPr')
+    expect(child.jobs.prepare.with.include_previous_node_support).toBe(expression('!fromJSON(inputs.pr_context).isPr'))
+    expect(child.jobs['node-support-aggregate-v2'].needs).toEqual(['vm-admission', 'prepare', 'node-support-v2', 'node-support-v2-node-24'])
     expect(child.jobs['dependency-compatibility'].strategy.matrix.manager).toEqual(['pnpm', 'npm'])
     expect(child.jobs['consumer-batches-v2'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.consumer_batch_matrix) }}`)
     expect(child.jobs['consumer-batches-v2'].with.consumer_tarballs).toBe('.cache/node-support-tarballs')
@@ -157,7 +167,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
     expect(Object.values(consumerContractGroups).flat()).toHaveLength(17)
     // 可复用 Linux 消费者命令固定到 Ubuntu 24.04 以满足 Playwright 系统依赖；直接调度任务支持受管的 macOS VM。
     const linuxConsumerRunner = `\${{ inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on }}`
-    const macosConsumerRunner = `\${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-pr-macos-vm","labels":"{0}"}}', inputs.runs_on)) || (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on) }}`
+    const macosConsumerRunner = `\${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-macos-ci","labels":"{0}"}}', inputs.runs_on)) || (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on) }}`
     const consumerJobs = Object.entries(child.jobs)
     expect(consumerJobs.length).toBeGreaterThan(0)
     for (const [, job] of consumerJobs) {
@@ -209,6 +219,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
       expect(download.with.pattern).not.toContain(attemptSuffix)
       expect(download.with.pattern.endsWith('*')).toBe(true)
     }
+    expect(consumer.jobs['node-support-aggregate-v2'].if).toContain('!fromJSON(inputs.pr_context).isPr')
     expect(consumer.jobs['consumer-batches-v2'].with.artifact_name.endsWith(attemptSuffix)).toBe(true)
     const supportUpload = support.runs.steps.find(step => step.uses?.startsWith('actions/upload-artifact'))
     expect(supportUpload.with.name.endsWith(attemptSuffix)).toBe(true)
@@ -241,6 +252,14 @@ describe('independent CI preparation with unchanged validation scope', () => {
     expect(steps[verify].if).toBe('inputs.consumer_tarballs != \'\'')
     expect(steps[pack].run).toContain('scripts/consumerArtifacts/manifest.mjs pack')
     expect(steps[verify].run).toContain('scripts/consumerArtifacts/manifest.mjs verify')
+    const builderLine = expression(`fromJSON(inputs.pr_context || '{}').isPr && 'latest' || 'previous'`)
+    expect(steps[pack].env).toEqual({ CONSUMER_BUILDER_NODE_LINE: builderLine })
+    expect(steps[verify].env).toEqual({ CONSUMER_BUILDER_NODE_LINE: builderLine })
+    expect(steps.find(step => step.name === 'Run command').env.CONSUMER_BUILDER_NODE_LINE).toBe(builderLine)
+    const supportAction = parse(readFileSync(new URL('../.github/actions/run-consumer-node-support-v2/action.yml', import.meta.url), 'utf8'))
+    expect(supportAction.runs.steps.find(step => step.name === 'Verify immutable candidate archives').env).toEqual({
+      CONSUMER_BUILDER_NODE_LINE: expression(`fromJSON(inputs.pr_context).isPr && 'latest' || 'previous'`),
+    })
     expect(steps[pack]['continue-on-error']).toBeUndefined()
     expect(steps[verify]['continue-on-error']).toBeUndefined()
   })

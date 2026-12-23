@@ -41,7 +41,7 @@ permissions:
 jobs:
 
   source-network-regression:
-    name: Scaffold Network Regression (${{ matrix.os }} / Node LTS-1)
+    name: Scaffold Network Regression (${{ matrix.os }} / Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(inputs.pr_context).ciToolchain.parallel.macos }}
@@ -52,7 +52,7 @@ jobs:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-create-weapp-vite
       runs_on: ${{ matrix.os }}
-      node_version: lts-1
+      node_version: "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
       timeout_minutes: 45
       build_command: ${{ matrix.os == 'windows-latest' && 'pnpm build:pkgs:ci:windows' || matrix.os == fromJSON(inputs.pr_context).ciToolchain.runners.macos && 'pnpm build:pkgs:ci:macos' || 'pnpm build:pkgs:ci' }}
       main_command: |

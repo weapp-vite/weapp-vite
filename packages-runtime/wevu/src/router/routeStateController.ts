@@ -8,7 +8,7 @@ import { getCurrentMiniProgramPage } from '../routerInternal/location'
 import { cloneLocationQuery, cloneRouteLocationRedirectedFrom, cloneRouteMeta, cloneRouteParams, cloneRouteRecordMatchedList } from '../routerInternal/shared'
 import { getCurrentSetupContext, onLoad, onReady, onRouteDone, onShow, onUnload } from '../runtime/hooks'
 import { getCurrentMiniProgramPages } from '../runtime/platform'
-import { getActiveRouter, resolvePageRouteState } from './instance'
+import { getActiveRouter, resolvePageRouteState, routeEnrichers } from './instance'
 import { resolveRouteLocation } from './resolve'
 import { registerRouteStateSyncHandler } from './routeSync'
 
@@ -107,7 +107,10 @@ export function createRouteStateController(options: RouteStateControllerOptions 
     ? setupContext.instance as MiniProgramPageLike & Record<string, unknown>
     : undefined
   const resolveRoute = options.resolveRoute
-    ?? ((route: RouteLocationNormalizedLoaded) => getActiveRouter()?.resolve(route) ?? route)
+    ?? ((route: RouteLocationNormalizedLoaded) => {
+      const router = getActiveRouter()
+      return router ? routeEnrichers.get(router)?.(route) ?? router.resolve(route) : route
+    })
   const readLocation = options.readLocation ?? resolvePageRouteState
   const readCurrentLocation = (query?: LocationQueryRaw) =>
     readLocation(getCurrentMiniProgramPage(fallbackPage), query)

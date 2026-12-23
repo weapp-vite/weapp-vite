@@ -7,7 +7,12 @@ import type {
   JSXFragment,
 } from '@weapp-vite/ast/babelTypes'
 import type { StaticTemplateRenderContext } from './types'
-import { WEAPP_REACT_EVENT_METHOD_NAME, WEAPP_REACT_TAP_OWNER_KEY } from '@weapp-core/constants'
+import {
+  WEAPP_REACT_BUBBLE_EVENT_METHOD_NAME,
+  WEAPP_REACT_CAPTURE_EVENT_METHOD_NAME,
+  WEAPP_REACT_EVENT_METHOD_NAME,
+  WEAPP_REACT_TAP_OWNER_KEY,
+} from '@weapp-core/constants'
 import { escapeWxmlAttribute, escapeWxmlText } from '@weapp-core/shared'
 import * as t from '@weapp-vite/ast/babelTypes'
 import { compileStaticStyle } from './style'
@@ -175,11 +180,11 @@ function compileAttributes(
   const tapOwner = hasTap || hasTapCapture ? slot : ancestorTapOwner
   // A native component can emit a capture-only tap below the bridge or a direct
   // non-capturing tap at the bridge. Neither binding can receive both.
-  if (hasTapCapture && (!hasTap || tagKind === 'native')) {
-    output.push(`capture-bind:tap="${WEAPP_REACT_EVENT_METHOD_NAME}"`)
+  if (hasTapCapture) {
+    output.push(`capture-bind:tap="${WEAPP_REACT_CAPTURE_EVENT_METHOD_NAME}"`)
   }
   if (hasTap) {
-    output.push(`bind:tap="${WEAPP_REACT_EVENT_METHOD_NAME}"`)
+    output.push(`bind:tap="${WEAPP_REACT_BUBBLE_EVENT_METHOD_NAME}"`)
   }
   if (hasEvent || tapOwner) {
     output.push(`data-sid="${slot}"`)

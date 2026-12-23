@@ -74,6 +74,12 @@ async function main() {
   const profiles = Object.fromEntries(Object.entries(declared).filter(([, profile]) => profile?.pr !== false))
   const needs = JSON.parse(process.env.PR_NEEDS_JSON)
   const frozen = JSON.parse(process.env.PR_FROZEN_CONTEXT)
+  if (frozen.preflightStatus === 'STALE_BASE') {
+    validateNativeContextShape(frozen)
+    assert(frozen.event === 'pull_request' && frozen.isPr === true, 'STALE_BASE requires an ordinary pull_request context')
+    process.stdout.write(`PR snapshot evidence retained for ${frozen.checkoutSha}; current base is newer than frozen base ${frozen.baseSha}. Re-enter the merge queue for current-main validation.\n`)
+    return
+  }
   const context = assertNativePrVerdict(frozen, needs, profiles)
   const deferred = parseDeferredJobs(frozen.deferredJobs, profiles)
   process.stdout.write(`PR snapshot checks passed for frozen merge ${context.checkoutSha} (base ${context.baseSha}, head ${context.headSha}).\n${tierSummary(needs, profiles, deferred)}\n`)

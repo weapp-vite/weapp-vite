@@ -388,7 +388,13 @@ export async function captureMiniProgramScreenshot(
       if (screenshot == null) {
         throw new Error('DevTools screenshot returned no data.')
       }
-      return typeof screenshot === 'string' ? Buffer.from(screenshot, 'base64') : Buffer.from(screenshot)
+      const buffer = typeof screenshot === 'string'
+        ? Buffer.from(screenshot.replace(/^data:image\/[^;]+;base64,/i, '').trim(), 'base64')
+        : Buffer.from(screenshot)
+      if (buffer.byteLength === 0) {
+        throw new Error('DevTools screenshot returned empty data.')
+      }
+      return buffer
     }
     catch (error) {
       lastError = error

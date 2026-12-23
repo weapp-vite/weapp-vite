@@ -34,6 +34,26 @@ export function createNavigationApi(options: CreateNavigationApiOptions) {
     settleNavigationResult,
   } = options
 
+  let latestNavigationToken = 0
+
+  function createCancelledResult(
+    mode: 'push' | 'replace' | 'back',
+    from: RouteLocationNormalizedLoaded,
+    target?: RouteLocationNormalizedLoaded,
+  ): NavigationRunResult {
+    return createNavigationRunResult(
+      mode,
+      from,
+      target,
+      createNavigationFailure(
+        NavigationFailureType.cancelled,
+        target,
+        from,
+        'Navigation cancelled by a newer navigation',
+      ),
+    )
+  }
+
   async function navigate(mode: 'push' | 'replace', to: RouteLocationRaw): Promise<void | NavigationFailure> {
     const from = snapshotRouteLocation(getRoute())
     let target: RouteLocationNormalizedLoaded
@@ -43,12 +63,15 @@ export function createNavigationApi(options: CreateNavigationApiOptions) {
     catch (error) {
       return settleNavigationResult(createNavigationRunResult(mode, from, undefined, createNavigationFailure(NavigationFailureType.unknown, undefined, from, error)))
     }
+    const token = ++latestNavigationToken
+    const isStale = () => token !== latestNavigationToken
     // 目标位置只在这里解析一次：受管导航的目标路径由这里统一上报，避免上层重复解析。
     onTarget?.(target)
     const result = await navigateWithTarget(context, {
       mode,
       target,
       from,
+      isStale,
     })
     return settleNavigationResult(result)
   }
@@ -63,15 +86,25 @@ export function createNavigationApi(options: CreateNavigationApiOptions) {
       if (plan.failure) {
         return settleNavigationResult(createNavigationRunResult('back', from, plan.target, plan.failure))
       }
+      const token = ++latestNavigationToken
+      const isStale = () => token !== latestNavigationToken
       onTarget?.(plan.target)
       const guardResult = await runBackNavigationGuards(context, {
         target: plan.target,
         from,
+        includeComponentLeaveGuards: true,
+        isStale,
       })
       if (guardResult.failure) {
         return settleNavigationResult(guardResult)
       }
+      if (isStale()) {
+        return settleNavigationResult(createCancelledResult('back', from, plan.target))
+      }
       const failure = await context.history.go(delta, plan.target, from)
+      if (isStale()) {
+        return settleNavigationResult(createCancelledResult('back', from, plan.target))
+      }
       return settleNavigationResult(isNavigationFailure(failure)
         ? createNavigationRunResult('back', from, plan.target, failure)
         : guardResult)

@@ -126,6 +126,13 @@ it('rejects bundled development before starting a classic host', async () => {
     .toThrow('暂不支持 experimental.bundledDev')
 })
 
+// 两次保存可能落在同一个 change 节流窗口内。让监听器按写入稳定性区分错误和纠正两次保存。
+const recoveryWatch = {
+  usePolling: true,
+  interval: 50,
+  awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 20 },
+}
+
 it('updates template/style, reports script failures, and rebuilds after correction', async ({ onTestFailed }) => {
   const failures: unknown[] = []
   const trace: string[] = []
@@ -148,7 +155,7 @@ it('updates template/style, reports script failures, and rebuilds after correcti
         failures.push(error)
       }
     },
-  }])
+  }], undefined, async () => ({ server: { watch: recoveryWatch } }))
   sourceFile = path.join(root, 'src/pages/home/index.ts')
   onTestFailed(() => process.stderr.write(`[classic-middleware-recovery] ${JSON.stringify(trace)}\n`))
   await writeFile(path.join(root, 'src/pages/home/index.wxml'), '<view>updated-template {{message}}</view>')
@@ -170,7 +177,7 @@ it('keeps a corrective source save observed while a failed classic build is sett
   const buildInputs: string[] = []
   let sourceFile = ''
   let holdFailure = true
-  const { read } = await fixture([{
+  const { read, server } = await fixture([{
     name: 'hold-failed-build-settlement',
     async buildStart() {
       buildInputs.push(await readFile(sourceFile, 'utf8').catch(() => '<missing>'))
@@ -184,21 +191,32 @@ it('keeps a corrective source save observed while a failed classic build is sett
     },
   }], undefined, async (root) => {
     sourceFile = path.join(root, 'src/pages/home/index.ts')
-    return {}
+    return { server: { watch: recoveryWatch } }
   })
 
+  const correctedSource = 'Page({ data: { message: "recovered-during-failure" } })'
+  const canonicalSource = realpathSync.native(sourceFile)
+  let observed = false
+  const onChange = (file: string) => {
+    const changed = path.normalize(file)
+    if (changed === canonicalSource || changed === sourceFile) {
+      observed = true
+    }
+  }
   try {
     await expect.poll(() => read('pages/home/index.js'), { timeout: 10_000 }).toContain('initial-message')
     await writeFile(sourceFile, 'Page({ syntax error')
     await failureStarted.promise
-    const correctedSource = 'Page({ data: { message: "recovered-during-failure" } })'
+    server.watcher.on('change', onChange)
     await writeFile(sourceFile, correctedSource)
+    await expect.poll(() => observed, { timeout: 10_000 }).toBe(true)
   }
   finally {
+    server.watcher.off('change', onChange)
     releaseFailure.resolve()
   }
 
-  await expect.poll(() => buildInputs, { timeout: 10_000 }).toContain('Page({ data: { message: "recovered-during-failure" } })')
+  await expect.poll(() => buildInputs, { timeout: 10_000 }).toContain(correctedSource)
   await expect.poll(() => read('pages/home/index.js'), { timeout: 10_000 }).toContain('recovered-during-failure')
 }, 30_000)
 

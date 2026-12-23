@@ -12,6 +12,7 @@ import type {
   UseRouterOptions,
 } from '../router'
 import type { RouteRecordNormalized, RouteResolveCodec } from './types'
+import { copyWireLocationQuery, getWireLocationQuery } from './parsers'
 import { createAbsoluteRoutePath, resolvePath } from './path'
 import { stringifyQuery } from './query'
 
@@ -61,6 +62,8 @@ export function createRouterOptionsSnapshot(
   initialNavigationTimeout: number,
   routeResolveCodec: RouteResolveCodec,
   rejectOnError: boolean,
+  caseSensitive = true,
+  warnUnmatched?: boolean,
 ): Readonly<UseRouterOptions> {
   const tabBarEntriesSnapshot = Object.freeze(
     normalizedTabBarEntries.map(path => createAbsoluteRoutePath(path)),
@@ -69,7 +72,7 @@ export function createRouterOptionsSnapshot(
     normalizedNamedRoutes.map(freezeRouteRecordRawSnapshot),
   ) as readonly RouteRecordRaw[]
 
-  return Object.freeze({
+  const snapshot: UseRouterOptions = {
     tabBarEntries: tabBarEntriesSnapshot,
     routes: routesSnapshot,
     namedRoutes: routesSnapshot,
@@ -80,7 +83,13 @@ export function createRouterOptionsSnapshot(
     parseQuery: routeResolveCodec.parseQuery,
     stringifyQuery: routeResolveCodec.stringifyQuery,
     rejectOnError,
-  })
+    caseSensitive,
+  }
+  if (warnUnmatched !== undefined) {
+    snapshot.warnUnmatched = warnUnmatched
+  }
+
+  return Object.freeze(snapshot)
 }
 
 export function normalizeRouteRecordMatched(
@@ -116,7 +125,7 @@ export function cloneRouteRecordMatchedList(matched?: readonly RouteRecordMatche
 }
 
 export function cloneLocationQuery(query: LocationQuery): LocationQuery {
-  const cloned: LocationQuery = {}
+  const cloned: LocationQuery = Object.create(null)
   for (const key of Object.keys(query)) {
     const value = query[key]
     cloned[key] = Array.isArray(value) ? value.slice() : value
@@ -125,7 +134,7 @@ export function cloneLocationQuery(query: LocationQuery): LocationQuery {
 }
 
 export function cloneRouteParams(params: RouteParams): RouteParams {
-  const cloned: RouteParams = {}
+  const cloned: RouteParams = Object.create(null)
   for (const key of Object.keys(params)) {
     const value = params[key]
     cloned[key] = Array.isArray(value) ? value.slice() : value
@@ -208,6 +217,7 @@ export function snapshotRouteLocation(route: RouteLocationNormalizedLoaded): Rou
   if (route.name !== undefined) {
     snapshot.name = route.name
   }
+  copyWireLocationQuery(snapshot, route)
   return snapshot
 }
 
@@ -216,7 +226,7 @@ export function createNativeRouteUrl(
   queryStringifier: RouteQueryStringifier = stringifyQuery,
 ): string {
   const basePath = createAbsoluteRoutePath(target.path)
-  const queryString = queryStringifier(target.query)
+  const queryString = queryStringifier(getWireLocationQuery(target))
   return queryString ? `${basePath}?${queryString}` : basePath
 }
 

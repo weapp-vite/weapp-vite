@@ -11,6 +11,7 @@ import type {
   RouteOptionSource,
   RouteRecordNormalized,
 } from './types'
+import { normalizeRoutePathMatchKey } from './matching'
 import { createAbsoluteRoutePath, isDynamicRoutePath, resolvePath } from './path'
 import { warnRouteConfig } from './recordsWarnings'
 
@@ -43,6 +44,7 @@ function resolveRouteRecordName(
 function normalizeRouteRecordAliasPaths(
   alias: RouteRecordRaw['alias'],
   normalizedPath: string,
+  caseSensitive = true,
 ): readonly string[] {
   if (!alias) {
     return []
@@ -51,16 +53,20 @@ function normalizeRouteRecordAliasPaths(
     ? alias
     : [alias]
 
+  const normalizedPathKey = normalizeRoutePathMatchKey(normalizedPath, caseSensitive)
+  const seenAliasKeys = new Set<string>()
   const normalizedAliasPaths: string[] = []
   for (const aliasPath of aliasList) {
     if (typeof aliasPath !== 'string') {
       continue
     }
     const normalizedAliasPath = resolvePath(aliasPath, '')
-    if (!normalizedAliasPath || normalizedAliasPath === normalizedPath) {
+    const normalizedAliasKey = normalizeRoutePathMatchKey(normalizedAliasPath, caseSensitive)
+    if (!normalizedAliasPath || normalizedAliasKey === normalizedPathKey) {
       continue
     }
-    if (!normalizedAliasPaths.includes(normalizedAliasPath)) {
+    if (!seenAliasKeys.has(normalizedAliasKey)) {
+      seenAliasKeys.add(normalizedAliasKey)
       normalizedAliasPaths.push(normalizedAliasPath)
     }
   }
@@ -72,6 +78,7 @@ export function normalizeRouteRecordRaw(
   route: RouteRecordInput,
   parentName?: string,
   source: RouteOptionSource = 'namedRoutes',
+  caseSensitive = true,
 ): RouteRecordNormalized | undefined {
   const normalizedPath = resolvePath(route.path, '')
   if (!normalizedPath && route.path !== '/') {
@@ -82,7 +89,7 @@ export function normalizeRouteRecordRaw(
   if (!routeName) {
     return undefined
   }
-  const aliasPaths = normalizeRouteRecordAliasPaths(route.alias, normalizedPath)
+  const aliasPaths = normalizeRouteRecordAliasPaths(route.alias, normalizedPath, caseSensitive)
 
   return {
     name: routeName,
@@ -114,12 +121,18 @@ function normalizeAliasInputList(alias: RouteRecordRaw['alias']): string[] {
     : []
 }
 
-function mergeAliasPaths(aliasPaths: readonly string[]): string[] {
+function mergeAliasPaths(aliasPaths: readonly string[], caseSensitive = true): string[] {
   const mergedAliasPaths: string[] = []
+  const seenKeys = new Set<string>()
   for (const aliasPath of aliasPaths) {
-    if (!aliasPath || mergedAliasPaths.includes(aliasPath)) {
+    if (!aliasPath) {
       continue
     }
+    const aliasKey = normalizeRoutePathMatchKey(aliasPath, caseSensitive)
+    if (seenKeys.has(aliasKey)) {
+      continue
+    }
+    seenKeys.add(aliasKey)
     mergedAliasPaths.push(aliasPath)
   }
   return mergedAliasPaths
@@ -143,6 +156,7 @@ export function flattenNamedRouteRecords(
   source?: RouteOptionSource,
   pathPrefix = 'namedRoutes',
   ancestorRecords: ReadonlySet<RouteRecordInput> = new Set<RouteRecordInput>(),
+  caseSensitive = true,
 ): FlattenedRouteRecordSeed[] {
   const flattenedRecords: FlattenedRouteRecordSeed[] = []
 
@@ -162,6 +176,7 @@ export function flattenNamedRouteRecords(
     }
 
     const normalizedPath = normalizeNestedRoutePath(record.path, parentPath)
+    const normalizedPathKey = normalizeRoutePathMatchKey(normalizedPath, caseSensitive)
     const routeName = resolveRouteRecordName(record, normalizedPath, source)
     if (!routeName) {
       warnRouteConfig(`ignored route record at ${routeConfigPath}: route name is required`)
@@ -174,12 +189,13 @@ export function flattenNamedRouteRecords(
       if (!normalizedAliasPath) {
         continue
       }
-      if (normalizedAliasPath === normalizedPath) {
+      const normalizedAliasKey = normalizeRoutePathMatchKey(normalizedAliasPath, caseSensitive)
+      if (normalizedAliasKey === normalizedPathKey) {
         warnRouteConfig(`ignored alias "${createAbsoluteRoutePath(normalizedAliasPath)}" for route "${routeName}" at ${routeConfigPath}: alias is same as route path`)
         continue
       }
 
-      const duplicateAliasPath = directAliasByNormalizedPath.get(normalizedAliasPath)
+      const duplicateAliasPath = directAliasByNormalizedPath.get(normalizedAliasKey)
       if (duplicateAliasPath) {
         warnRouteConfig(
           `ignored duplicate alias "${createAbsoluteRoutePath(normalizedAliasPath)}" for route "${routeName}" at ${routeConfigPath}: already declared by "${duplicateAliasPath}"`,
@@ -187,7 +203,7 @@ export function flattenNamedRouteRecords(
         continue
       }
 
-      directAliasByNormalizedPath.set(normalizedAliasPath, rawAliasPath)
+      directAliasByNormalizedPath.set(normalizedAliasKey, rawAliasPath)
       normalizedDirectAliasPaths.push(normalizedAliasPath)
     }
     const normalizedInheritedAliasPaths = record.path.startsWith('/')
@@ -195,11 +211,11 @@ export function flattenNamedRouteRecords(
       : parentAliasPaths
           .map(parentAliasPath => normalizeNestedRoutePath(record.path, parentAliasPath))
           .filter(Boolean)
-          .filter(aliasPath => aliasPath !== normalizedPath)
+          .filter(aliasPath => normalizeRoutePathMatchKey(aliasPath, caseSensitive) !== normalizedPathKey)
     const normalizedAliasPaths = mergeAliasPaths([
       ...normalizedDirectAliasPaths,
       ...normalizedInheritedAliasPaths,
-    ])
+    ], caseSensitive)
     const normalizedRecord: RouteRecordRaw = {
       name: routeName,
       path: normalizedPath ? createAbsoluteRoutePath(normalizedPath) : '/',
@@ -226,6 +242,7 @@ export function flattenNamedRouteRecords(
           source,
           `${routeConfigPath}.children`,
           nextAncestorRecords,
+          caseSensitive,
         ),
       )
     }
@@ -237,13 +254,14 @@ export function flattenNamedRouteRecords(
 function normalizeNamedRouteEntries(
   namedRoutes?: NamedRoutes | readonly RouteRecordInput[],
   source: RouteOptionSource = 'namedRoutes',
+  caseSensitive = true,
 ): FlattenedRouteRecordSeed[] {
   if (!namedRoutes) {
     return []
   }
 
   if (Array.isArray(namedRoutes)) {
-    return flattenNamedRouteRecords(namedRoutes, undefined, undefined, [], source, source)
+    return flattenNamedRouteRecords(namedRoutes, undefined, undefined, [], source, source, undefined, caseSensitive)
   }
 
   const normalizedEntries: FlattenedRouteRecordSeed[] = []
@@ -272,28 +290,41 @@ function normalizeNamedRouteEntries(
 }
 
 export function resolveRouteOptionEntries(options: UseRouterOptions): FlattenedRouteRecordSeed[] {
+  const caseSensitive = options.caseSensitive ?? true
   return [
-    ...normalizeNamedRouteEntries(options.routes, 'routes'),
-    ...normalizeNamedRouteEntries(options.namedRoutes, 'namedRoutes'),
+    ...normalizeNamedRouteEntries(options.routes, 'routes', caseSensitive),
+    ...normalizeNamedRouteEntries(options.namedRoutes, 'namedRoutes', caseSensitive),
   ]
 }
 
-export function createNamedRouteNameByStaticPath(recordByName: ReadonlyMap<string, RouteRecordNormalized>): Map<string, string> {
+export function createNamedRouteNameByStaticPath(
+  recordByName: ReadonlyMap<string, RouteRecordNormalized>,
+  caseSensitive = true,
+): Map<string, string> {
   const nameByStaticPath = new Map<string, string>()
   for (const [name, record] of recordByName.entries()) {
-    if (!isDynamicRoutePath(record.path) && !nameByStaticPath.has(record.path)) {
-      nameByStaticPath.set(record.path, name)
+    if (!isDynamicRoutePath(record.path)) {
+      const pathKey = normalizeRoutePathMatchKey(record.path, caseSensitive)
+      if (!nameByStaticPath.has(pathKey)) {
+        nameByStaticPath.set(pathKey, name)
+      }
     }
     for (const aliasPath of record.aliasPaths) {
-      if (!isDynamicRoutePath(aliasPath) && !nameByStaticPath.has(aliasPath)) {
-        nameByStaticPath.set(aliasPath, name)
+      if (!isDynamicRoutePath(aliasPath)) {
+        const aliasKey = normalizeRoutePathMatchKey(aliasPath, caseSensitive)
+        if (!nameByStaticPath.has(aliasKey)) {
+          nameByStaticPath.set(aliasKey, name)
+        }
       }
     }
   }
   return nameByStaticPath
 }
 
-export function createNamedRouteLookup(routeEntries: readonly FlattenedRouteRecordSeed[]): NamedRouteLookup {
+export function createNamedRouteLookup(
+  routeEntries: readonly FlattenedRouteRecordSeed[],
+  caseSensitive = true,
+): NamedRouteLookup {
   const recordByName = new Map<string, RouteRecordNormalized>()
 
   for (const routeRecord of routeEntries) {
@@ -301,6 +332,7 @@ export function createNamedRouteLookup(routeEntries: readonly FlattenedRouteReco
       routeRecord.route,
       routeRecord.parentName,
       routeRecord.source,
+      caseSensitive,
     )
     if (!normalizedRecord) {
       continue
@@ -310,6 +342,7 @@ export function createNamedRouteLookup(routeEntries: readonly FlattenedRouteReco
 
   return {
     recordByName,
-    nameByStaticPath: createNamedRouteNameByStaticPath(recordByName),
+    nameByStaticPath: createNamedRouteNameByStaticPath(recordByName, caseSensitive),
+    caseSensitive,
   }
 }

@@ -10,7 +10,14 @@ import {
 } from '../constants'
 import { resolveExposedPackage } from '../exposedPackages'
 import { listFilesInDirectory, readFileContent, searchTextInDirectory } from '../fileOps'
-import { toToolError, toToolResult } from '../utils'
+import {
+  DESTRUCTIVE_OPEN_WORLD_TOOL_ANNOTATIONS,
+  IDEMPOTENT_MUTATING_TOOL_ANNOTATIONS,
+  READ_ONLY_TOOL_ANNOTATIONS,
+  toolResultOutputSchema,
+  toToolError,
+  toToolResult,
+} from '../utils'
 import { resolvePackageRoot, runWeappViteCliTool } from './shared'
 
 export function registerServerTools(
@@ -26,6 +33,8 @@ export function registerServerTools(
   server.registerTool('workspace_catalog', {
     title: 'Workspace Catalog',
     description: '读取 weapp-vite / wevu 相关包目录与脚本能力清单',
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async () => {
     try {
       const catalog = await loadExposedCatalog(workspaceRoot)
@@ -47,6 +56,8 @@ export function registerServerTools(
       directory: z.string().optional().describe('包内相对目录，默认 src'),
       maxResults: z.number().int().positive().max(2000).optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async ({ packageId, directory, maxResults }) => {
     try {
       const packageRoot = await resolvePackageRoot(workspaceRoot, packageId)
@@ -73,6 +84,8 @@ export function registerServerTools(
       endLine: z.number().int().positive().optional(),
       maxChars: z.number().int().positive().max(200_000).optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async ({ packageId, filePath, startLine, endLine, maxChars }) => {
     try {
       const packageRoot = await resolvePackageRoot(workspaceRoot, packageId)
@@ -105,6 +118,8 @@ export function registerServerTools(
       directory: z.string().optional(),
       maxResults: z.number().int().positive().max(2000).optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async ({ query, packageId, directory, maxResults }) => {
     try {
       const targetPackageIds = packageId ? [packageId] : packageIds
@@ -152,6 +167,8 @@ export function registerServerTools(
       args: z.array(z.string()).optional(),
       timeoutMs: z.number().int().positive().max(900_000).optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: DESTRUCTIVE_OPEN_WORLD_TOOL_ANNOTATIONS,
   }, async ({ packageId, script, args, timeoutMs }) => {
     try {
       const resolvedPackage = await resolveExposedPackage(workspaceRoot, packageId)
@@ -176,6 +193,8 @@ export function registerServerTools(
       args: z.array(z.string()).optional(),
       timeoutMs: z.number().int().positive().max(900_000).optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: DESTRUCTIVE_OPEN_WORLD_TOOL_ANNOTATIONS,
   }, async ({ subCommand, projectPath, platform, args, timeoutMs }) => {
     try {
       const result = await runWeappViteCliTool(workspaceRoot, {
@@ -201,6 +220,8 @@ export function registerServerTools(
       outputPath: z.string().optional().describe('截图输出路径，建议写入 .tmp/ 或工作区相对路径'),
       timeoutMs: z.number().int().positive().max(900_000).optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: { ...IDEMPOTENT_MUTATING_TOOL_ANNOTATIONS, destructiveHint: true },
   }, async ({ projectPath, page, outputPath, timeoutMs }) => {
     try {
       const args = ['--json']
@@ -243,6 +264,8 @@ export function registerServerTools(
       maxDiffRatio: z.number().min(0).max(1).optional(),
       timeoutMs: z.number().int().positive().max(900_000).optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: { ...IDEMPOTENT_MUTATING_TOOL_ANNOTATIONS, destructiveHint: true },
   }, async ({
     projectPath,
     baselinePath,
@@ -305,6 +328,8 @@ export function registerServerTools(
       cwdRelative: z.string().optional(),
       timeoutMs: z.number().int().positive().max(900_000).optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: DESTRUCTIVE_OPEN_WORLD_TOOL_ANNOTATIONS,
   }, async ({ command, args, cwdRelative, timeoutMs }) => {
     try {
       const result = await runCommand(workspaceRoot, command, args ?? [], {

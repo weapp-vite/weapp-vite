@@ -97,6 +97,18 @@ describe('strict IDE suite acceptance', () => {
     expect(report.acceptance).toBe('incomplete')
   })
 
+  it('writes the suite report under the configured local evidence root', () => {
+    const reportsRoot = temporaryRoot()
+    vi.stubEnv('WEAPP_VITE_E2E_REPORTS_ROOT', reportsRoot)
+    const report = createSuiteReport([], 'ide-test', undefined, undefined, {
+      ...identity,
+      strict: false,
+      partial: true,
+      plannedTasks: [],
+    })
+    expect(report.reportDir.startsWith(`${reportsRoot}${path.sep}`)).toBe(true)
+  })
+
   it('rejects duplicate, unplanned and invalid task results before writing a report', () => {
     const result = { label: 'selected', artifacts: [], durationMs: 1, exitCode: 0 }
     const context = { ...identity, strict: false, partial: false, plannedTasks: [{ label: 'selected' }] }

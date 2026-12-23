@@ -25,6 +25,7 @@ import {
   collectPageScrollInspection,
   collectPageScrollInspectionWithOxc,
   collectPatternBindingNames,
+  collectRequireTokens,
   collectScriptSetupImportsWithBabel,
   collectScriptSetupImportsWithOxc,
   collectSetDataPickKeysWithBabel,
@@ -375,6 +376,22 @@ onLoad(() => dep)
       },
       arguments: [{ type: 'Identifier', name: 'dep' }],
     })).toBeNull()
+    expect(getRequireAsyncLiteralToken({
+      type: 'CallExpression',
+      callee: {
+        type: 'MemberExpression',
+        computed: true,
+        object: { type: 'Identifier', name: 'require' },
+        property: { type: 'Identifier', name: 'async' },
+      },
+      arguments: [{ type: 'Literal', value: './computed', start: 10, end: 22 }],
+    })).toBeNull()
+    const computedAst = parseJsLikeWithEngine(`
+const async = 'custom'
+const computed = require[async]('./computed.ts')
+const direct = require.async('./direct.ts')
+`, { engine: 'oxc' })
+    expect(collectRequireTokens(computedAst).requireTokens.map(token => token.value)).toEqual(['./direct.ts'])
     expect(getRequireAsyncLiteralToken({
       type: 'CallExpression',
       callee: { type: 'Identifier', name: 'require' },

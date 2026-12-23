@@ -1,0 +1,12 @@
+{
+  "appid": "wxb3d842a4a7e3440d",
+  "projectname": "react-native-tap-phases",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "dist/",
+  "libVersion": "3.17.4",
+  "setting": {
+    "es6": false,
+    "minified": false,
+    "urlCheck": false
+  }
+}

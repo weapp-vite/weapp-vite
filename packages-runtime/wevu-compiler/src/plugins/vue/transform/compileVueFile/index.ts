@@ -271,6 +271,7 @@ export async function compileVueFile(
   }
 
   await withCompilerPhase('config', () => compileConfigPhase({
+    pageContext: { options, source },
     descriptor: parsed.descriptor,
     filename,
     autoUsingComponentsMap: scriptPhase.autoUsingComponentsMap,

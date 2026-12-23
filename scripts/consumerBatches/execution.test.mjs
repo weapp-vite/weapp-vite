@@ -5,7 +5,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { aggregateNodeSupportDirectory } from '../nodeSupport/aggregate.mjs'
-import { createNodeSupportPlan } from '../nodeSupport/contracts.mjs'
+import { createNodeSupportPlan, nodeSupportMajors } from '../nodeSupport/contracts.mjs'
 import { aggregateConsumerBatchDirectory } from './aggregate.mjs'
 import { createConsumerBatchPlan } from './contracts.mjs'
 import { freezeConsumerIdentity } from './identity.mjs'
@@ -162,6 +162,22 @@ it('ignores incomplete artifacts left by failed Node support attempts', async ()
   await writeFile(path.join(incomplete, 'dashboard-public-types.json'), json({ node: 'v24.22.1', passed: true }))
 
   expect((await aggregateNodeSupportDirectory(plan, directory, identity.commit)).logicalRoles).toHaveLength(2)
+})
+
+it('discovers flattened single-artifact Node support reports and ignores diagnostic directories', async () => {
+  const { directory, identity } = await fixture()
+  const minimums = { 22: '22.23.4', 24: '24.22.1', 26: '26.12.1' }
+  const plan = createNodeSupportPlan(identity, minimums, [nodeSupportMajors.at(-1)])
+  const row = plan.matrix[0]
+  const consumer = json(rawConsumer(identity, 'wv', row.node))
+  const dashboard = json({ node: `v${row.node}`, passed: true })
+  await writeFile(path.join(directory, 'consumer-evidence.json'), consumer)
+  await writeFile(path.join(directory, 'dashboard-public-types.json'), dashboard)
+  await writeFile(path.join(directory, 'node-support.json'), json({ schemaVersion: 1, identity, planHash: plan.planHash, node: row.node, roles: row.roles, status: 'passed', consumerHash: digest(consumer), dashboardHash: digest(dashboard) }))
+  const diagnostic = path.join(directory, 'web-consumer-diagnostic')
+  await mkdir(diagnostic)
+  await writeFile(path.join(diagnostic, 'wv.json'), json({ stages: [] }))
+  expect((await aggregateNodeSupportDirectory(plan, directory, identity.commit)).logicalRoles).toHaveLength(1)
 })
 
 it('selects the latest Node support execution per version and refuses duplicate attempts', async () => {

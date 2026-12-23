@@ -4,6 +4,20 @@
 
 发布配置启用 `commands.release.notes.mode: 'summary'`。当完整说明接近 GitHub PR 正文上限时，repoctl 会合并共享来源的条目并折叠详细内容，同时保留每个包的版本和 CHANGELOG 链接。
 
+## 复用已通过的 native 构建
+
+GitHub-hosted macOS ARM64 runner 受共享队列调度，不能为单次工作流提高优先级。若某次正式 Release 的六个 native build job 都成功，之后的发布阶段才失败，可从主线手动运行 Release 并填写 `mode=publish`、原始 `source-sha`、`native-run-id` 和已人工核实的 Marketplace acknowledgement。`native-run-id` 使用六个平台都构建成功的原 Release run ID，无需重跑六平台构建。
+
+恢复入口仅接受本仓库 `main` 上通过 `workflow_dispatch` 启动的 `publish`。选择阶段验证 run 所属仓库与工作流、主线提交、事件、run/attempt、六个成功 job 及六份未过期 artifact，下载时再校验 artifact 摘要。恢复包在临时目录逐份核验来源 SHA、平台包版本及二进制 SHA-256 后才写入工作区；release plan 和完整 verify 仍会对当前恢复轮次运行。请同时确认 registry 已有发布、Marketplace 版本准确，且 Marketplace tag 指向原发布提交，再勾选 acknowledgement。任一证据不符时停止恢复，不使用新的 tag、版本或构建来源替代。
+
+```sh
+gh workflow run release.yml --ref main \
+  -f mode=publish \
+  -f source-sha=<原始来源提交 SHA> \
+  -f native-run-id=<六个 native job 全部成功的 Release run ID> \
+  -f acknowledge-marketplace-hook=true
+```
+
 ## Release verify 的模板测试
 
 2026-12-14 的 [Wevu TDesign](https://github.com/weapp-vite/weapp-vite/actions/runs/49237069293) 和 [Vant](https://github.com/weapp-vite/weapp-vite/actions/runs/49244499053) 页面测试先后触发 30 秒超时。多个模板在上游测试完成后同时构建，Vant 的一次构建就占了 25.9 秒，渲染和断言也在同一个用例内计时。
@@ -14,7 +28,11 @@
 
 ## 正式版与预发布版
 
-`main`、`alpha`、`beta`、`rc`、`next` 的推送继续进入六个原生阶段：plan、verify、prepare、upload、confirm、finalize。plan、仓库 preflight、verify 共用 45 分钟；verify 成功后仅重置一次截止时间，prepare、upload、confirm、finalize 另共用完整 45 分钟。后续阶段不会逐阶段续期，GNU timeout 的 TERM/KILL 宽限也计入预算。job 上限为 120 分钟，其余时间留给安装、缓存、归档与清理。全部质量脚本、版本联动、进程组终止和 Marketplace hook 保留。
+`main`、`alpha`、`beta`、`rc`、`next` 的发布仍按 plan、verify、prepare、upload、confirm、finalize 六个阶段执行。独立的 `native-publication-gate` 使用当前工作流版本的 repoctl 工具和完整 Git 历史，以只读权限预览本轮候选集，再查询 npm 中每个 native 平台包的精确版本。仅当候选平台包确有版本尚未发布时，才启动六个平台构建。registry 网络、认证、限流、超时或响应内容异常均使 gate 失败，发布随后停止。
+
+稳定线的 changeset 版本准备、repoctl 判定无需执行的自动运行、仅涉及普通包的发布和恢复、prepare、reconcile 和 OIDC 审计均跳过 native 矩阵。预发布由 pnpm 的只读版本计划计算将要上传的精确版本，包括 wrapper changeset 引发的 native fixed 组联动。历史源码恢复使用 repoctl 正式选出的 prepared candidate 集合，保留旧批次 checkpoint 扩展候选集的兼容行为。Nightly 始终构建六个平台。
+
+完整发布质量脚本和版本联动保持不变。gate 的 dry-run 预览回执仅存在于独立 job，不传给正式 Release，也不替代 verify。plan、仓库 preflight、verify 共用 45 分钟，verify 成功后仅重置一次截止时间，prepare、upload、confirm、finalize 另共用完整 45 分钟。后续阶段不会逐阶段续期，GNU timeout 的 TERM/KILL 宽限也计入预算。job 上限为 120 分钟，其余时间留给安装、缓存、归档与清理。进程组终止和 Marketplace hook 保留。
 
 当 `Release verify` 报告 `Prepared releases must finish before consuming new intents`，表示先前已准备的发布批次尚未完成。该保护会阻止当前运行消费新的 changeset。先检查失败运行的 `npm-publish-progress-<run>` artifact、GitHub release/tag、registry 精确版本与 provenance，再按错误列出的原始 `source-sha` 从 `main` 恢复：
 
@@ -24,9 +42,11 @@ gh workflow run release.yml --ref main -f mode=publish -f source-sha=<错误输�
 
 恢复按原来源继续未完成阶段。它只处理来源提交中变更或登记的 prepared package，不消费其他包的待处理 changeset；若待处理 changeset 仍指向 prepared package，则停止并要求选用正确的 merged version commit。不能改用 `publish-unpublished`、递增版本、手改账本或只重跑失败 job。registry、tag 或 provenance 与来源无法核实时停止并排查，不覆盖现有版本。确认远端 checkpoint 和 completion record 均为 complete 后，再运行 `mode=auto` 处理仍待处理的 changeset。
 
-恢复运行会先从对应 `native-addon-build` job 下载六个平台产物。repoctl 6.6.15 的 stable source recovery 会重新检出原始版本提交，而 `.node` 文件受 `.gitignore` 忽略，Git checkout 不会保留这些构建产物。每个平台在构建后写入来源提交、目标平台、包版本和二进制 SHA-256 回执。Release upload 在执行 repoctl 上传阶段前，会按当前 run/attempt 定位隔离恢复 checkout，验证回执、冻结来源、release receipt、六个 native package 版本和非空二进制，再将文件复制进去。任一来源、版本、目标或文件校验不匹配都会在开始上传前失败；已发布包仍由 repoctl checkpoint 和 registry 对账跳过。
+仅当本轮恢复仍需上传 native 平台版本时，恢复运行才下载六个平台产物。未指定 `native-run-id` 时使用本轮 `native-addon-build` 产物，指定时复用已验证的历史产物。若平台版本均已发布，或恢复候选集没有 native 平台包，则跳过构建、下载、恢复和注入。repoctl 的 stable source recovery 会重新检出原始版本提交，而 `.node` 文件受 `.gitignore` 忽略，Git checkout 不会保留这些构建产物。每个平台在构建后写入来源提交、目标平台、包版本和二进制 SHA-256 回执。Release upload 在执行 repoctl 上传阶段前，会按当前 run/attempt 定位隔离恢复 checkout，验证回执、冻结来源、release receipt、六个 native package 版本和非空二进制，再将文件复制进去。任一来源、版本、目标或文件校验不匹配都会在开始上传前失败，已发布包仍由 repoctl checkpoint 和 registry 对账跳过。
 
-2026-12-21 的 [Release 运行 50753317772](https://github.com/weapp-vite/weapp-vite/actions/runs/50753317772) 在 `verify` 阶段遇到该保护。native addon 构建成功，`repoctl-ci-progress.json` 显示 action 为 `prepare`，`publish` 为 false；失败运行没有进入 release upload。待恢复批次是 `@wevu/echarts@0.1.0`，来源为 `61b864059f8dd17ebda42e5e4251eb2ca0ad5177`。该来源只准备了 ECharts 版本，同时保留了其他包的 46 份待处理 changeset。[恢复运行 50771838539](https://github.com/weapp-vite/weapp-vite/actions/runs/50771838539) 证明旧版 source-recovery 会因这些无关 intent 拒绝运行。仓库补丁现在按 prepared package 检查待处理 intent，并保留其余 changeset 原样；随后可按上面的来源恢复，再让自动运行处理剩余 intent。
+repoctl `6.7.1` 已原生按 prepared candidate package 过滤未消费 intents，本仓库移除了此前为此行为维护的 `@icebreakers/monorepo` 补丁。发布恢复继续通过本仓库的公开行为回归验证。
+
+2026-12-21 的 [Release 运行 50753317772](https://github.com/weapp-vite/weapp-vite/actions/runs/50753317772) 在 `verify` 阶段遇到该保护。native addon 构建成功，`repoctl-ci-progress.json` 显示 action 为 `prepare`，`publish` 为 false；失败运行没有进入 release upload。待恢复批次是 `@wevu/echarts@0.1.0`，来源为 `61b864059f8dd17ebda42e5e4251eb2ca0ad5177`。该来源只准备了 ECharts 版本，同时保留了其他包的 46 份待处理 changeset。[恢复运行 50771838539](https://github.com/weapp-vite/weapp-vite/actions/runs/50771838539) 证明旧版 source-recovery 会因这些无关 intent 拒绝运行。后续临时补丁曾按 prepared package 检查待处理 intent；repoctl `6.7.1` 已原生包含此规则，工作区补丁已移除，其余 changeset 仍保留原样。
 
 npmmirror 已从 `afterPublish` 移出。只有 finalize 生成真实 completion record 后，独立 `mirror` job 才下载本次 run 的 `pnpm-publish-summary.json`，通过 `REPO_RELEASE_PUBLISH_SUMMARY` 同步精确包版本。发布摘要 artifact 使用 `npm-publish-progress-<run>` 的稳定名称，重跑 failed jobs 时仍能复用 release job 首次成功上传的摘要。repoctl 的镜像同步有两个 worker，但 `--timeout` 是整个批次共享的截止时间；当前批次约 53 个包需要更长的总预算，因此固定为 900 秒，step 上限为 16 分钟，job 上限为 20 分钟。镜像失败保留逐包警告、task ID 和重试命令，job 失败也不阻塞发布记账、npm 队列或文档部署。需要重试时下载该运行的 `npm-publish-progress-<run>` artifact，再执行：
 
@@ -164,7 +184,7 @@ Vitest setup 导出通过 `repoctl.packageCheck.runtimeContexts` 显式声明测
 
 消费项目显式安装本轮已检查的 workspace peer，避免 pnpm 自动选择 registry 中同版本的旧包。原有 peer 别名、版本范围和冲突校验继续执行，外部必需 peer 仍由包管理器正常解析。
 
-`ast-native` 的发布先在六个目标 runner 上按锁定的 Rust 工具链和 `Cargo.lock` 构建并验证二进制，再将每个目标放入对应的静态平台包。正式版下载产物后由发布阶段直接打包，nightly 通过仓库内的 `scripts/repoctl-nightly-native-artifacts.mjs` 将六个下载产物复制进 repoctl 的 Git archive，并由 `prepareSource` 回执逐文件哈希，避免被 `.gitignore` 排除的二进制在隔离源码中丢失。根包通过 optionalDependencies 按运行时选择目标包，Linux 仅提供 GNU/glibc 目标，native AST 仍保持显式启用和失败回退行为。
+`ast-native` 的正式发布只在 gate 确认存在尚未发布的 native 平台版本后，才在六个目标 runner 上按锁定的 Rust 工具链和 `Cargo.lock` 构建并验证二进制，再将每个目标放入对应的静态平台包。恢复阶段下载并核对来源回执；隔离源码恢复只在本轮确需上传 native 平台包时注入二进制，避免被 `.gitignore` 排除的文件丢失。Nightly 仍通过仓库内的 `scripts/repoctl-nightly-native-artifacts.mjs` 将六个下载产物复制进 repoctl 的 Git archive，并由 `prepareSource` 回执逐文件哈希。根包通过 optionalDependencies 按运行时选择目标包，Linux 仅提供 GNU/glibc 目标，native AST 仍保持显式启用和失败回退行为。
 
 nightly 不消费 changeset，不改正式版本、changelog、发布账本或 `latest`。定时运行发现同一源码批次已经发布时会跳过。所有公开包都需要允许当前仓库 `release.yml` 的 npm Trusted Publisher；审计失败时不会开始上传，不改为长期 npm token。
 

@@ -183,6 +183,43 @@ describe('mcp server registration', () => {
       'weapp_runtime_find_node_by_xpath',
       'weapp_runtime_tap_node',
     ]))
+    for (const tool of tools) {
+      expect(tool.title, `missing title on ${tool.name}`).toBeTruthy()
+      expect(tool.annotations, `missing annotations on ${tool.name}`).toBeDefined()
+      expect(tool.outputSchema, `missing outputSchema on ${tool.name}`).toBeDefined()
+    }
+    const readTool = tools.find(tool => tool.name === 'read_source_file')
+    expect(readTool?.annotations).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    })
+    const commandTool = tools.find(tool => tool.name === 'run_repo_command')
+    expect(commandTool?.annotations).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
+      openWorldHint: true,
+    })
+    for (const name of ['weapp_devtools_host_api', 'weapp_runtime_invoke_page', 'weapp_runtime_invoke_component']) {
+      expect(tools.find(tool => tool.name === name)?.annotations, name).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: true,
+        openWorldHint: true,
+      })
+    }
+    for (const name of ['weapp_devtools_capture', 'take_weapp_screenshot', 'compare_weapp_screenshot']) {
+      expect(tools.find(tool => tool.name === name)?.annotations, name).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: true,
+      })
+    }
+  })
+
+  it('throws protocol errors when reading invalid source template resources', async () => {
+    await expect(harness.client.readResource({
+      uri: 'weapp-vite://source/unknown-pkg?path=README.md',
+    })).rejects.toThrow(/未知 package/)
   })
 
   it('exposes documentation resources through the MCP v2 protocol', async () => {

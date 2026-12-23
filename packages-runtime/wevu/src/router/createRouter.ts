@@ -1,5 +1,5 @@
 import type { WevuNamedRouteMap } from '../router'
-import type { RouterHistoryAdapter } from './history'
+import type { ResolvedRouterHistoryAdapter } from './history'
 import type { BackNavigationContext, RouterNavigationContext } from './navigationContext'
 import type { NavigationRunResult } from './navigationResult'
 import type { RouteStateSyncPayload } from './routeSync'
@@ -21,9 +21,10 @@ import {
 } from '../routerInternal/shared'
 import { getCurrentMiniProgramGlobalObject } from '../runtime/platform'
 import { runBackNavigationGuards } from './backNavigation'
+import { createComponentGuardRegistry, registerRouterComponentGuards } from './componentGuards'
 import { resolveHistory } from './historyDriver'
 import { registerInitialNavigationRunner } from './initialNavigation'
-import { registerRouterHistory, setActiveRouter } from './instance'
+import { registerRouterHistory, routeEnrichers, setActiveRouter } from './instance'
 import { createNavigationApi } from './navigationApi'
 import { createNavigationFailure, isNavigationFailure } from './navigationCore'
 import { createNavigationResultController } from './navigationResult'
@@ -51,6 +52,7 @@ export function createRouter<TRouteMap extends object = WevuNamedRouteMap>(
     initialNavigationMode,
     initialNavigationTimeout,
     rejectOnError,
+    warnUnmatched,
     routeResolveCodec,
     tabBarPaths,
     namedRouteLookup,
@@ -60,6 +62,7 @@ export function createRouter<TRouteMap extends object = WevuNamedRouteMap>(
   } = runtime
   installRouteStateSyncOnNativeRouter(getCurrentMiniProgramGlobalObject())
   const nativeRouter = useNativeRouter()
+  const componentGuards = createComponentGuardRegistry()
   const beforeEachGuards = new Set<NavigationGuard>()
   const beforeResolveGuards = new Set<NavigationGuard>()
   const afterEachHooks = new Set<NavigationAfterEach>()
@@ -71,7 +74,7 @@ export function createRouter<TRouteMap extends object = WevuNamedRouteMap>(
 
   let route: Readonly<RouteLocationNormalizedLoaded>
   let emitObservedNavigationAfterEach: ((result: NavigationRunResult) => Promise<void>) | undefined
-  let locationHistory: RouterHistoryAdapter | undefined
+  let locationHistory: ResolvedRouterHistoryAdapter | undefined
   const explicitQueryTargets = new WeakSet<RouteLocationNormalizedLoaded>()
 
   /** 原始位置显式带 query 时以调用方为准；未带 query 才读回自定义存储。 */
@@ -92,6 +95,7 @@ export function createRouter<TRouteMap extends object = WevuNamedRouteMap>(
   /** 返回导航守卫链所需的最小依赖。 */
   const backGuardContext: BackNavigationContext = {
     nativeRouter,
+    componentGuards,
     beforeEachGuards,
     beforeResolveGuards,
     resolveWithCodec,
@@ -99,7 +103,10 @@ export function createRouter<TRouteMap extends object = WevuNamedRouteMap>(
   }
 
   /**
-   * 宿主 / 页面触发的外部同步：不属于本 router 主动发起的导航，重新走一次返回守卫。
+   * 宿主 / 页面触发的外部被动同步：不属于本 router 主动发起的程序化导航。
+   *
+   * 微信小程序原生返回按钮或系统手势返回在触发同步时已由宿主完成，无法事后取消，
+   * 因此此处不运行 `onBeforeRouteLeave`，仅保留既有全局观测守卫链。
    */
   function beforeRouteStateSync(
     nextRoute: RouteLocationNormalizedLoaded,
@@ -112,6 +119,7 @@ export function createRouter<TRouteMap extends object = WevuNamedRouteMap>(
     void runBackNavigationGuards(backGuardContext, {
       target: nextRoute,
       from,
+      includeComponentLeaveGuards: false,
     }).then((result) => {
       return emitObservedNavigationAfterEach?.(result)
     }).finally(() => {
@@ -155,9 +163,11 @@ export function createRouter<TRouteMap extends object = WevuNamedRouteMap>(
     history: historyAdapter,
     nativeRouter,
     namedRouteLookup,
+    componentGuards,
     beforeEachGuards,
     beforeResolveGuards,
     maxRedirects,
+    warnUnmatched,
     resolveWithCodec,
     readGuardTarget,
   }
@@ -290,7 +300,11 @@ export function createRouter<TRouteMap extends object = WevuNamedRouteMap>(
     onError,
   }
 
+  registerRouterComponentGuards(router, componentGuards)
   registerRouterHistory(router, historyAdapter)
+  if (options.routeParsers) {
+    routeEnrichers.set(router, enrichRouteRecordState)
+  }
   setActiveRouter(router)
   if (syncWithNative) {
     registerInitialNavigationRunner(router, runInitialNavigation, initialNavigationTimeout, initialNavigationMode)

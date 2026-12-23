@@ -1,0 +1,14 @@
+{
+  "name": "issue-1447-web-multiselector-picker",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "wv build --platform web"
+  },
+  "dependencies": {
+    "@weapp-vite/web": "workspace:*"
+  },
+  "devDependencies": {
+    "weapp-vite": "workspace:*"
+  }
+}

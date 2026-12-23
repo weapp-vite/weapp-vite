@@ -49,7 +49,7 @@ async function collectVueHmrSequence(repoRoot: string, source: string, updates: 
   let nextUpdate: PromiseWithResolvers<StatefulHmrDevEngineUpdate> | undefined
   let sourceLoads = 0
   let phase: 'initializing' | 'baseline' | 'editing' | 'idle' = 'initializing'
-  let targetPatchAwaitingDuplicateNoop = false
+  let targetChangeObserved = false
   const fail = (error: unknown) => {
     record('engine-failure', { phase, error: trace.error(error) })
     buildError ??= error instanceof Error ? error : new Error('Vue companion native engine failed', { cause: error })
@@ -161,7 +161,7 @@ async function collectVueHmrSequence(repoRoot: string, source: string, updates: 
           return
         }
         const targetChange = result.changedFiles.some(file => path.resolve(root, file).replaceAll('\\', '/') === sourceId)
-        if (targetPatchAwaitingDuplicateNoop && targetChange && result.update.type === 'Noop') {
+        if (targetChangeObserved && targetChange && result.update.type === 'Noop') {
           record('onHmrUpdates:duplicate-target-noop')
           return
         }
@@ -171,6 +171,9 @@ async function collectVueHmrSequence(repoRoot: string, source: string, updates: 
         if (result.update.type !== 'Changed' || !queryRuntime) {
           throw new Error('Missing native change graph')
         }
+        // Windows 轮询可能在 renderPatch 尚未返回时再次报告同一目标的 Noop。
+        // 只有本次编辑已收到 Changed 才能忽略重复通知，仍须等待真实补丁。
+        targetChangeObserved = true
         queryRuntime.markStale(result.update.staleIds, result.update.gen)
         // 此夹具先生成补丁，再由 Node/browser 执行首包；预取全部图节点的工厂，传播仍由真实客户端决定。
         const query = queryRuntime.encodeHave(new Set(queryRuntime.nums.keys()), undefined, result.update.gen)
@@ -178,7 +181,6 @@ async function collectVueHmrSequence(repoRoot: string, source: string, updates: 
         if (rendered.type !== 'Patch') {
           throw new Error(`Vue fixture requires a runnable payload: ${rendered.reason}`)
         }
-        targetPatchAwaitingDuplicateNoop = true
         nextUpdate.resolve({ ...rendered, changedIds: result.update.changedIds, generation: result.update.gen, filename: `notification-${result.update.gen}.js` })
       }
       catch (error) {
@@ -269,7 +271,7 @@ async function collectVueHmrSequence(repoRoot: string, source: string, updates: 
         record('patch:coordinator-start')
         await engine.ensureCurrentBuildFinish()
         record('patch:coordinator-end', { ...await engine.getBundleState() })
-        targetPatchAwaitingDuplicateNoop = false
+        targetChangeObserved = false
         if (buildError) {
           throw buildError
         }

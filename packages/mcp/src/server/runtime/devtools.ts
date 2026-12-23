@@ -5,7 +5,16 @@ import type {
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
-import { toToolError, toToolResult } from '../../utils'
+import {
+  DESTRUCTIVE_OPEN_WORLD_TOOL_ANNOTATIONS,
+  formatJson,
+  IDEMPOTENT_MUTATING_TOOL_ANNOTATIONS,
+  MUTATING_TOOL_ANNOTATIONS,
+  READ_ONLY_TOOL_ANNOTATIONS,
+  toolResultOutputSchema,
+  toToolError,
+  toToolResult,
+} from '../../utils'
 import {
   buildUrl,
   callRequiredMethod,
@@ -47,6 +56,8 @@ export function registerDevtoolsRuntimeTools(
       ...connectionInputSchema,
       reconnect: z.boolean().optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: IDEMPOTENT_MUTATING_TOOL_ANNOTATIONS,
   }, async ({ reconnect, ...connection }) => {
     try {
       if (reconnect) {
@@ -76,6 +87,8 @@ export function registerDevtoolsRuntimeTools(
     title: 'Navigate Mini Program',
     description: '在小程序内执行 navigateTo、redirectTo、reLaunch、switchTab 或 navigateBack。',
     inputSchema: z.object(navigateSchema),
+    outputSchema: toolResultOutputSchema,
+    annotations: MUTATING_TOOL_ANNOTATIONS,
   }, async ({ path: pagePath, query, transition = 'navigateTo', waitMs, ...connection }) => {
     try {
       const result = await manager.withMiniProgram(connection, async (miniProgram) => {
@@ -126,6 +139,8 @@ export function registerDevtoolsRuntimeTools(
       ...connectionInputSchema,
       withData: z.boolean().optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async ({ withData, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
@@ -154,6 +169,8 @@ export function registerDevtoolsRuntimeTools(
     title: 'Mini Program Page Stack',
     description: '获取当前小程序页面栈。',
     inputSchema: connectionSchema,
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async (connection) => {
     try {
       const result = await manager.withMiniProgram(connection, async (miniProgram) => {
@@ -172,32 +189,67 @@ export function registerDevtoolsRuntimeTools(
 
   server.registerTool('weapp_devtools_capture', {
     title: 'Mini Program Screenshot',
-    description: '截取当前小程序视口，返回 base64，或保存到 workspaceRoot 相对 outputPath。',
+    description: '截取当前小程序视口，返回标准 image 内容块与 base64，或保存到 workspaceRoot 相对 outputPath。',
     inputSchema: z.object(screenshotSchema),
+    outputSchema: toolResultOutputSchema,
+    annotations: { ...IDEMPOTENT_MUTATING_TOOL_ANNOTATIONS, destructiveHint: true },
   }, async ({ outputPath, ...connection }) => {
     try {
-      const result = await manager.withMiniProgram(connection, async (miniProgram) => {
+      const captured = await manager.withMiniProgram(connection, async (miniProgram) => {
         const buffer = await captureMiniProgramScreenshot(
           miniProgram,
           connection.timeout ?? DEFAULT_SCREENSHOT_TIMEOUT,
         )
+        const base64 = buffer.toString('base64')
 
         if (outputPath) {
           const resolvedOutputPath = manager.resolveWorkspacePath(outputPath)
           await fs.mkdir(path.dirname(resolvedOutputPath), { recursive: true })
           await fs.writeFile(resolvedOutputPath, buffer)
           return {
-            path: resolvedOutputPath,
-            bytes: buffer.length,
+            base64,
+            result: {
+              path: resolvedOutputPath,
+              bytes: buffer.length,
+              mimeType: 'image/png' as const,
+            },
+            summary: {
+              path: resolvedOutputPath,
+              bytes: buffer.length,
+              mimeType: 'image/png' as const,
+            },
           }
         }
 
         return {
-          base64: buffer.toString('base64'),
-          bytes: buffer.length,
+          base64,
+          result: {
+            base64,
+            bytes: buffer.length,
+            mimeType: 'image/png' as const,
+          },
+          summary: {
+            bytes: buffer.length,
+            mimeType: 'image/png' as const,
+          },
         }
       })
-      return toToolResult(result)
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: formatJson(captured.summary),
+          },
+          {
+            type: 'image' as const,
+            data: captured.base64,
+            mimeType: 'image/png',
+          },
+        ],
+        structuredContent: {
+          result: captured.result,
+        },
+      }
     }
     catch (error) {
       return toToolError(error)
@@ -208,6 +260,8 @@ export function registerDevtoolsRuntimeTools(
     title: 'Call wx Method',
     description: '调用微信小程序 wx API，例如 wx.pageScrollTo。',
     inputSchema: z.object(hostApiSchema),
+    outputSchema: toolResultOutputSchema,
+    annotations: DESTRUCTIVE_OPEN_WORLD_TOOL_ANNOTATIONS,
   }, async ({ method, args, ...connection }) => {
     try {
       const result = await manager.withMiniProgram(connection, async (miniProgram) => {
@@ -232,6 +286,8 @@ export function registerDevtoolsRuntimeTools(
     inputSchema: z.object({
       clear: z.boolean().optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: MUTATING_TOOL_ANNOTATIONS,
   }, async ({ clear }) => {
     try {
       const logs = manager.getLogs()
