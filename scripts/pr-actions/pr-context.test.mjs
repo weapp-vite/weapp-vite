@@ -61,6 +61,15 @@ describe('manual PR target resolution', () => {
     }
   })
 
+  it('declares an explicit macOS path policy separately from profile paths', async () => {
+    const policy = resolvePrCheckPolicy(JSON.parse(await readFile(new URL('../../.github/pr-checks.json', import.meta.url), 'utf8')))
+    expect(policy.macosPaths).toContain('packages/ast-native/**')
+    expect(policy.macosPaths).toContain('.github/workflows/ci-pr-macos-*.yml')
+    expect(policy.macosPaths).toContain('packages/weapp-vite/src/runtime/watch/**')
+    expect(policy.macosPaths).toContain('.github/actions/**')
+    expect(policy.macosPaths).not.toContain('.github/workflows/**')
+  })
+
   it('keeps relocated contract tests inside their original CI task selection', async () => {
     const policy = resolvePrCheckPolicy(JSON.parse(await readFile(new URL('../../.github/pr-checks.json', import.meta.url), 'utf8')))
     const selected = (name, profile, file) => matchesFilters([file], profilePaths(name, profile, policy.alwaysPaths))

@@ -1,6 +1,7 @@
 {
   "alwaysPaths": [
     ".github/workflows/ci-pr.yml",
+    ".github/workflows/ci-pr-close.yml",
     ".github/workflows/reusable-*.yml",
     "$github-actions",
     ".github/scripts/*.mjs",
@@ -8,6 +9,38 @@
     ".node-version",
     ".github/verification-workload.json",
     ".github/pr-checks.json"
+  ],
+  "macosPaths": [
+    "pnpm-lock.yaml",
+    "package.json",
+    ".github/ci-toolchain.json",
+    ".github/macos-runners.json",
+    ".github/workflows/ci-pr.yml",
+    ".github/workflows/ci-pr-macos-*.yml",
+    ".github/workflows/ci-*.yml",
+    ".github/workflows/reusable-*.yml",
+    ".github/workflows/validate-*.yml",
+    ".github/workflows/release.yml",
+    ".github/actions/**",
+    ".github/scripts/ci-platforms.mjs",
+    ".github/scripts/ci-toolchain.mjs",
+    ".github/scripts/macos-pr-ci.mjs",
+    ".github/scripts/native-pr-*.mjs",
+    ".github/scripts/pr-check-policy.mjs",
+    "scripts/ci/macos-*.mjs",
+    "scripts/nativeAddonPublication/**",
+    "scripts/nativeAddonCorrectness/**",
+    "scripts/dependencyContracts/support/nativeWatcher.mjs",
+    "scripts/verify-native-addon-correctness*",
+    "packages/ast-native/**",
+    "packages/ast-native-darwin-*/**",
+    "packages/devtools-runtime/**",
+    "packages/weapp-ide-cli/**",
+    "packages/miniprogram-automator/**",
+    "packages/weapp-vite/src/runtime/watch/**",
+    "e2e/utils/devProcessCleanup/**",
+    "e2e/utils/devtoolsCli*",
+    "e2e/utils/devtoolsHostLifecycle*"
   ],
   "pathGroups": {
     "lockfile": [

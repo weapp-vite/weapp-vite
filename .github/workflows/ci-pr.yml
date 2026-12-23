@@ -7,8 +7,6 @@ on:
       - opened
       - synchronize
       - reopened
-  pull_request_target:
-    types: [closed]
   merge_group:
     types: [checks_requested]
   workflow_dispatch:
@@ -77,7 +75,7 @@ jobs:
   macos:
     name: macOS platform checks
     needs: plan
-    if: ${{ github.event_name != 'merge_group' && !fromJSON(needs.plan.outputs.pr_context).documentationOnly && fromJSON(needs.plan.outputs.pr_context).preflightStatus == 'READY' }}
+    if: ${{ github.event_name != 'merge_group' && !fromJSON(needs.plan.outputs.pr_context).documentationOnly && fromJSON(needs.plan.outputs.pr_context).macosRequired == true && fromJSON(needs.plan.outputs.pr_context).preflightStatus == 'READY' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

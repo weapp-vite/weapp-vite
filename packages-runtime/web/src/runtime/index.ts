@@ -210,6 +210,7 @@ export {
 } from './polyfill/routeRuntime/history'
 export type {
   ResolvedWebRoutingConfig,
+  WebCustomRouteValue,
   WebRouteHistoryState,
   WebRouteTarget,
   WebRoutingConfig,

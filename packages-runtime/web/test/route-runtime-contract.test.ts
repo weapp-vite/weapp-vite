@@ -459,7 +459,7 @@ describe('web route runtime orchestration', () => {
     expect(stack.entries).toEqual([expect.objectContaining({ id: 'pages/detail/index', query: { reset: '1' } })])
     runtime.syncRouting.mockClear()
     reconcile({ id: 'pages/detail/index', query: { reset: '1' } }, undefined)
-    expect(runtime.syncRouting).not.toHaveBeenCalled()
+    expect(runtime.syncRouting).toHaveBeenCalledWith(stack.entries, 'replace')
     reconcile({ id: 'pages/detail/index', query: { reset: '2' } }, undefined)
     expect(stack.entries).toEqual([expect.objectContaining({ id: 'pages/detail/index', query: { reset: '2' } })])
     reconcile({ id: 'pages/detail/index', query: {} }, undefined)

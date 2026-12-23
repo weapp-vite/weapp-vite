@@ -5,6 +5,50 @@ import { batch, computed, effect, effectScope, onScopeDispose, reactive, ref, st
 import { queueBatchCallback } from '@/reactivity/core'
 
 describe('reactivity (batch + effectScope)', () => {
+  it('can skip consumers when a compared computed result stays equal', () => {
+    const source = ref(0)
+    const stable = computed(() => source.value > 0, { equals: Object.is })
+    const values: boolean[] = []
+
+    effect(() => {
+      values.push(stable.value)
+    })
+
+    source.value = 1
+    source.value = 2
+
+    expect(values).toEqual([false, true])
+  })
+
+  it('cleans nested effects when the parent effect reruns or stops', () => {
+    const enabled = ref(true)
+    const source = ref(0)
+    let childRuns = 0
+    let parentRuns = 0
+
+    const parent = effect(() => {
+      parentRuns++
+      if (enabled.value) {
+        effect(() => {
+          void source.value
+          childRuns++
+        })
+      }
+    })
+
+    expect({ parentRuns, childRuns }).toEqual({ parentRuns: 1, childRuns: 1 })
+    enabled.value = false
+    expect({ parentRuns, childRuns }).toEqual({ parentRuns: 2, childRuns: 1 })
+
+    source.value++
+    expect(childRuns).toBe(1)
+
+    stop(parent)
+    enabled.value = true
+    source.value++
+    expect({ parentRuns, childRuns }).toEqual({ parentRuns: 2, childRuns: 1 })
+  })
+
   it('batch dedupes sync effects', () => {
     const state = reactive({ a: 0, b: 0 })
     let runs = 0

@@ -46,10 +46,10 @@ it('runs Bun CLI on all three systems against frozen workspace artifacts', async
   const platform = readWorkflowFixture('reusable-miniapp-platform.yml')
   const standard = platform.jobs['bun-cli']
   // Bun CLI 在非 PR 与手动完整诊断中运行，PR 原生触发和刷新只保留最新支持线的验证。
-  expect(standard.if).toBe(expression(`!cancelled() && needs.build.result == 'success' && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event)))`))
+  expect(standard.if).toBe(expression(`!cancelled() && (inputs.shared_build_artifact != '' || needs.build.result == 'success') && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event)))`))
   expect(standard.needs).toEqual(['build'])
   expect(standard.strategy.matrix).toEqual({ 'bun-version': bunMatrix })
-  expect(standard.with.consume_build_artifact).toBe(platform.jobs.build.with.build_artifact_name)
+  expect(standard.with.consume_build_artifact).toContain('inputs.shared_build_artifact ||')
   expect(standard.with.main_command).toContain('pnpm e2e:bun')
   const platforms = workflow.jobs['miniapp-platform'].strategy.matrix.include
   expect(platforms).toBe(expression('fromJSON(inputs.pr_context).ciToolchain.matrices.miniapp'))

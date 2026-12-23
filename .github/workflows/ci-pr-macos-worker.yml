@@ -39,18 +39,44 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node .github/scripts/macos-pr-ci.mjs worker
-  ci:
+  macos-shared-build:
     needs: plan
+    if: >-
+      ${{
+        fromJSON(needs.plan.outputs.pr_context).platformLane == 'macos' &&
+        (
+          fromJSON(needs.plan.outputs.pr_context).selections['ci'] ||
+          fromJSON(needs.plan.outputs.pr_context).selections['ci-e2e'] ||
+          fromJSON(needs.plan.outputs.pr_context).selections['ci-vite-host-consumer']
+        )
+      }}
+    name: Shared macOS workspace build
+    uses: ./.github/workflows/reusable-node-command.yml
+    with:
+      pr_context: ${{ needs.plan.outputs.pr_context }}
+      pr_profile: ${{ fromJSON(needs.plan.outputs.pr_context).selections['ci'] && 'ci' || fromJSON(needs.plan.outputs.pr_context).selections['ci-e2e'] && 'ci-e2e' || 'ci-vite-host-consumer' }}
+      runs_on: ${{ fromJSON(needs.plan.outputs.pr_context).ciToolchain.runners.macos }}
+      node_version: lts
+      timeout_minutes: 40
+      build_command: ${{ fromJSON(needs.plan.outputs.pr_context).selections['ci'] && 'pnpm build:ci:macos' || fromJSON(needs.plan.outputs.pr_context).selections['ci-e2e'] && 'pnpm build:pkgs:ci:macos' || 'pnpm exec turbo run build --filter=weapp-vite... --filter=@weapp-vite/react... --filter=rolldown-require... --filter=@mpcore/simulator...' }}
+      main_command: node --version
+      build_artifact_name: macos-pr-shared-workspace-build
+      timing_artifact_name: timing-macos-pr-shared-workspace-build
+    secrets: inherit
+  ci:
+    needs: [plan, macos-shared-build]
     if: ${{ fromJSON(needs.plan.outputs.pr_context).selections['ci'] }}
     uses: ./.github/workflows/validate-ci.yml
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
+      shared_macos_build_artifact: ${{ needs.macos-shared-build.result == 'success' && 'macos-pr-shared-workspace-build' || '' }}
   ci-e2e:
-    needs: plan
+    needs: [plan, macos-shared-build]
     if: ${{ fromJSON(needs.plan.outputs.pr_context).selections['ci-e2e'] }}
     uses: ./.github/workflows/validate-ci-e2e.yml
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
+      shared_macos_build_artifact: ${{ needs.macos-shared-build.result == 'success' && 'macos-pr-shared-workspace-build' || '' }}
   ci-create-weapp-vite:
     needs: plan
     if: ${{ fromJSON(needs.plan.outputs.pr_context).selections['ci-create-weapp-vite'] }}
@@ -71,11 +97,12 @@ jobs:
       pr_context: ${{ needs.plan.outputs.pr_context }}
       timeout_minutes: 60
   ci-vite-host-consumer:
-    needs: plan
+    needs: [plan, macos-shared-build]
     if: ${{ fromJSON(needs.plan.outputs.pr_context).selections['ci-vite-host-consumer'] }}
     uses: ./.github/workflows/validate-ci-vite-host-consumer.yml
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
+      shared_macos_build_artifact: ${{ needs.macos-shared-build.result == 'success' && 'macos-pr-shared-workspace-build' || '' }}
   ci-vscode-extension:
     needs: plan
     if: ${{ fromJSON(needs.plan.outputs.pr_context).selections['ci-vscode-extension'] }}

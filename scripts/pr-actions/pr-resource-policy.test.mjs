@@ -103,26 +103,18 @@ describe('PR resource admission before allocating runners', () => {
     expect(condition(workflow.jobs.performance.if, github)).toBe(admitted)
   })
 
-  it('uses closing a PR only to cancel its concurrency group with every job skipped', async () => {
-    const workflow = await read('ci-pr.yml')
+  it('runs only the minimal cancellation job when a PR closes', async () => {
+    const workflow = await read('ci-pr-close.yml')
     expect(workflow.on.pull_request_target).toEqual({ types: ['closed'] })
     const github = { event_name: 'pull_request_target', event: { action: 'closed' } }
-    expect(condition(workflow.jobs.approval.if, github)).toBe(false)
-    expect(workflow.jobs.plan.needs).toBe('approval')
-    for (const [name, job] of Object.entries(workflow.jobs)) {
-      if (name === 'verdict') {
-        expect(condition(job.if, github, { always: () => true, cancelled: () => false, needs: { plan: { result: 'skipped' } } })).toBe(false)
-        continue
-      }
-      if (name !== 'approval' && name !== 'plan') {
-        const needs = Array.isArray(job.needs) ? job.needs : [job.needs]
-        expect(needs).toContain('plan')
-        if (name !== 'website-preview') {
-          expect(job.needs).toBe('plan')
-        }
-      }
-      expect(job.if ?? '').not.toMatch(/always\(|cancelled\(|failure\(/u)
-    }
+    expect(workflow.jobs.close.needs).toBeUndefined()
+    expect(workflow.permissions).toEqual({})
+    expect(workflow.jobs.close.environment).toBeUndefined()
+    expect(workflow.jobs.close.steps).toEqual([{
+      name: 'Release the previous PR run',
+      run: 'echo "PR closed; active validation runs are cancelled by concurrency."',
+    }])
+    expect(condition(workflow.jobs.close.if ?? 'true', github)).toBe(true)
     const report = await read('ci-pr-status.yml')
     const closingRun = { event_name: 'workflow_run', event: { workflow_run: { name: 'feat: refine consumer skills', path: '.github/workflows/ci-pr.yml', event: 'pull_request_target', conclusion: 'success' } } }
     expect(condition(report.jobs.report.if, closingRun)).toBe(false)

@@ -1,4 +1,4 @@
-import type { ComputedGetter, ComputedSetter, WritableComputedOptions } from '../types/reactivity'
+import type { ComputedGetter, ComputedOptions, ComputedSetter, WritableComputedOptions } from '../types/reactivity'
 import type { ReactiveEffect } from './core'
 import type { Ref } from './ref'
 import { createComputedEffect, track, trigger } from './core'
@@ -6,7 +6,7 @@ import { markRaw } from './reactive'
 import { ReactiveFlags } from './reactive/shared'
 import { markAsRef } from './ref'
 
-export type { ComputedGetter, ComputedSetter, WritableComputedOptions } from '../types/reactivity'
+export type { ComputedGetter, ComputedOptions, ComputedSetter, WritableComputedOptions } from '../types/reactivity'
 
 declare const computedBrand: unique symbol
 declare const writableComputedBrand: unique symbol
@@ -32,10 +32,11 @@ export interface WritableComputedRef<T, S = T> extends BaseComputedRef<T, S> {
   value: T
 }
 
-export function computed<T>(getter: ComputedGetter<T>): ComputedRef<T>
+export function computed<T>(getter: ComputedGetter<T>, options?: ComputedOptions<T>): ComputedRef<T>
 export function computed<T>(options: WritableComputedOptions<T>): WritableComputedRef<T>
 export function computed<T>(
   getterOrOptions: ComputedGetter<T> | WritableComputedOptions<T>,
+  options: ComputedOptions<T> = {},
 ): ComputedRef<T> | WritableComputedRef<T> {
   let getter: ComputedGetter<T>
   let setter: ComputedSetter<T>
@@ -47,11 +48,14 @@ export function computed<T>(
     }
   }
   else {
-    getter = (getterOrOptions as WritableComputedOptions<T>).get
-    setter = (getterOrOptions as WritableComputedOptions<T>).set
+    const computedOptions = getterOrOptions as WritableComputedOptions<T>
+    getter = computedOptions.get
+    setter = computedOptions.set
+    options = computedOptions
   }
   let value: T
   let dirty = true
+  const equals = options.equals
   let runner: ReactiveEffect<T>
   const obj: any = {
     get value() {
@@ -74,8 +78,18 @@ export function computed<T>(
     lazy: true,
     scheduler: () => {
       if (!dirty) {
-        dirty = true
-        trigger(obj, 'value')
+        if (!equals) {
+          dirty = true
+          trigger(obj, 'value')
+          return
+        }
+        const previousValue = value
+        const nextValue = runner()
+        value = nextValue
+        dirty = false
+        if (!equals(previousValue, nextValue)) {
+          trigger(obj, 'value')
+        }
       }
     },
   })

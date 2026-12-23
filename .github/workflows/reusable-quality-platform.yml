@@ -34,6 +34,10 @@ on:
         type: boolean
         required: false
         default: false
+      shared_build_artifact:
+        type: string
+        required: false
+        default: ''
 permissions:
   contents: read
   actions: read
@@ -49,7 +53,8 @@ jobs:
       runs_on: ${{ inputs.runs_on }}
       node_version: '${{ inputs.node_version }}'
       timeout_minutes: ${{ inputs.run_weapi_compat && 60 || 40 }}
-      build_command: ${{ inputs.build_command }}
+      build_command: ${{ inputs.shared_build_artifact == '' && inputs.build_command || '' }}
+      consume_build_artifact: ${{ inputs.shared_build_artifact }}
       e2e_native_tools: true
       main_command: |
         ${{ inputs.run_coverage && 'node scripts/coverageShards/index.mjs plan --shards=4 --output=.tmp/coverage-plan/plan.json' || 'node --version' }}
@@ -79,7 +84,7 @@ jobs:
             @weapp-core/api/reports/api-compat \
             packages-runtime/weapi/types/index.d.ts
         fi
-      build_artifact_name: quality-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-build
+      build_artifact_name: ${{ inputs.shared_build_artifact == '' && format('quality-{0}-node-{1}-build', inputs.runs_on, inputs.node_version) || '' }}
       artifact_name: ${{ inputs.run_coverage && format('coverage-plan-{0}-node-{1}', inputs.runs_on, inputs.node_version) || '' }}
       artifact_path: .tmp/coverage-plan
       timing_artifact_name: timing-quality-build-${{ inputs.runs_on }}-${{ inputs.node_version }}
@@ -100,7 +105,7 @@ jobs:
       timing_artifact_name: timing-lint-${{ inputs.runs_on }}-${{ inputs.node_version }}
     secrets: inherit
   contracts:
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && (inputs.shared_build_artifact != '' || needs.build.result == 'success') }}
     name: Dependency contracts
     needs:
       - build
@@ -112,7 +117,7 @@ jobs:
       runs_on: ${{ inputs.runs_on }}
       node_version: '${{ inputs.node_version }}'
       timeout_minutes: 40
-      consume_build_artifact: quality-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-build
+      consume_build_artifact: ${{ inputs.shared_build_artifact || format('quality-{0}-node-{1}-build', inputs.runs_on, inputs.node_version) }}
       main_command: |-
         pnpm test:dependency-contracts
         if [[ '${{ inputs.runs_on }}' == 'ubuntu-latest' ]]; then
@@ -126,7 +131,7 @@ jobs:
     name: Public type contracts
     needs:
       - build
-    if: ${{ !cancelled() && needs.build.result == 'success' && (inputs.run_types) }}
+    if: ${{ !cancelled() && (inputs.shared_build_artifact != '' || needs.build.result == 'success') && (inputs.run_types) }}
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       e2e_exclude_projects: ${{ inputs.e2e_exclude_projects }}
@@ -135,7 +140,7 @@ jobs:
       runs_on: ${{ inputs.runs_on }}
       node_version: '${{ inputs.node_version }}'
       timeout_minutes: 40
-      consume_build_artifact: quality-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-build
+      consume_build_artifact: ${{ inputs.shared_build_artifact || format('quality-{0}-node-{1}-build', inputs.runs_on, inputs.node_version) }}
       build_artifact_scope: packages/weapp-vite,packages-runtime/wevu,mpcore/packages/simulator
       main_command: node scripts/ciTypes.mjs
       artifact_name: type-contracts-plan-${{ inputs.runs_on }}-node-${{ inputs.node_version }}
@@ -146,7 +151,7 @@ jobs:
     name: Frozen template corpus, fuzz and source coverage
     needs:
       - build
-    if: ${{ !cancelled() && needs.build.result == 'success' && inputs.runs_on == 'ubuntu-latest' }}
+    if: ${{ !cancelled() && (inputs.shared_build_artifact != '' || needs.build.result == 'success') && inputs.runs_on == 'ubuntu-latest' }}
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       e2e_exclude_projects: ${{ inputs.e2e_exclude_projects }}
@@ -155,7 +160,7 @@ jobs:
       runs_on: ${{ inputs.runs_on }}
       node_version: '${{ inputs.node_version }}'
       timeout_minutes: 60
-      consume_build_artifact: quality-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-build
+      consume_build_artifact: ${{ inputs.shared_build_artifact || format('quality-{0}-node-{1}-build', inputs.runs_on, inputs.node_version) }}
       build_artifact_scope: packages/wxml
       install_playwright: true
       main_command: |-
@@ -170,7 +175,7 @@ jobs:
     name: Coverage shard ${{ matrix.shard }}
     needs:
       - build
-    if: ${{ !cancelled() && needs.build.result == 'success' && (inputs.run_coverage) }}
+    if: ${{ !cancelled() && (inputs.shared_build_artifact != '' || needs.build.result == 'success') && (inputs.run_coverage) }}
     strategy:
       fail-fast: false
       matrix:
@@ -187,7 +192,7 @@ jobs:
       runs_on: ${{ inputs.runs_on }}
       node_version: '${{ needs.build.outputs.node_version }}'
       timeout_minutes: 40
-      consume_build_artifact: quality-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-build
+      consume_build_artifact: ${{ inputs.shared_build_artifact || format('quality-{0}-node-{1}-build', inputs.runs_on, inputs.node_version) }}
       consume_aux_artifact: coverage-plan-${{ inputs.runs_on }}-node-${{ inputs.node_version }}
       e2e_native_tools: true
       aux_artifact_path: .tmp/coverage-plan
@@ -203,7 +208,7 @@ jobs:
     needs:
       - build
       - coverage
-    if: ${{ !cancelled() && inputs.run_coverage && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && inputs.run_coverage && (inputs.shared_build_artifact != '' || needs.build.result == 'success') }}
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 15
     env:
@@ -223,7 +228,7 @@ jobs:
           install-dependencies: 'false'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: quality-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-build
+          name: ${{ inputs.shared_build_artifact || format('quality-{0}-node-{1}-build', inputs.runs_on, inputs.node_version) }}
           path: .
       - uses: ./.github/actions/install-workspace-deps
       - name: Verify restored workspace identity after the single complete install

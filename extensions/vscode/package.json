@@ -891,7 +891,7 @@
     "@babel/traverse": "catalog:",
     "@types/node": "catalog:",
     "@types/vscode": "^1.150.0",
-    "@vscode/test-electron": "^3.1.0",
+    "@vscode/test-electron": "^4.0.0",
     "@weapp-vite/ast": "workspace:*",
     "@weapp-vite/language-service": "workspace:*",
     "@weapp-vite/oxfmt": "workspace:*",

@@ -50,6 +50,25 @@ describe('runtime: app helpers', () => {
     expect(computedRefs.count.value).toBe(1)
   })
 
+  it('does not notify runtime consumers when a computed result stays equal', () => {
+    const state = reactive({ count: 0 })
+    const { computedRefs, computedProxy, createTrackedComputed } = createComputedAccessors({
+      includeComputed: true,
+      setDataStrategy: 'patch',
+    })
+    const runs: number[] = []
+
+    computedRefs.isPositive = createTrackedComputed('isPositive', () => state.count > 0)
+    effect(() => {
+      runs.push((computedProxy as any).isPositive ? 1 : 0)
+    })
+
+    state.count = 1
+    state.count = 2
+
+    expect(runs).toEqual([0, 1])
+  })
+
   it('invalidates runtime computed values before batch consumers', () => {
     const state = reactive({ alternate: false, primary: 0, secondary: 0 })
     const { computedRefs, computedProxy, createTrackedComputed } = createComputedAccessors({

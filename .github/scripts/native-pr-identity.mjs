@@ -64,6 +64,7 @@ export function validateNativeContextShape(context) {
     && ['headRef', 'baseRef', 'headRepository'].every(key => typeof context[key] === 'string' && context[key])
     && ['headSha', 'baseSha', 'driverSha', 'checkoutSha'].every(key => /^[a-f\d]{40}$/u.test(context[key] ?? ''))
     && typeof context.selections === 'object' && context.selections
+    && (context.macosRequired === undefined || typeof context.macosRequired === 'boolean')
   const ordinaryPr = isNativePrContext(context) && context.isPr === true
     && positive(context.prNumber) && context.checkoutMode === 'merge'
     && (context.event === 'pull_request' ? context.checkoutSha === context.driverSha : true)

@@ -288,6 +288,9 @@ const githubIssuesRouteGroups: Record<string, string[]> = {
     'pages/slot-flex-layout/**',
     'pages/slot-tag-form/**',
   ],
+  'github-issues.runtime.wevu-reactivity.test.ts': [
+    'pages/issue-404/**',
+  ],
   'github-issues.runtime.miniprogram-computed.test.ts': [
     'subpackages/issue-466-computed/**',
   ],

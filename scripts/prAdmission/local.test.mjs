@@ -195,7 +195,7 @@ describe('offline PR admission contract', () => {
       else {
         delete target.needs
       }
-    })).toContainEqual(expect.objectContaining({ name: job === 'approval' ? '审批为唯一根任务' : job === 'plan' ? '冻结目标等待审批' : `${job} 等待冻结目标` }))
+    })).toContainEqual(expect.objectContaining({ name: job === 'approval' ? '审批任务不依赖其他任务' : job === 'plan' ? '冻结目标等待审批' : `${job} 等待冻结目标` }))
   })
 
   it('rejects an independent root job even if it is not registered as a validation', () => {
@@ -459,14 +459,16 @@ describe('offline PR admission contract', () => {
     expect(checks).toContainEqual(expect.objectContaining({ name: expected }))
   })
 
-  it('keeps closing a PR as a cancellation event with no independent work', () => {
+  it('keeps closing a PR as a minimal cancellation event', () => {
     expect(failures(({ workflows }) => {
-      workflows['ci-pr.yml'].on.pull_request_target.types.push('opened')
-      workflows['ci-pr.yml'].jobs.approval.if = 'true'
-    })).toEqual(expect.arrayContaining([
-      expect.objectContaining({ name: '原生触发事件' }),
-      expect.objectContaining({ name: '关闭事件跳过审批' }),
-    ]))
+      workflows['ci-pr-close.yml'].jobs.close.steps.push({ run: 'gh pr close 42' })
+    })).toContainEqual(expect.objectContaining({ name: '关闭事件不访问仓库内容或执行候选代码' }))
+    expect(failures(({ workflows }) => {
+      workflows['ci-pr.yml'].on.pull_request_target = { types: ['closed'] }
+    })).toContainEqual(expect.objectContaining({ name: '原生触发事件' }))
+    expect(failures(({ workflows }) => {
+      workflows['ci-pr-close.yml'].concurrency['cancel-in-progress'] = false
+    })).toContainEqual(expect.objectContaining({ name: '关闭 workflow 复用 PR 并发组取消旧运行' }))
   })
 
   it('rejects an explicit success condition that can still bypass a skipped approval', () => {

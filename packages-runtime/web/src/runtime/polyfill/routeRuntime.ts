@@ -119,6 +119,7 @@ function reconcileWebRoute(target: WebRouteTarget | undefined, state: WebRouteHi
     if (current?.id === target.id
       && Object.keys(current.query).length === Object.keys(target.query).length
       && Object.entries(target.query).every(([key, value]) => current.query[key] === value)) {
+      syncWebRouting(pageStack.entries, 'replace')
       return
     }
     if (getTabBarPagePaths().has(target.id)) {

@@ -17,6 +17,10 @@ on:
         type: string
         required: false
         default: full
+      shared_macos_build_artifact:
+        required: false
+        type: string
+        default: ''
 permissions:
   contents: read
   pull-requests: read
@@ -286,9 +290,10 @@ jobs:
       runs_on: ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
       node_version: lts
       timeout_minutes: 40
-      build_command: pnpm build:pkgs:ci
+      build_command: ${{ inputs.shared_macos_build_artifact == '' && 'pnpm build:pkgs:ci' || '' }}
+      consume_build_artifact: ${{ inputs.shared_macos_build_artifact }}
       main_command: node --version
-      build_artifact_name: e2e-workspace-macos-weapp-build
+      build_artifact_name: ${{ inputs.shared_macos_build_artifact == '' && 'e2e-workspace-macos-weapp-build' || '' }}
     secrets: inherit
   miniapp-platform-build-gate:
     if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
@@ -332,7 +337,7 @@ jobs:
       build_artifact_name: miniapp-${{ matrix.os }}-node-${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}-weapp-build
     secrets: inherit
   web-e2e-baseline-pr:
-    if: ${{ fromJSON(inputs.pr_context).platformLane != 'non-macos' && !cancelled() && needs.e2e-workspace-build-macos.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
+    if: ${{ fromJSON(inputs.pr_context).platformLane != 'non-macos' && !cancelled() && (inputs.shared_macos_build_artifact != '' || needs.e2e-workspace-build-macos.result == 'success') && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
     name: Web E2E Baseline (Node lts)
     needs: e2e-workspace-build-macos
     uses: ./.github/workflows/reusable-node-command.yml
@@ -343,7 +348,7 @@ jobs:
       runs_on: ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
       node_version: lts
       timeout_minutes: 35
-      consume_build_artifact: e2e-workspace-macos-weapp-build
+      consume_build_artifact: ${{ inputs.shared_macos_build_artifact || 'e2e-workspace-macos-weapp-build' }}
       main_command: pnpm e2e:web
       install_playwright: true
       artifact_name: web-runtime-visual-pr
@@ -462,6 +467,7 @@ jobs:
       runs_on: ${{ matrix.os }}
       node_version: '${{ matrix.node-version }}'
       build_command: ${{ matrix.build-command }}
+      shared_build_artifact: ${{ matrix.os == fromJSON(inputs.pr_context).ciToolchain.runners.macos && inputs.shared_macos_build_artifact || '' }}
       mode: ${{ fromJSON(inputs.pr_context).isPr && 'pr' || 'full' }}
       exclude_projects: ${{ inputs.exclude-e2e-projects }}
     secrets: inherit

@@ -36,6 +36,9 @@ const WeapiCompatibilityCatalog = defineAsyncComponent(
 const WeapiReference = defineAsyncComponent(
   () => import('../components/WeapiReference.vue'),
 )
+const WevuExtensions = defineAsyncComponent(
+  () => import('../components/WevuExtensions.vue'),
+)
 const WevuApiReference = defineAsyncComponent(
   () => import('../components/WevuApiReference.vue'),
 )
@@ -63,6 +66,7 @@ export default {
     app.component('WeapiReference', WeapiReference)
     app.component('WevuApiReference', WevuApiReference)
     app.component('TlaStatechartExplorer', TlaStatechartExplorer)
+    app.component('WevuExtensions', WevuExtensions)
   },
   setup() {
     const route = useRoute()

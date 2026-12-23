@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
 import { collectContracts, readManifest } from '../publicTypeTestCoverage/contracts'
 import { workspaceTypeTestPackages } from '../turboCacheContract/fixture'
-import { frozenJobCondition, readWorkflowFixture } from '../workflowFixture.mjs'
+import { readWorkflowFixture } from '../workflowFixture.mjs'
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
@@ -68,6 +68,7 @@ const packages: readonly (readonly [directory: string, build: string, check: str
   ['packages/weapp-vite', '', weappViteContracts],
   ['packages/wxml', 'build', standardContracts],
   ['packages-runtime/a2ui', 'build', standardContracts, false, false, false, false, 'pnpm run test:types:consumer'],
+  ['packages-runtime/bloub', '', standardContracts],
   ['packages-runtime/echarts', 'build', 'tsd --typings types/index.d.ts --files "test-d/**/*.test-d.ts"'],
   ['packages-runtime/glass-easel-web-adapter', 'build', 'tsd --typings dist/index.d.mts --files test-d/public-api.test-d.ts'],
   ['packages-runtime/i18n', 'build', standardContracts, false, true, false, true],
@@ -271,7 +272,7 @@ describe('public type tests in CI', () => {
     // eslint-disable-next-line no-template-curly-in-string -- 校验 GitHub Actions 表达式原文。
     expect(job?.with?.run_types).toBe('${{ matrix.run_types }}')
     const platform = readWorkflowFixture('reusable-quality-platform.yml') as Workflow
-    expect(platform.jobs.types?.if).toBe(frozenJobCondition('inputs.run_types', 'ci', ['build']))
+    expect(platform.jobs.types?.if).toBe(`$${'{{'} !cancelled() && (inputs.shared_build_artifact != '' || needs.build.result == 'success') && (inputs.run_types) }}`)
     expect(platform.jobs.types?.with?.main_command).toBe('node scripts/ciTypes.mjs')
     const reusable = parse(await readFile(path.join(root, '.github/workflows/reusable-node-command.yml'), 'utf8')) as Workflow
     const steps = Object.values(reusable.jobs).flatMap(entry => entry.steps ?? [])

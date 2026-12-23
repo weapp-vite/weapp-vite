@@ -39,9 +39,9 @@ versioning:
     storage: repository
 
 catalog:
-  '@ai-sdk/anthropic': 4.0.126
-  '@ai-sdk/openai': 4.0.142
-  '@ai-sdk/openai-compatible': 3.0.110
+  '@ai-sdk/anthropic': 4.0.127
+  '@ai-sdk/openai': 4.0.143
+  '@ai-sdk/openai-compatible': 3.0.111
   '@babel/core': ^8.1.9
   '@babel/generator': ^8.1.9
   '@babel/parser': ^8.1.9
@@ -89,11 +89,11 @@ catalog:
   '@vue/runtime-core': ^3.5.48
   '@vue/language-core': ~3.4.4
   '@weapp-tailwindcss/engine': 0.1.10
-  '@wot-ui/ui': 2.5.1
-  ai: 7.1.16
+  '@wot-ui/ui': 2.6.0
+  ai: 7.1.18
   antd-mini: ^3.4.3
   autoprefixer: ^10.7.1
-  axios: ^1.22.0
+  axios: ^1.23.0
   bundle-require: ^5.1.0
   cac: ^7.1.1
   cheerio: ^1.2.0
@@ -121,13 +121,13 @@ catalog:
   happy-dom: ^21.0.4
   htmlparser2: ^12.0.0
   lodash: ^4.18.1
-  lru-cache: ^11.6.4
-  magic-string: ^1.5.2
+  lru-cache: ^11.6.6
+  magic-string: ^1.5.3
   merge: ^2.1.1
   miniprogram-api-typings: ^5.3.2
   miniprogram-computed: ^9.0.0
   obug: ^3.0.0
-  oxc-parser: ^0.163.0
+  oxc-parser: ^0.164.0
   oxc-walker: ^1.1.1
   pathe: ^2.0.3
   picocolors: ^1.1.1
@@ -143,7 +143,7 @@ catalog:
   sass-embedded: ^1.109.0
   semver: ^7.8.6
   sharp: ^0.35.6
-  shiki: ^4.7.0
+  shiki: ^4.8.2
   socket.io: ^4.8.4
   stylelint: ^18.2.0
   socket.io-client: ^4.8.4
@@ -152,7 +152,7 @@ catalog:
   tailwindcss: ^4.3.5
   tdesign-miniprogram: ^1.18.1
   tinyexec: ^1.6.0
-  ts-morph: ^28.0.0
+  ts-morph: ^29.1.0
   tsd: ^0.33.0
   tsdown: 0.23.11
   tslib: ^2.9.1

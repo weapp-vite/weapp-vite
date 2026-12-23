@@ -28,7 +28,7 @@ export function assertNativePrVerdict(context, needs, profiles) {
   validateNativeContextShape(context)
   assert(record(profiles) && Object.keys(profiles).length > 0, 'Invalid native PR profiles')
   const names = Object.keys(profiles)
-  assert(names.every(name => !['approval', 'plan', 'documentation', 'verdict'].includes(name)), 'Invalid native PR profile job ID')
+  assert(names.every(name => !['approval', 'plan', 'macos', 'documentation', 'verdict'].includes(name)), 'Invalid native PR profile job ID')
   const deferred = parseDeferredJobs(context.deferredJobs, profiles)
   assert(record(context.selections), 'Invalid frozen profile selections')
   assert.deepEqual(sortedKeys(context.selections), [...names].sort(), 'Incomplete or unknown frozen profile selections')
@@ -37,14 +37,18 @@ export function assertNativePrVerdict(context, needs, profiles) {
   const selected = names.filter(name => context.selections[name])
   assert(context.documentationOnly ? selected.length === 0 : selected.length > 0, 'Frozen snapshot must select profiles or documentation only')
   assert(record(needs), 'Invalid native PR job results')
-  assert.deepEqual(sortedKeys(needs), ['approval', 'plan', ...names, 'documentation'].sort(), 'Incomplete or unknown native PR job results')
+  const jobs = ['approval', 'plan', 'macos', ...names, 'documentation']
+  assert.deepEqual(sortedKeys(needs), [...jobs].sort(), 'Incomplete or unknown native PR job results')
   const results = {}
-  for (const name of ['approval', 'plan', ...names, 'documentation']) {
+  for (const name of jobs) {
     assert(record(needs[name]), `Invalid native PR job result: ${name}`)
     results[name] = needs[name].result
   }
   assert.equal(results.approval, 'success', 'Native PR job approval must be success')
   assert.equal(results.plan, 'success', 'Native PR job plan must be success')
+  // 合并组直接在完整平台矩阵执行，文档路由也不启动独立 macOS lane。
+  const macos = context.documentationOnly || context.event === 'merge_group' || context.macosRequired === false ? 'skipped' : 'success'
+  assert.equal(results.macos, macos, `Native PR job macos must be ${macos}`)
   const documentation = context.documentationOnly ? 'success' : 'skipped'
   assert.equal(results.documentation, documentation, `Native PR job documentation must be ${documentation}`)
   // 只有后置任务会因上游失败被跳过；前置任务一旦被选中就必须真的成功，跳过会掩盖失败。
@@ -62,7 +66,7 @@ export function assertNativePrVerdict(context, needs, profiles) {
 
 /** 按层级汇总本轮结果，让读者直接看出前置检查是否全部真实执行。 */
 function tierSummary(needs, profiles, deferred) {
-  const group = tier1 => Object.keys(profiles)
+  const group = tier1 => ['macos', ...Object.keys(profiles)]
     .filter(name => deferred.has(name) !== tier1)
     .map(name => `${name}=${needs[name].result}`)
     .join(', ')

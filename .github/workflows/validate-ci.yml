@@ -9,6 +9,10 @@ on:
       pr_context:
         required: true
         type: string
+      shared_macos_build_artifact:
+        required: false
+        type: string
+        default: ''
 permissions:
   contents: read
   actions: read
@@ -33,6 +37,7 @@ jobs:
       run_types: ${{ matrix.run_types }}
       run_coverage: ${{ matrix.run_coverage }}
       run_weapi_compat: ${{ matrix.run_weapi_compat }}
+      shared_build_artifact: ${{ matrix.os == fromJSON(inputs.pr_context).ciToolchain.runners.macos && inputs.shared_macos_build_artifact || '' }}
     secrets: inherit
   build-release-pr:
     if: ${{ !cancelled() && fromJSON(inputs.pr_context).platformLane != 'macos' && fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version') }}

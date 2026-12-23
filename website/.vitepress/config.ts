@@ -361,6 +361,8 @@ const wevuExtensionItems: DefaultTheme.SidebarItem[] = [
   { text: '@wevu/hooks', link: '/packages/wevu-hooks' },
   { text: '@wevu/echarts', link: '/packages/wevu-echarts' },
   { text: '@wevu/pixijs', link: '/packages/wevu-pixijs' },
+  { text: '@wevu/a2ui（实验）', link: '/packages/wevu-a2ui' },
+  { text: '@wevu/bloub', link: '/packages/wevu-bloub' },
 ]
 
 const packagesSidebarItems: DefaultTheme.SidebarItem[] = [
@@ -374,7 +376,7 @@ const packagesSidebarItems: DefaultTheme.SidebarItem[] = [
   },
   {
     text: '工程与交付',
-    collapsed: false,
+    collapsed: true,
     items: [
       { text: 'weapp-ide-cli', link: '/packages/weapp-ide-cli' },
       { text: 'rolldown-require', link: '/packages/rolldown-require/index.zh' },
@@ -406,7 +408,6 @@ const packagesSidebarItems: DefaultTheme.SidebarItem[] = [
     collapsed: false,
     items: [
       { text: '@wevu/compiler', link: '/packages/wevu-compiler' },
-      { text: '@wevu/a2ui（实验）', link: '/packages/wevu-a2ui' },
       { text: '@wevu/json-render（实验）', link: '/packages/wevu-json-render' },
       { text: '@wevu/json-render-components', link: '/packages/wevu-json-render-components' },
       { text: '@wevu/query', link: '/packages/wevu-query' },
