@@ -61,6 +61,7 @@ it('downloads the stable run artifact and never scans workspace versions as a fa
   })
   expect(sync.env).toEqual({ REPO_RELEASE_PUBLISH_SUMMARY: `${expression('runner.temp')}/confirmed-release/pnpm-publish-summary.json` })
   expect(retry.if).toContain('failure()')
+  expect(retry.env).toEqual({ WORKFLOW_RUN_ID: expression('github.run_id') })
   expect(retry.run).toContain('REPO_RELEASE_PUBLISH_SUMMARY=<downloaded-summary> pnpm release:sync-npmmirror')
   expect(retry.run).not.toContain('release ci')
 })
@@ -74,7 +75,7 @@ it.skipIf(process.platform === 'win32')('preserves the exact summary and retry i
     const published = JSON.stringify({ publishedPackages: [{ name: '@fixture/confirmed', version: '1.2.3' }] })
     await writeFile(summary, published)
     await writeFile(path.join(directory, 'pnpm'), '#!/bin/sh\nprintf "%s" "$REPO_RELEASE_PUBLISH_SUMMARY" > "$FIXTURE_TRACE"\nexit 124\n', { mode: 0o755 })
-    const env = { ...process.env, PATH: `${directory}${path.delimiter}${process.env.PATH}`, REPO_RELEASE_PUBLISH_SUMMARY: summary, GITHUB_STEP_SUMMARY: stepSummary, FIXTURE_TRACE: trace }
+    const env = { ...process.env, PATH: `${directory}${path.delimiter}${process.env.PATH}`, REPO_RELEASE_PUBLISH_SUMMARY: summary, GITHUB_STEP_SUMMARY: stepSummary, FIXTURE_TRACE: trace, WORKFLOW_RUN_ID: '123' }
     expect(spawnSync('bash', ['-euc', sync.run!], { env }).status).toBe(124)
     expect(await readFile(trace, 'utf8')).toBe(summary)
     expect(await readFile(summary, 'utf8')).toBe(published)

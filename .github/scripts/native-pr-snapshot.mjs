@@ -6,6 +6,40 @@ const fullSha = value => typeof value === 'string' && /^[a-f\d]{40}$/u.test(valu
 const positive = value => Number.isSafeInteger(value) && value > 0
 const fileStatuses = new Set(['added', 'modified', 'removed', 'renamed', 'copied', 'changed', 'unchanged'])
 
+/** 从 GitHub merge_group 事件冻结队列整体的 base、head 和 checkout。 */
+export function resolveMergeGroupContext({ repository, runId, runAttempt = 1, driverSha, event }) {
+  const group = event?.merge_group
+  assert(group && typeof group === 'object', 'Expected a merge_group event')
+  const baseSha = group.base_sha
+  const headSha = group.head_sha ?? driverSha
+  const baseRef = group.base_ref
+  const headRef = group.head_ref
+  const queueRef = event?.ref
+  assert(positive(Number(runId)) && positive(Number(runAttempt))
+    && /^[a-f\d]{40}$/u.test(baseSha ?? '') && /^[a-f\d]{40}$/u.test(headSha ?? '')
+    && headSha === driverSha && typeof baseRef === 'string' && baseRef
+    && typeof headRef === 'string' && headRef && typeof queueRef === 'string' && queueRef, 'Invalid merge_group identity')
+  return {
+    schemaVersion: 1,
+    repository,
+    runId: String(runId),
+    runAttempt: Number(runAttempt),
+    driverSha,
+    event: 'merge_group',
+    isPr: false,
+    shouldRun: true,
+    prNumber: null,
+    headSha,
+    baseSha,
+    headRef,
+    baseRef,
+    headRepository: repository,
+    checkoutSha: headSha,
+    checkoutMode: 'merge-group',
+    queueRef,
+  }
+}
+
 /** 普通 PR 只验证本轮已批准的 merge，不用审批后的可变主线重新分配目标。 */
 export async function resolveNativeSnapshotContext({ repository, runId, runAttempt = 1, driverSha, event }, get) {
   const pull = event?.pull_request

@@ -1,7 +1,7 @@
 {
   "name": "@mpcore/simulator-web-demo",
   "type": "module",
-  "version": "0.0.25",
+  "version": "0.0.26",
   "private": true,
   "scripts": {
     "dev": "vite",
@@ -18,9 +18,9 @@
   "devDependencies": {
     "@iconify-json/mdi": "catalog:",
     "@iconify/tailwind4": "catalog:",
-    "@shikijs/engine-javascript": "^4.6.1",
-    "@shikijs/langs": "^4.6.1",
-    "@shikijs/themes": "^4.6.1",
+    "@shikijs/engine-javascript": "^4.7.0",
+    "@shikijs/langs": "^4.7.0",
+    "@shikijs/themes": "^4.7.0",
     "@tailwindcss/vite": "catalog:",
     "@vitejs/plugin-vue": "catalog:",
     "shiki": "catalog:",

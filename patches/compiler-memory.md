@@ -1,19 +1,19 @@
 # 官方编译依赖的生命周期与资源验收
 
-当前工作区使用官方 Vite `8.4.4` 和 Rolldown `1.5.0`，Vite 保留
-`patches/vite@8.4.4.patch` 的 watcher ready 计数修正，Rolldown 没有补丁。
-Vite+ `1.11.0` 使用独立的 `@voidzero-dev/vite-plus-core@8.4.4000` 和 Vitest `5.1.2`；
+当前工作区使用官方 Vite `8.4.5` 和 Rolldown `1.5.1`，Vite 保留
+`patches/vite@8.4.5.patch` 的 watcher ready 计数修正，Rolldown 没有补丁。
+Vite+ `1.11.1` 使用独立的 `@voidzero-dev/vite-plus-core@8.4.4001` 和 Vitest `5.1.2`；
 内置引擎与工作区依赖分别核对实际解析入口和版本。
-本说明不代表本轮产品验证、正式资源验收、跨平台矩阵或真实微信 IDE 验收已经通过。
+本说明不代表跨平台矩阵或真实微信 IDE 验收已经通过。
 
 ## 交付范围
 
 发布的 `weapp-vite` 继续加载外部官方 `vite` / `rolldown`。此前仅由工作区 pnpm 应用的补丁
 不会自动传递给普通 npm 消费者，现已移除，不能再据此宣称独立安装获得了相同内存修复。
 
-当前仅保留 Vite `8.4.4` 的 ready 计数补丁。Chokidar `6.0.0` 旧补丁已移除，
+当前仅保留 Vite `8.4.5` 的 ready 计数补丁。Chokidar `6.0.0` 旧补丁已移除，
 Chokidar 与 `readdirp` 仍由 `weapp-vite` 的 `alwaysBundle` 打入发布 JavaScript，监听生命周期由产品 owner 管理。
-Vite 补丁仅作用于 pnpm 工作区，不会自动修改消费者安装的对应依赖。plugin-vue `6.1.1`
+Vite 补丁仅作用于 pnpm 工作区，不会自动修改消费者安装的对应依赖。plugin-vue `6.1.2`
 已原生提供 Oxc 配置与 watcher 上下文，旧补丁已移除。
 Vitest `5.1.2` 已包含原磁盘缓存文本读取修正，对应补丁已移除，冷、暖缓存错误回归继续保留。
 各补丁用途与发布消费检查见[补丁说明](./README.md)。
@@ -49,8 +49,8 @@ pnpm test:dependency-contracts
 
 PR #1294 按用户授权引入两项临时验收例外：Web optimizer 关闭残留，以及连续构建的正式资源验收。
 这两项没有修复，也不记录为通过。例外随默认门禁持续生效至显式移除，不因 PR 合并自动结束；
-2026-12-16 已在 Vite `8.4.4` / Rolldown `1.5.0` 配对上重跑完整 Web optimizer 诊断，关闭扫描仍留下 `deps_temp_*` 缓存；
-因此 Web optimizer 例外重新限定到该精确配对，不自动扩展到 Vite+ 独立内置引擎。
+2026-12-21 已在 Vite `8.4.5` / Rolldown `1.5.1` 配对上重跑完整 Web optimizer 诊断，关闭扫描仍留下 `deps_temp_*` 缓存；
+立即关闭和等待 requests idle 后关闭均复现该缺陷，fixture 与租约收尾已确认。按本轮授权，Web optimizer 例外重新限定到该精确配对，不自动扩展到 Vite+ 独立内置引擎。
 更换依赖版本时，必需入口明确失败，必须重新评审或移除例外，不能沿用旧版本的接受记录。
 其他 CI、coverage、产品断言、审查及真实 IDE 门禁不因此获得豁免。
 
@@ -67,7 +67,7 @@ Vite 原六项完整产品清单保留为 `hooks`、`resolver`、`mini-optimizer
 - 通过实际文件保存观察多个监听 owner、独立原生 listener、两种关闭顺序和幸存者交付。
 - 观察缺失 env/public 目录下的首次保存，以及重启后立即保存、新 owner 登记与旧 owner 停止回调。
 
-当前官方 Vite `8.4.4` 的 Web scanner 关闭仍有真实失败：扫描尚在执行时请求关闭，
+当前官方 Vite `8.4.5` 的 Web scanner 关闭仍有真实失败：扫描尚在执行时请求关闭，
 扫描结束后会留下新建的 `deps_temp_*` 缓存。立即关闭和先等待公开 requests idle 再关闭均保留
 严格的缓存清空断言；完整产品诊断失败仍非零退出。命令名中的 `diagnose` 只表示验收职责调整，
 没有把该公开产品缺陷重新分类为内部实现差异，也不能以额外调用一次 `close()` 宣称修复。
@@ -144,9 +144,9 @@ pnpm diagnose:dependency-internals
 - 两组 profiling off/on 按 off/on/on/off 串行执行；默认开销预算为 5%，不放宽正式 workflow 的配置。
 
 用户已接受将该项从当前候选的发布必需验收中豁免，手动资源 workflow、原始失败断言和以上门限保持不变。
-已完成的 classic 首轮仍为失败，完整 off/on/on/off、stateful 及完整资源矩阵尚未通过；
-不得把未执行部分写成通过，也不得用例外声称内存增长已修复。退出例外前须在重新评审的依赖组合上，
-完成原资源矩阵并满足原门限；仅提高版本或补跑一次局部场景不足以解除这一边界。
+在候选 `13ae1da0cca35c84f31de0b7d9f193fdbe4b14b1` 上，使用外层机器租约、冻结依赖和独立构建产物完成了 classic 资源序列。15 个检查点通过，RSS、heap、进程树、watcher、engine、转换调用、输出文件和 GC 趋势均稳定。随后完成两组 classic off/on/on/off，profiling 开销分别为 -1.45% 和 -0.79%，汇总 -1.12%，低于 5% 门槛。stateful 512 页、14 轮序列也通过，资源门槛保持稳定。
+
+此前未经过外层机器租约的 classic 观察仍保留为无效样本，曾出现 GC 次数趋势增长，不能作为候选失败或通过证据。当前受管 classic、profiling 配对和 stateful 结果不再需要该局部例外，但跨平台与真实 IDE 资源验收仍未完成。
 
 函数级 WeakRef 回收或一次诊断内存下降不能替代这些门限。真实微信开发者工具及其宿主内存验收
 仍按 IDE 套件执行，不能用 headless 资源报告替代。

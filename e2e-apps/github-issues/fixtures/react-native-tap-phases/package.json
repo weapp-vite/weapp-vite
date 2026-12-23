@@ -1,0 +1,17 @@
+{
+  "name": "issue-1433-react-native-tap-phases",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "wv build"
+  },
+  "dependencies": {
+    "@weapp-vite/react": "workspace:*",
+    "react": "catalog:",
+    "react-reconciler": "catalog:"
+  },
+  "devDependencies": {
+    "miniprogram-api-typings": "catalog:",
+    "weapp-vite": "workspace:*"
+  }
+}

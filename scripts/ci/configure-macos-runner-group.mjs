@@ -6,7 +6,7 @@ import { assertMacosRunnerGroup, macosRunnerPolicy as policy, macosRunnerSetting
 const api = (endpoint, method = 'GET', body) => JSON.parse(execFileSync('gh', ['api', endpoint, '--method', method, ...(body ? ['--input', '-'] : [])], { encoding: 'utf8', ...(body ? { input: JSON.stringify(body) } : {}) }) || 'null')
 const repo = api(`/repos/${policy.repository}`)
 assert(repo.default_branch === policy.branch, 'Default branch mismatch')
-const existing = api('/orgs/weapp-vite/actions/runner-groups?per_page=100').runner_groups.find(group => group.name === policy.group)
+const existing = api('/orgs/weapp-vite/actions/runner-groups?per_page=100').runner_groups.find(group => group.name === policy.group || group.name === 'weapp-vite-pr-macos-vm')
 if (!process.argv.includes('--apply')) {
   process.stdout.write(`${JSON.stringify({ existingId: existing?.id, ...settings, selected_repository_ids: [repo.id] }, null, 2)}\n`)
 }

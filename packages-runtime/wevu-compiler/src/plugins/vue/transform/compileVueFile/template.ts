@@ -6,7 +6,7 @@ import type { VueTransformResult } from './types'
 import { createRuntimeBindingManifest } from '../../../../bindingManifest'
 import { compileVueTemplateToWxml } from '../../compiler/template'
 
-function remapTemplateDiagnostics(
+export function remapTemplateDiagnostics(
   diagnostics: Array<Pick<CompilerDiagnostic, 'filename' | 'loc'>>,
   base: SourcePosition,
   source: string,

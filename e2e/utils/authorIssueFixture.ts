@@ -31,7 +31,7 @@ export async function buildAuthorIssueFixture(project: string, mode: string) {
   process.stdout.write(`${result.all}\n`)
   const output = path.join(project, 'dist', mode === 'props' ? '' : mode)
   const config = JSON.parse(await readFile(path.join(output, 'project.config.json'), 'utf8')) as { appid?: string }
-  if (config.appid !== 'wx6ffee4673b257014') {
+  if (config.appid !== 'wxb3d842a4a7e3440d') {
     throw new Error('Author issue fixture must use the repository E2E AppID')
   }
   return output

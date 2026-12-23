@@ -9,10 +9,6 @@ import {
   getWebRuntimeGlobalResolvedId,
   nativeWebApisImplementationRootFromEntry,
   resolveWebRuntimeGlobalTarget,
-  WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID,
-  WEB_RUNTIME_APP_PRELUDE_STARTUP_RESOLVED_ID,
-  WEB_RUNTIME_APP_PRELUDE_STARTUP_VIRTUAL_ID,
-  WEB_RUNTIME_APP_PRELUDE_VIRTUAL_ID,
   WEB_RUNTIME_GLOBAL_RESOLVED_PREFIX,
   WEB_RUNTIME_GLOBAL_VIRTUAL_PREFIX,
   WEB_RUNTIME_INJECT_RESOLVED_ID,
@@ -23,14 +19,13 @@ import { createBuildRealpathCache } from '../../../utils/realpathScope'
 import { bindEntryChunkLifecycle } from '../../hooks/useLoadEntry/entryChunkLifecycleRegistry'
 import { clearNativeEntryAssetOwners } from '../../utils/nativeEntryAssetOwners'
 import { createGenerateBundleHook, createRenderStartHook } from './emit'
-import { resolveAppPreludeCode } from './emit/appPrelude'
 import { createBuildEndHook } from './end'
 import { createLoadHook, createOptionsHook } from './load'
 import { createLogicalEntryLoadHook, createLogicalEntryResolveHook } from './logicalEntry'
 import { createTransformHook } from './transform'
 import { createBuildStartHook, createWatchChangeHook } from './watch'
 
-const CORE_TRANSFORM_FILTER_RE = /(?:\.(?:[cm]?[jt]sx?|vue)(?:\?.*)?$|^weapp-vite:web-runtime:app-prelude(?:\.js)?$)/
+const CORE_TRANSFORM_FILTER_RE = /\.(?:[cm]?[jt]sx?|vue)(?:\?.*)?$/
 
 export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
   const paths = createBuildRealpathCache()
@@ -136,27 +131,16 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
           // 解析失败保留 Node fallback，不阻断构建。
         }
       }
-      if ((nativeWebRuntimeInject && (
+      if (nativeWebRuntimeInject && (
         id === WEB_RUNTIME_INJECT_VIRTUAL_ID
         || id === WEB_RUNTIME_INJECT_RESOLVED_ID
         || id.startsWith(WEB_RUNTIME_GLOBAL_VIRTUAL_PREFIX)
         || id.startsWith(WEB_RUNTIME_GLOBAL_RESOLVED_PREFIX)
-      )) || (state.nativeAppPreludeEnabled && (
-        id === WEB_RUNTIME_APP_PRELUDE_VIRTUAL_ID
-        || id === WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID
-        || id === WEB_RUNTIME_APP_PRELUDE_STARTUP_VIRTUAL_ID
-        || id === WEB_RUNTIME_APP_PRELUDE_STARTUP_RESOLVED_ID
-      ))) {
+      )) {
         let resolvedId = WEB_RUNTIME_INJECT_RESOLVED_ID
         if (id.startsWith(WEB_RUNTIME_GLOBAL_VIRTUAL_PREFIX) || id.startsWith(WEB_RUNTIME_GLOBAL_RESOLVED_PREFIX)) {
           const target = resolveWebRuntimeGlobalTarget(id) ?? id.slice(WEB_RUNTIME_GLOBAL_VIRTUAL_PREFIX.length)
           resolvedId = getWebRuntimeGlobalResolvedId(target)
-        }
-        else if (id === WEB_RUNTIME_APP_PRELUDE_VIRTUAL_ID || id === WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID) {
-          resolvedId = WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID
-        }
-        else if (id === WEB_RUNTIME_APP_PRELUDE_STARTUP_VIRTUAL_ID || id === WEB_RUNTIME_APP_PRELUDE_STARTUP_RESOLVED_ID) {
-          resolvedId = WEB_RUNTIME_APP_PRELUDE_STARTUP_RESOLVED_ID
         }
         return { id: resolvedId, moduleSideEffects: true }
       }
@@ -171,26 +155,6 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
       const globalTarget = resolveWebRuntimeGlobalTarget(id)
       if (nativePlan && globalTarget && (nativePlan.bindingTargets.includes(globalTarget) || nativePlan.globalTargets.includes(globalTarget))) {
         return { code: createWebRuntimeGlobalBridgeCode(nativePlan, globalTarget), moduleSideEffects: true }
-      }
-      if (state.nativeAppPreludeEnabled && (id === WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID || id === WEB_RUNTIME_APP_PRELUDE_STARTUP_RESOLVED_ID)) {
-        const preludePath = state.ctx.scanService.appEntry?.preludePath
-        if (preludePath) {
-          this.addWatchFile(preludePath)
-        }
-        if (id === WEB_RUNTIME_APP_PRELUDE_STARTUP_RESOLVED_ID) {
-          return {
-            code: `import { runAppPrelude } from ${JSON.stringify(WEB_RUNTIME_APP_PRELUDE_VIRTUAL_ID)};\nrunAppPrelude();`,
-            moduleSideEffects: true,
-          }
-        }
-        const code = await resolveAppPreludeCode(preludePath, {
-          importMetaDefineRegistry: state.ctx.configService.importMetaDefineRegistry,
-          relativePath: preludePath
-            ? state.ctx.configService.relativeAbsoluteSrcRoot(preludePath)
-            : undefined,
-          exportRunner: true,
-        })
-        return { code: code ?? 'export function runAppPrelude() {}', moduleSideEffects: true }
       }
       const logicalResult = await loadLogicalEntry.call(this, id)
       if (logicalResult || parseSidecarSourceMetadata(id)) {

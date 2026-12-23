@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -81,6 +82,41 @@ describe('workspace HMR classic fallback evidence', () => {
     expect(fallback.requested).toBe(true)
     await expect(fallback.settle({ deadline: Date.now() + 30 })).rejects.toThrow('no matching ready transition')
     expect(fallback.actualMode).toBeUndefined()
+  })
+
+  it.each(['app.js', 'app.json'])('waits for a truncated %s to be rewritten within the original budget', async (file) => {
+    const filename = path.join(root, file)
+    const original = await readFile(filename, 'utf8')
+    await writeFile(filename, '')
+    fallback = new WorkspaceHmrClassicFallback(root, () => {
+      if (clock.now > 0) {
+        writeFileSync(filename, original)
+      }
+      return `${requested}\n${ready}`
+    })
+    await expect(fallback.settle({ deadline: 100 })).resolves.toBe(true)
+    expect(await readFile(filename, 'utf8')).toBe(original)
+  })
+
+  it('never accepts a permanently empty app after the ready log', async () => {
+    output = `${requested}\n${ready}`
+    await writeFile(path.join(root, 'app.js'), '')
+    await expect(fallback.settle({ deadline: 50 })).rejects.toThrow('before the mutation deadline')
+    expect(fallback.actualMode).toBeUndefined()
+  })
+
+  it('does not accept a matching template if the app is truncated after settlement', async () => {
+    output = `${requested}\n${ready}`
+    await expect(fallback.waitForDelivery({
+      output: 'pages/index.wxml',
+      readOutput: async () => {
+        await writeFile(path.join(root, 'app.js'), '')
+        return '<view>changed</view>'
+      },
+      marker: 'changed',
+      contains: true,
+      deadline: 50,
+    })).rejects.toThrow('does not match the current source mutation')
   })
 
   it('rejects a readiness reason from another transition', async () => {

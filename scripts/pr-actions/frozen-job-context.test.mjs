@@ -78,6 +78,21 @@ describe('frozen context inside actual jobs', () => {
     expect(() => assertFrozenJobContext({ ...refresh, headRepository: context.headRepository, headRepositoryId: 2 }, { checkoutMode: 'merge' }, 'ci', sha('c'), environment)).toThrow()
   })
 
+  it('allows documentation-only merge groups to use the documentation slice', () => {
+    const group = {
+      ...context,
+      event: 'merge_group',
+      isPr: false,
+      prNumber: null,
+      headRepository: context.repository,
+      checkoutMode: 'merge-group',
+      documentationOnly: true,
+      preflightStatus: 'READY',
+    }
+    expect(assertFrozenJobContext(group, undefined, 'documentation', sha('c'), env).shouldRun).toBe(true)
+    expect(() => assertFrozenJobContext({ ...group, selections: {} }, { checkoutMode: 'merge' }, 'ci', sha('c'), env)).toThrow('Missing native PR profile selection')
+  })
+
   it('refuses unselected profiles and preserves manual reference contexts', () => {
     expect(() => assertFrozenJobContext(context, { checkoutMode: 'merge' }, 'skipped', sha('c'), env)).toThrow('Unselected')
     const manual = { ...context, event: undefined, isPr: false, checkoutMode: 'ref', selections: undefined }

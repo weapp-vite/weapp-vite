@@ -6,7 +6,7 @@ import { REQUEST_GLOBAL_PLACEHOLDER_KEY } from '@weapp-core/constants'
 import { describe, expect, it } from 'vitest'
 import { createTestCompilerContext } from '../../../../../../test/utils'
 import { buildFixture, execute, hasNativeBindingDependency, isNativeBindingChunk, readEmittedJavaScript, streamPageSource, writeFixture } from '../../../../../../test/utils/nativeFixture'
-import { getWebRuntimeGlobalResolvedId, WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID, WEB_RUNTIME_INJECT_RESOLVED_ID } from '../../../../../runtime/config/internal/injectRequestGlobals/nativeInject'
+import { getWebRuntimeGlobalResolvedId, WEB_RUNTIME_INJECT_RESOLVED_ID } from '../../../../../runtime/config/internal/injectRequestGlobals/nativeInject'
 
 describe('stream globals in native Vite output', () => {
   it.each([false, true])('supplies precise stream bindings before a third-party top-level subclass and instance, minify=%s', async (minify) => {
@@ -22,6 +22,8 @@ describe('stream globals in native Vite output', () => {
       expect(Page).toHaveBeenCalledWith({ data: { ready: true } })
       expect(typeof context.autoStreamProbe.readable.getReader).toBe('function')
       expect(typeof context.autoStreamProbe.writable.getWriter).toBe('function')
+      expect(files.has('weapp-vendors/web-runtime-app-prelude.js')).toBe(false)
+      expect(chunks.some(chunk => chunk.moduleIds.some(id => id.includes('web-runtime:app-prelude')))).toBe(false)
       expect([...files.values()].join('\n')).not.toMatch(/installWebRuntime|createWebRuntimeInstallContext|finalizeWebRuntimeInstall/u)
     }
     finally {
@@ -29,7 +31,7 @@ describe('stream globals in native Vite output', () => {
     }
   })
 
-  it('evaluates precise Web Runtime bindings before a custom app prelude in native mode', async () => {
+  it('does not load a custom app prelude in usage mode', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'weapp-stream-prelude-'))
     const chunks: NativeChunk[] = []
     try {
@@ -41,18 +43,16 @@ describe('stream globals in native Vite output', () => {
       }))
       const { context, Page } = execute(files)
       expect(Page).toHaveBeenCalledWith({ data: { ready: true } })
-      expect(context.__nativePreludeFetchType).toBe('function')
-      expect(context.__nativePreludeGlobalThisFetchType).toBe('function')
-      expect(context.__nativePreludeUrl).toBe('/b')
+      expect(context.__nativePreludeFetchType).toBeUndefined()
+      expect(context.__nativePreludeGlobalThisFetchType).toBeUndefined()
+      expect(context.__nativePreludeUrl).toBeUndefined()
       expect(files.has('app.prelude.js')).toBe(false)
-      // 自定义 Prelude 的 globalThis.fetch 点号访问由 inject 精确绑定，不写全局；自由标识符 new URL 同样不写全局。
+      // 自定义 Prelude 不进入产物，因此不会写任何全局；绑定仍只由业务模块的引用驱动。
       expect(context.fetch).toBeUndefined()
       expect(context.URL).toBeUndefined()
-      expect(hasNativeBindingDependency(chunks, 'app.js')).toBe(true)
-      expect(hasNativeBindingDependency(chunks, 'app.js', WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID)).toBe(true)
-      const preludeChunk = chunks.find(chunk => chunk.moduleIds.includes(WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID))
-      expect(preludeChunk).toBeDefined()
-      expect(preludeChunk!.imports).not.toContain('app.js')
+      expect(hasNativeBindingDependency(chunks, 'app.js')).toBe(false)
+      // 自定义 Prelude 的虚拟模块已移除，任何 chunk 都不应再引用它。
+      expect(chunks.some(chunk => chunk.moduleIds.some(id => id.includes('web-runtime:app-prelude')))).toBe(false)
       expect([...files.values()].join('\n')).not.toMatch(/installWebRuntime|createWebRuntimeInstallContext|finalizeWebRuntimeInstall/u)
     }
     finally {
@@ -242,26 +242,29 @@ describe('stream globals in native Vite output', () => {
     }
   })
 
-  it('runs an independent custom app prelude at startup with lazy native binding evaluation', async () => {
+  it('skips the usage-mode custom app prelude for an independent build', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'weapp-stream-independent-prelude-'))
     const chunks: NativeChunk[] = []
     try {
       const files = new Map(await buildFixture(root, false, chunks, {
+        independent: true,
         appPreludeMode: 'usage',
         appPreludeSource: `globalThis.__nativeIndependentPrelude = 'ready'`,
       }))
-      const { context } = execute(files, [])
-      expect(context.__nativeIndependentPrelude).toBe('ready')
+      const { context, Page } = execute(files, ['pkg/pages/index/index.js'])
+      expect(context.__nativeIndependentPrelude).toBeUndefined()
       expect(context.fetch).toBeUndefined()
+      expect(Page).toHaveBeenCalledWith({ data: { ready: true } })
       expect(files.has('app.prelude.js')).toBe(false)
       expect(hasNativeBindingDependency(chunks, 'app.js')).toBe(false)
+      expect(hasNativeBindingDependency(chunks, 'pkg/pages/index/index.js')).toBe(true)
     }
     finally {
       await rm(root, { recursive: true, force: true })
     }
   })
 
-  it('keeps native custom prelude modular when Web Runtime is disabled', async () => {
+  it('skips the usage-mode custom app prelude when Web Runtime is disabled', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'weapp-stream-prelude-only-'))
     const chunks: NativeChunk[] = []
     try {
@@ -281,7 +284,7 @@ describe('stream globals in native Vite output', () => {
     }
   })
 
-  it('runs a lazy custom prelude once before an app entry that references a target', async () => {
+  it('does not run a usage-mode custom prelude before an app entry that references a target', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'weapp-stream-app-prelude-order-'))
     const chunks: NativeChunk[] = []
     try {
@@ -291,8 +294,8 @@ describe('stream globals in native Vite output', () => {
         appSource: `globalThis.__nativeAppOrder = [typeof fetch, globalThis.__nativePreludeRuns]; App({})`,
       }))
       const { context } = execute(files, [])
-      expect(context.__nativeAppOrder).toEqual(['function', 1])
-      expect(context.__nativePreludeRuns).toBe(1)
+      expect(context.__nativeAppOrder).toEqual(['function', undefined])
+      expect(context.__nativePreludeRuns).toBeUndefined()
       expect(files.has('app.prelude.js')).toBe(false)
       expect(hasNativeBindingDependency(chunks, 'app.js')).toBe(true)
     }

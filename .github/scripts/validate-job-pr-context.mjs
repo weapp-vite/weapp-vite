@@ -5,7 +5,7 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { projectPrContext } from './native-pr-context.mjs'
 import { validateNativeContextShape } from './native-pr-identity.mjs'
-import { isNativePrContext } from './native-pr-refresh.mjs'
+import { isNativeValidationContext } from './native-pr-refresh.mjs'
 
 /** 实际执行任务重新校验冻结身份，避免为纯 JSON 投影单独占用 runner。 */
 export function assertFrozenJobContext(context, profile, name, checkout, env = process.env) {
@@ -16,8 +16,9 @@ export function assertFrozenJobContext(context, profile, name, checkout, env = p
   const currentAttempt = Number(env.GITHUB_RUN_ATTEMPT)
   assert(String(execution.runId) === env.GITHUB_RUN_ID && Number.isSafeInteger(contextAttempt) && contextAttempt > 0
     && Number.isSafeInteger(currentAttempt) && currentAttempt >= contextAttempt, 'Frozen job run attempt mismatch')
-  if (isNativePrContext(context)) {
+  if (isNativeValidationContext(context)) {
     validateNativeContextShape(context)
+    assert(context.preflightStatus === undefined || context.preflightStatus === 'READY', 'Frozen job preflight is not ready')
     assert.equal(execution.driverSha, env.GITHUB_SHA, 'Frozen job driver mismatch')
     if (context.macosWorker) {
       assert(context.platformLane === 'macos' && env.GITHUB_EVENT_NAME === 'workflow_dispatch'
@@ -25,7 +26,7 @@ export function assertFrozenJobContext(context, profile, name, checkout, env = p
     }
   }
   const projected = name === 'documentation'
-    ? { ...context, shouldRun: isNativePrContext(context) && context.documentationOnly === true }
+    ? { ...context, shouldRun: isNativeValidationContext(context) && context.documentationOnly === true }
     : projectPrContext(context, profile, name)
   assert.equal(projected.shouldRun, true, 'Unselected frozen job cannot execute')
   assert.equal(checkout, projected.checkoutSha, 'Frozen job checkout mismatch')

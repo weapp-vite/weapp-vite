@@ -35,6 +35,10 @@ on:
         required: false
         type: boolean
         default: false
+      include_previous_node_support:
+        required: false
+        type: boolean
+        default: true
       prepare_consumer_batches:
         required: false
         type: boolean
@@ -153,7 +157,7 @@ jobs:
       runner_target: ${{ inputs.runs_on }}
   run:
     needs: vm-admission
-    runs-on: ${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-pr-macos-vm","labels":"{0}"}}', inputs.runs_on)) || inputs.runs_on }}
+    runs-on: ${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-macos-ci","labels":"{0}"}}', inputs.runs_on)) || inputs.runs_on }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     outputs:
       node_version: '${{ steps.toolchain.outputs.node-version }}'
@@ -261,9 +265,13 @@ jobs:
           path: .tmp/consumer-plan
       - name: Pack local consumer archives with common immutable provenance
         if: inputs.consumer_tarballs != '' && inputs.consume_aux_artifact == ''
+        env:
+          CONSUMER_BUILDER_NODE_LINE: ${{ fromJSON(inputs.pr_context || '{}').isPr && 'latest' || 'previous' }}
         run: node scripts/consumerArtifacts/manifest.mjs pack "${{ inputs.consumer_tarballs }}"
       - name: Verify immutable consumer archives
         if: inputs.consumer_tarballs != ''
+        env:
+          CONSUMER_BUILDER_NODE_LINE: ${{ fromJSON(inputs.pr_context || '{}').isPr && 'latest' || 'previous' }}
         run: node scripts/consumerArtifacts/manifest.mjs verify "${{ inputs.consumer_tarballs }}"
       - name: Create workspace build artifact manifest
         if: inputs.build_artifact_name != ''
@@ -304,6 +312,7 @@ jobs:
       - name: Run command
         shell: bash
         env:
+          CONSUMER_BUILDER_NODE_LINE: ${{ fromJSON(inputs.pr_context || '{}').isPr && 'latest' || 'previous' }}
           E2E_PLATFORM: ${{ inputs.e2e_platform }}
           CI_TIMED_COMMAND: ${{ inputs.main_command }}
         run: |
@@ -327,6 +336,8 @@ jobs:
         if: inputs.resolve_node_support
         id: node-support-plan
         shell: bash
+        env:
+          NODE_SUPPORT_INCLUDE_PREVIOUS: ${{ inputs.include_previous_node_support }}
         run: node scripts/nodeSupport/index.mjs plan .cache/node-support-tarballs/ci-provenance.json .tmp/consumer-plan/node-support.json
       - name: Freeze all consumer scenarios into four deterministic batches
         if: inputs.prepare_consumer_batches

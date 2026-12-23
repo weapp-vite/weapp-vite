@@ -75,6 +75,31 @@ it('does not apply build watch filters to the stateful host', () => {
   expect(host.config.build?.watch).toBeUndefined()
 })
 
+it('preserves native build output options when the host falls back to classic', () => {
+  const session = {
+    context: {
+      configService: {
+        cwd: '/project',
+        outDir: '/project/dist',
+        inlineConfig: {},
+      },
+    },
+  } as any
+  const build = {
+    target: 'es2022',
+    rolldownOptions: { output: { format: 'esm', entryFileNames: '[name].js' } },
+  }
+
+  const host = prepareDevHostConfig(session, { root: '/project', build }, {})
+
+  expect(host.config.build).toMatchObject({
+    target: 'es2022',
+    write: true,
+    rolldownOptions: { output: { format: 'esm', entryFileNames: '[name].js' } },
+  })
+  expect(host.config.build?.watch).toBeUndefined()
+})
+
 it.each([false, true])('preserves resolved polling options on the dev host with stateful=%s', (stateful) => {
   vi.stubEnv('CHOKIDAR_USEPOLLING', '1')
   vi.stubEnv('CHOKIDAR_INTERVAL', '55')

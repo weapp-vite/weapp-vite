@@ -3,7 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { waitForHostWatcherStartup } from './vite'
 
 interface HostWatcher {
-  options: { cwd: string }
+  options: {
+    cwd: string
+    usePolling?: boolean
+    interval?: number
+    awaitWriteFinish?: false | { stabilityThreshold?: number, pollInterval?: number }
+  }
   getWatched: () => Record<string, string[]>
   _readyEmitted?: boolean
 }
@@ -15,9 +20,9 @@ function createServer(watch: Record<string, unknown>, watcher: HostWatcher) {
   } as unknown as ViteDevServer
 }
 
-function createWatcher(ready: boolean | undefined, watched: Record<string, string[]> = {}): HostWatcher {
+function createWatcher(ready: boolean | undefined, watched: Record<string, string[]> = {}, options: Partial<HostWatcher['options']> = {}): HostWatcher {
   return {
-    options: { cwd: '/project' },
+    options: { cwd: '/project', ...options },
     getWatched: () => watched,
     _readyEmitted: ready,
   }
@@ -65,6 +70,41 @@ describe('host watcher startup readiness', () => {
     await vi.advanceTimersByTimeAsync(199)
     expect(resolved).toBe(false)
     await vi.advanceTimersByTimeAsync(30)
+    await waiting
+    expect(resolved).toBe(true)
+  })
+
+  it('waits through the polling event throttle and write-settlement window', async () => {
+    vi.useFakeTimers()
+    const server = createServer(
+      { usePolling: true, interval: 5 },
+      createWatcher(true, {}, {
+        usePolling: true,
+        interval: 5,
+        awaitWriteFinish: { stabilityThreshold: 50, pollInterval: 10 },
+      }),
+    )
+    let resolved = false
+    const waiting = waitForHostWatcherStartup(server).then(() => {
+      resolved = true
+    })
+    await vi.advanceTimersByTimeAsync(79)
+    expect(resolved).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    await waiting
+    expect(resolved).toBe(true)
+  })
+
+  it('uses the resolved polling backend when the inline config omits it', async () => {
+    vi.useFakeTimers()
+    const server = createServer({}, createWatcher(true, {}, { usePolling: true, interval: 5 }))
+    let resolved = false
+    const waiting = waitForHostWatcherStartup(server).then(() => {
+      resolved = true
+    })
+    await vi.advanceTimersByTimeAsync(69)
+    expect(resolved).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
     await waiting
     expect(resolved).toBe(true)
   })

@@ -5,6 +5,7 @@ import type { ResolveEntryPathOptions } from '../../../../utils/entryResolve'
 import type { CorePluginState } from '../../helpers'
 import { removeExtension, removeExtensionDeep } from '@weapp-core/shared'
 import path from 'pathe'
+import logger from '../../../../logger'
 import { createLogicalEntryId } from '../../../../moduleGraph/protocol'
 import { normalizeSourceId } from '../../../../moduleGraph/traversal'
 import { getSelectedAutoRouteSource } from '../../../../runtime/autoRoutesPlugin/selection'
@@ -168,15 +169,17 @@ export function createOptionsHook(state: CorePluginState) {
     }
     options.transform = transform
     const appPreludeConfig = configService.weappViteConfig?.appPrelude
-    const needsNativeAppPreludeEntry = typeof appPreludeConfig === 'object'
+    const usesUsageAppPrelude = typeof appPreludeConfig === 'object'
       && appPreludeConfig !== null
       && appPreludeConfig.mode === 'usage'
       && appPreludeConfig.enabled !== false
-    const mainAppEntry = !configService.weappLibConfig?.enabled && (!subPackageMeta || needsNativeAppPreludeEntry)
+    const mainAppEntry = !configService.weappLibConfig?.enabled && !subPackageMeta
       ? await scanService.loadAppEntry?.()
       : undefined
-    const nativeAppPreludeEnabled = needsNativeAppPreludeEntry
-      && Boolean(scanService.appEntry?.preludePath)
+    const ignoredPreludePath = (mainAppEntry ?? scanService.appEntry)?.preludePath
+    if (usesUsageAppPrelude && ignoredPreludePath) {
+      logger.warn(`[weapp-vite] appPrelude.mode: 'usage' 下自定义 app prelude 无效，可安全移除 ${ignoredPreludePath}。`)
+    }
     const nativeWebRuntimeInject = requestGlobalsOptions?.native === true
       ? createWebRuntimeNativeInject(
           requestGlobalsOptions.targets,
@@ -185,7 +188,6 @@ export function createOptionsHook(state: CorePluginState) {
           requestGlobalsOptions.globalTargets,
         )
       : null
-    state.nativeAppPreludeEnabled = nativeAppPreludeEnabled
     state.nativeWebRuntimeInjectEnabled = Boolean(nativeWebRuntimeInject)
     state.nativeWebRuntimeInjectPlan = nativeWebRuntimeInject
     if (nativeWebRuntimeInject) {

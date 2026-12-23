@@ -1,4 +1,4 @@
-import type { ScrollRegistration } from './controller'
+import type { ScrollRegistration, ScrollTransition } from './controller'
 import type { ScrollPage } from './host'
 import type { ScrollRestorationContext, ScrollRestorationHandle, UseScrollRestorationOptions } from './types'
 import { WEVU_READY_CALLED_KEY } from '@weapp-core/constants'
@@ -30,6 +30,7 @@ export function registerScrollRestoration<T extends object>(
   const cleanups: Array<() => void> = []
   let page: ScrollPage | undefined
   let route: ScrollRestorationContext['route'] | undefined
+  let entryKey: string | undefined
   let stopped = false
   let visible = true
   let captured = false
@@ -56,7 +57,9 @@ export function registerScrollRestoration<T extends object>(
       return
     }
     const nextRoute = state.resolveRoute(owner)
-    registration.key = typeof options.key === 'function' ? options.key(nextRoute) : options.key ?? nextRoute.fullPath
+    const keyContext = state.resolveKeyContext(owner, nextRoute)
+    entryKey = keyContext.entryKey
+    registration.key = typeof options.key === 'function' ? options.key(nextRoute, keyContext) : options.key ?? nextRoute.fullPath
     const unregister = state.register(owner, registration)
     page = owner
     route = nextRoute
@@ -70,7 +73,7 @@ export function registerScrollRestoration<T extends object>(
     lifecycle?.onBindPage?.(owner)
   }
 
-  async function scroll(): Promise<boolean> {
+  async function scroll(boundTransition?: ScrollTransition): Promise<boolean> {
     if (stopped || state.disposed) {
       return false
     }
@@ -83,9 +86,15 @@ export function registerScrollRestoration<T extends object>(
     }
     const ticket = ++request
     const generation = state.generation
+    const restoreMeta = boundTransition
+      ? state.resolveTransitionRestoreContext(page, route, boundTransition)
+      : state.resolveRestoreContext(page, route)
     const context: ScrollRestorationContext = {
       route,
-      routeEventId: state.transition?.page === page ? state.transition.event.routeEventId : undefined,
+      from: restoreMeta.from,
+      navigationType: restoreMeta.navigationType,
+      entryKey: entryKey ?? restoreMeta.entryKey,
+      routeEventId: restoreMeta.routeEventId,
       isActive: () => !stopped && !state.disposed && visible && ticket === request
         && generation === state.generation && currentScrollPage() === page,
     }
@@ -145,7 +154,7 @@ export function registerScrollRestoration<T extends object>(
         return
       }
       attempted = true
-      void scroll().catch(state.report)
+      void scroll(transition).catch(state.report)
     },
     stop() {
       if (stopped) {
@@ -194,7 +203,7 @@ export function registerScrollRestoration<T extends object>(
   registration.restoreAutomatic()
   return {
     automatic: state.controller.automatic && !options.manual,
-    scroll,
+    scroll: () => scroll(),
     clear: () => {
       bindPage()
       if (page) {

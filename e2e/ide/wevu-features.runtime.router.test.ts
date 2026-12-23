@@ -136,6 +136,7 @@ describe('e2e app: wevu-features / router', { concurrent: false }, () => {
       forwardOk: true,
       goOk: true,
       readyOk: true,
+      querySafetyOk: true,
     })
     expect(result.details.namedRouteSummary).toContain('/pages/router-showcase/profile/12/detail/logs?from=named')
     expect(result.details.aliasSummary).toContain('/router-profile/9/detail-alias/trace')
@@ -161,6 +162,9 @@ describe('e2e app: wevu-features / router', { concurrent: false }, () => {
       optionsOk: true,
       guardOk: true,
       errorOk: true,
+      componentLeaveOk: true,
+      componentUpdateOk: true,
+      v5UpgradesOk: true,
     })
     expect(result.details.addRemoveSummary).toContain('/router-dynamic/parent/5/child/metrics?from=dynamic')
     expect(result.details.clearSummary).toContain('->0')

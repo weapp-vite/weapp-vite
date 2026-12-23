@@ -1,9 +1,16 @@
-import type { OutputBundle, OutputChunk } from 'rolldown'
+import type { OutputAsset, OutputBundle, OutputChunk } from 'rolldown'
 import type { RequestGlobalsAnalysisOptions } from './requestGlobals/analysis'
+import { Buffer } from 'node:buffer'
 import path from 'pathe'
 import { toPosixPath } from '../../../../utils'
 import { collectRequireAsyncChunkTargets } from '../../requireAsyncTarget'
 import { resolveRequestGlobalsInstallerName } from './requestGlobals'
+
+function readJsAssetSource(asset: OutputAsset) {
+  return typeof asset.source === 'string'
+    ? asset.source
+    : Buffer.from(asset.source).toString('utf8')
+}
 
 /** 原生局部发布保留当前根入口、prelude 和原生异步加载所需依赖，不借用历史发布图。 */
 export function collectNativePublicationDependencies(
@@ -13,6 +20,13 @@ export function collectNativePublicationDependencies(
   const chunks = new Map<string, OutputChunk>()
   const pending: string[] = []
   for (const [fileName, output] of Object.entries(bundle)) {
+    if (output.type === 'asset') {
+      if (toPosixPath(output.fileName).endsWith('.js')) {
+        // 复制或本地化的共享块以 OutputAsset 发射，同样需要保留其声明的原生异步目标。
+        pending.push(...collectRequireAsyncChunkTargets(readJsAssetSource(output)))
+      }
+      continue
+    }
     if (output.type !== 'chunk') {
       continue
     }

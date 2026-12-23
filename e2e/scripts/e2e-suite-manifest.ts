@@ -133,6 +133,8 @@ const IDE_TASK_TIMEOUT_MS_BY_LABEL = new Map([
   ['ide/github-issues.runtime.props.test.ts', '600000'],
   // 兼容旧入口的原有预算；正式按宿主分别执行，不增加 case、hook 或断言等待。
   ['ide/hmr-capability-fallback.runtime.test.ts', '1800000'],
+  // native/component 两组模板与默认值回归会依次重建 DevTools fixture，需覆盖全部用例和宿主清理预算。
+  ['ide/hmr-native-template-fallback.runtime.test.ts', '1800000'],
   // 三个宿主分别串行覆盖 7/8 个 capability fallback case；wv 实测已超过 900 秒，统一保留 30 分钟完成运行与资源收尾。
   ['ide/hmr-capability-fallback.wv.runtime.test.ts', '1800000'],
   ['ide/hmr-capability-fallback.vite.runtime.test.ts', '1800000'],
@@ -235,6 +237,8 @@ const IDE_GITHUB_ISSUES_PATTERNS = [
   'ide/wevu-handlerless-stop.runtime.test.ts',
   'ide/issue-1345.runtime.test.ts',
   'ide/issue-1417.runtime.test.ts',
+  'ide/react-runtime-spike.runtime.test.ts',
+  'ide/issue-1433.runtime.test.ts',
   'ide/issue-1476.runtime.test.ts',
   'ide/loop-named-slots.runtime.test.ts',
   'ide/upstream-selector-rect-dataset.runtime.test.ts',
@@ -466,6 +470,8 @@ const IDE_DOM_HEADLESS_PATTERNS = [...new Set([
   'ide/wevu-handlerless-stop.runtime.test.ts',
   'ide/issue-1345.runtime.test.ts',
   'ide/issue-1417.runtime.test.ts',
+  'ide/react-runtime-spike.runtime.test.ts',
+  'ide/issue-1433.runtime.test.ts',
   'ide/issue-1476.runtime.test.ts',
   'ide/loop-named-slots.runtime.test.ts',
   'ide/upstream-selector-rect-dataset.runtime.test.ts',

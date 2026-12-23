@@ -5,7 +5,6 @@ import { ResourceTemplate } from '@modelcontextprotocol/server'
 import { DEFAULT_MAX_FILE_CHARS } from '../constants'
 import { resolveExposedPackages } from '../exposedPackages'
 import { readFileContent } from '../fileOps'
-import { normalizeErrorMessage } from '../utils'
 import { readTextFile, resolvePackageRoot, toDocsUri } from './shared'
 
 export function registerServerResources(
@@ -74,32 +73,21 @@ export function registerServerResources(
     description: '读取 weapp-vite / wevu 任意源码文件（通过 package + path 参数）',
     mimeType: 'text/plain',
   }, async (uri, variables) => {
-    try {
-      const packageId = String(variables.package ?? '')
-      if (!packageIds.includes(packageId as ExposedPackageId)) {
-        throw new Error(`未知 package：${packageId}`)
-      }
-      const relativePath = decodeURIComponent(String(variables.path ?? ''))
-      const packageRoot = await resolvePackageRoot(workspaceRoot, packageId as ExposedPackageId)
-      const { content } = await readFileContent(packageRoot, relativePath, {
-        maxChars: DEFAULT_MAX_FILE_CHARS,
-      })
-      return {
-        contents: [{
-          uri: uri.toString(),
-          mimeType: 'text/plain',
-          text: content,
-        }],
-      }
+    const packageId = String(variables.package ?? '')
+    if (!packageIds.includes(packageId as ExposedPackageId)) {
+      throw new Error(`未知 package：${packageId}`)
     }
-    catch (error) {
-      return {
-        contents: [{
-          uri: uri.toString(),
-          mimeType: 'text/plain',
-          text: `[resource-error] ${normalizeErrorMessage(error)}`,
-        }],
-      }
+    const relativePath = decodeURIComponent(String(variables.path ?? ''))
+    const packageRoot = await resolvePackageRoot(workspaceRoot, packageId as ExposedPackageId)
+    const { content } = await readFileContent(packageRoot, relativePath, {
+      maxChars: DEFAULT_MAX_FILE_CHARS,
+    })
+    return {
+      contents: [{
+        uri: uri.toString(),
+        mimeType: 'text/plain',
+        text: content,
+      }],
     }
   })
 }

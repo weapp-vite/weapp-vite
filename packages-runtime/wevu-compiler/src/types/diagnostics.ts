@@ -10,6 +10,7 @@ export type CompilerDiagnosticCode
     | 'WV1009'
     | 'WV1010'
     | 'WV1011'
+    | 'WV1012'
     | 'WV2001'
     | 'WV2002'
     | 'WV2003'

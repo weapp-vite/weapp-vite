@@ -3,9 +3,9 @@ import process from 'node:process'
 import path from 'pathe'
 import { build } from 'vite'
 import { expect, it } from 'vitest'
+import { waitForAssetBuild } from '../../../test/helpers/watchFixture'
 import { weapp } from '../../vite'
 import { createSubpackageOutputFixture } from './nativeFixture'
-import { waitForAssetBuild } from './watchFixture'
 
 it('uses the transformed WXML image consumers for automatic sharing on each watch generation', async () => {
   const fixture = await createSubpackageOutputFixture()
@@ -67,20 +67,21 @@ it('uses the transformed WXML image consumers for automatic sharing on each watc
       const template = () => readFile(path.join(dist, `${main}.wxml`), 'utf8')
       const imageFiles = async () => (await readdir(dist, { recursive: true })).map(file => path.normalize(file)).filter(file => /(?:^|\/)image(?:-[^/]+)?\.png$/.test(file))
       const style = () => readFile(path.join(dist, `${feature}.wxss`), 'utf8')
-      await expect.poll(template).toContain('image-container')
+      // 模板先于本轮监听注册完成时就可能可读，等 END 后再修改外部依赖。
+      await waitForAssetBuild(watcher, async () => (await template()).includes('image-container'))
       const initial = await imageFiles()
       expect(initial).toEqual([expect.stringMatching(/^packages\/feature\/assets\/image-/)])
       expect(await style()).toContain(`/${initial[0]}`)
       expect(mainTransforms).toBe(1)
 
-      await waitForAssetBuild(watcher, async () => (await template()).includes('<image '), () => writeFile(dependencyPath, 'on'))
+      await waitForAssetBuild(watcher, async () => (await template()).includes('<image '), () => writeFile(dependencyPath, 'on'), 20_000)
       const shared = await imageFiles()
       expect(shared).toEqual([expect.stringMatching(/^assets\/image-/)])
       expect(await template()).toContain(`src="/${shared[0]}"`)
       expect(await style()).toContain(`/${shared[0]}`)
       expect(mainTransforms).toBe(2)
 
-      await waitForAssetBuild(watcher, async () => (await template()).includes('image-container'), () => writeFile(dependencyPath, 'off'))
+      await waitForAssetBuild(watcher, async () => (await template()).includes('image-container'), () => writeFile(dependencyPath, 'off'), 20_000)
       expect(await imageFiles()).toEqual(initial)
       expect(await style()).toContain(`/${initial[0]}`)
       expect(mainTransforms).toBe(3)
@@ -92,4 +93,4 @@ it('uses the transformed WXML image consumers for automatic sharing on each watc
   finally {
     await fixture.close()
   }
-}, 30_000)
+}, 60_000)

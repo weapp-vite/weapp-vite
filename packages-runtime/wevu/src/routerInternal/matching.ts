@@ -15,6 +15,46 @@ function splitRoutePathSegments(path: string): string[] {
   return path.split('/').filter(Boolean)
 }
 
+/**
+ * 按大小写匹配策略归一化路由路径键值。
+ *
+ * 大小写不敏感时，仅折叠静态路径段的大小写，动态参数段名保持原样。
+ */
+export function normalizeRoutePathMatchKey(path: string, caseSensitive = true): string {
+  if (caseSensitive || !path) {
+    return path
+  }
+  if (!isDynamicRoutePath(path)) {
+    return path.toLowerCase()
+  }
+  return path
+    .split('/')
+    .map(segment => (parsePathParamToken(segment) ? segment : segment.toLowerCase()))
+    .join('/')
+}
+
+function isStaticSegmentMatched(templateSegment: string, targetSegment: string, caseSensitive: boolean): boolean {
+  return caseSensitive
+    ? templateSegment === targetSegment
+    : templateSegment.toLowerCase() === targetSegment.toLowerCase()
+}
+
+function resolveStaticMatchedPath(
+  record: RouteRecordNormalized,
+  targetPathKey: string,
+  caseSensitive: boolean,
+): string {
+  if (normalizeRoutePathMatchKey(record.path, caseSensitive) === targetPathKey) {
+    return record.path
+  }
+  for (const aliasPath of record.aliasPaths) {
+    if (normalizeRoutePathMatchKey(aliasPath, caseSensitive) === targetPathKey) {
+      return aliasPath
+    }
+  }
+  return record.path
+}
+
 function listRouteRecordMatchPaths(record: RouteRecordNormalized): readonly string[] {
   return [record.path, ...record.aliasPaths]
 }
@@ -94,10 +134,20 @@ function buildRouteParamsFromMatch(matchValues: ReadonlyMap<string, string[]>): 
   return params
 }
 
-function matchRoutePathParams(pathTemplate: string, targetPath: string): RouteParams | undefined {
+interface DynamicPathMatchResult {
+  params: RouteParams
+  canonicalPath: string
+}
+
+function matchRoutePathParams(
+  pathTemplate: string,
+  targetPath: string,
+  caseSensitive = true,
+): DynamicPathMatchResult | undefined {
   const templateSegments = splitRoutePathSegments(pathTemplate)
   const targetSegments = splitRoutePathSegments(targetPath)
   const matchedValues = new Map<string, string[]>()
+  const canonicalSegments: string[] = []
 
   const pushValue = (key: string, value: string) => {
     const previous = matchedValues.get(key)
@@ -121,11 +171,14 @@ function matchRoutePathParams(pathTemplate: string, targetPath: string): RoutePa
 
   const consumeRepeatableToken = (key: string, startIndex: number, count: number): () => void => {
     for (let index = 0; index < count; index += 1) {
-      pushValue(key, decodeRouteParamSegment(targetSegments[startIndex + index]))
+      const rawSegment = targetSegments[startIndex + index]
+      pushValue(key, decodeRouteParamSegment(rawSegment))
+      canonicalSegments.push(rawSegment)
     }
     return () => {
       for (let index = 0; index < count; index += 1) {
         popValue(key)
+        canonicalSegments.pop()
       }
     }
   }
@@ -138,32 +191,46 @@ function matchRoutePathParams(pathTemplate: string, targetPath: string): RoutePa
     const templateSegment = templateSegments[templateIndex]
     const token = parsePathParamToken(templateSegment)
     if (!token) {
-      if (targetIndex >= targetSegments.length || templateSegment !== targetSegments[targetIndex]) {
+      if (
+        targetIndex >= targetSegments.length
+        || !isStaticSegmentMatched(templateSegment, targetSegments[targetIndex], caseSensitive)
+      ) {
         return false
       }
-      return matchRecursively(templateIndex + 1, targetIndex + 1)
+      canonicalSegments.push(templateSegment)
+      const matched = matchRecursively(templateIndex + 1, targetIndex + 1)
+      if (!matched) {
+        canonicalSegments.pop()
+      }
+      return matched
     }
 
     if (token.modifier === '') {
       if (targetIndex >= targetSegments.length) {
         return false
       }
-      pushValue(token.key, decodeRouteParamSegment(targetSegments[targetIndex]))
+      const rawSegment = targetSegments[targetIndex]
+      pushValue(token.key, decodeRouteParamSegment(rawSegment))
+      canonicalSegments.push(rawSegment)
       const matched = matchRecursively(templateIndex + 1, targetIndex + 1)
       if (!matched) {
         popValue(token.key)
+        canonicalSegments.pop()
       }
       return matched
     }
 
     if (token.modifier === '?') {
       if (targetIndex < targetSegments.length) {
-        pushValue(token.key, decodeRouteParamSegment(targetSegments[targetIndex]))
+        const rawSegment = targetSegments[targetIndex]
+        pushValue(token.key, decodeRouteParamSegment(rawSegment))
+        canonicalSegments.push(rawSegment)
         const consumeMatched = matchRecursively(templateIndex + 1, targetIndex + 1)
         if (consumeMatched) {
           return true
         }
         popValue(token.key)
+        canonicalSegments.pop()
       }
       return matchRecursively(templateIndex + 1, targetIndex)
     }
@@ -187,13 +254,17 @@ function matchRoutePathParams(pathTemplate: string, targetPath: string): RoutePa
     return undefined
   }
 
-  return buildRouteParamsFromMatch(matchedValues)
+  return {
+    params: buildRouteParamsFromMatch(matchedValues),
+    canonicalPath: canonicalSegments.join('/'),
+  }
 }
 
 export function resolveMatchedRouteRecord(
   target: RouteLocationNormalizedLoaded,
   lookup: NamedRouteLookup,
 ): MatchedRouteRecordResolveResult | undefined {
+  const caseSensitive = lookup.caseSensitive
   if (target.name) {
     const byName = lookup.recordByName.get(target.name)
     if (byName) {
@@ -204,14 +275,17 @@ export function resolveMatchedRouteRecord(
     }
   }
 
-  const staticNamedRoute = lookup.nameByStaticPath.get(target.path)
+  const staticTargetKey = normalizeRoutePathMatchKey(target.path, caseSensitive)
+  const staticNamedRoute = lookup.nameByStaticPath.get(staticTargetKey)
   if (staticNamedRoute) {
     const record = lookup.recordByName.get(staticNamedRoute)
     if (record) {
+      const matchedPath = resolveStaticMatchedPath(record, staticTargetKey, caseSensitive)
       return {
         record,
         matchedRecords: resolveMatchedRouteRecordChain(record, lookup),
-        matchedPath: target.path,
+        matchedPath,
+        canonicalPath: matchedPath,
       }
     }
   }
@@ -221,15 +295,16 @@ export function resolveMatchedRouteRecord(
       if (!isDynamicRoutePath(routePath)) {
         continue
       }
-      const matchedParams = matchRoutePathParams(routePath, target.path)
-      if (!matchedParams) {
+      const matchedDynamic = matchRoutePathParams(routePath, target.path, caseSensitive)
+      if (!matchedDynamic) {
         continue
       }
       return {
         record,
         matchedRecords: resolveMatchedRouteRecordChain(record, lookup),
         matchedPath: routePath,
-        params: matchedParams,
+        canonicalPath: matchedDynamic.canonicalPath,
+        params: matchedDynamic.params,
       }
     }
   }

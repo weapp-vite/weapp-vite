@@ -33,8 +33,12 @@ export async function refreshVueFileJsonConfig(
     meta,
   }
   delete result.config
+  if (result.diagnostics?.length) {
+    result.diagnostics = result.diagnostics.filter(entry => entry.code !== 'WV1012')
+  }
 
   await compileConfigPhase({
+    pageContext: { options, source },
     descriptor: parsed.descriptor,
     filename,
     autoUsingComponentsMap: { ...jsonConfigCache.autoUsingComponentsMap },

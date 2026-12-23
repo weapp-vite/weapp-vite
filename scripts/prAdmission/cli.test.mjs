@@ -25,8 +25,7 @@ describe('PR admission command', () => {
     const options = await fixture()
     expect(await runPrAdmission([], options)).toBe(0)
     expect(options.gh).not.toHaveBeenCalled()
-    const environment = JSON.stringify(localFixture().policy.environment)
-    expect(options.write.mock.calls.flat().join('')).toContain(`[PASS] 审批 Environment: expected=${environment} actual=${environment}`)
+    expect(options.write.mock.calls.flat().join('')).toContain(`[PASS] 审批 Environment: expected="\${{ github.event_name == 'pull_request' && 'pr-ci-approval' || '' }}" actual="\${{ github.event_name == 'pull_request' && 'pr-ci-approval' || '' }}"`)
   })
 
   it('returns 1 for drift in isolated workflow fixtures', async () => {

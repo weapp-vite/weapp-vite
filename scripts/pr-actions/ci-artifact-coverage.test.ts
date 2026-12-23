@@ -62,8 +62,8 @@ describe('CI artifact coverage', () => {
   it('builds the shared E2E workspace once per OS and restores it in every matching consumer', async () => {
     const workflow = await readWorkflow('validate-ci-e2e.yml')
     const producers = [
-      ['e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-node-lts-1-weapp-build'],
-      ['e2e-workspace-build-macos', 'e2e-workspace-macos-node-lts-1-weapp-build'],
+      ['e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-weapp-build'],
+      ['e2e-workspace-build-macos', 'e2e-workspace-macos-weapp-build'],
     ] as const
     for (const [jobName, artifact] of producers) {
       const job = workflow.jobs[jobName]
@@ -71,11 +71,11 @@ describe('CI artifact coverage', () => {
       expect(job.with?.main_command, jobName).toBe('node --version')
     }
     const consumers = [
-      ['miniapp-platform-build-gate', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-node-lts-1-weapp-build'],
-      ['web-project-builds', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-node-lts-1-weapp-build'],
-      ['web-browser-smoke', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-node-lts-1-weapp-build'],
-      ['workspace-hmr-pr', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-node-lts-1-weapp-build'],
-      ['web-e2e-baseline-pr', 'e2e-workspace-build-macos', 'e2e-workspace-macos-node-lts-1-weapp-build'],
+      ['miniapp-platform-build-gate', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-weapp-build'],
+      ['web-project-builds', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-weapp-build'],
+      ['web-browser-smoke', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-weapp-build'],
+      ['workspace-hmr-pr', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-weapp-build'],
+      ['web-e2e-baseline-pr', 'e2e-workspace-build-macos', 'e2e-workspace-macos-weapp-build'],
     ] as const
     for (const [jobName, dependency, artifact] of consumers) {
       const job = workflow.jobs[jobName]

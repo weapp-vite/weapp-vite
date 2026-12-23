@@ -32,6 +32,7 @@ export interface RouteRecordNormalized {
 export interface NamedRouteLookup {
   recordByName: Map<string, RouteRecordNormalized>
   nameByStaticPath: Map<string, string>
+  caseSensitive: boolean
 }
 
 export type RouteOptionSource = 'routes' | 'namedRoutes'
@@ -56,5 +57,6 @@ export interface MatchedRouteRecordResolveResult {
   record: RouteRecordNormalized
   matchedRecords: readonly RouteRecordNormalized[]
   matchedPath?: string
+  canonicalPath?: string
   params?: RouteParams
 }

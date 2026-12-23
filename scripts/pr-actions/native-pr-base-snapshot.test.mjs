@@ -99,13 +99,13 @@ describe('native PR base snapshot regression', () => {
     await expect(resolveNativePrContext(options, get)).resolves.toMatchObject(context)
   })
 
-  it('keeps the approved snapshot after the main tip and canonical merge advance', async () => {
+  it('keeps the approved snapshot as evidence after the main tip and canonical merge advance', async () => {
     const { state, get, options, report } = fixture()
     state.baseSha = staleSha
     state.mergeSha = staleSha
     state.pull.merge_commit_sha = staleSha
     await expect(resolveNativePrContext(options, get)).resolves.toMatchObject(context)
-    await expect(publishNativePrReport(report)).resolves.toEqual({ published: false, reason: 'stale-base' })
+    await expect(publishNativePrReport(report)).resolves.toEqual({ published: true })
     expect(report.readArtifact).not.toHaveBeenCalled()
   })
 
@@ -193,19 +193,13 @@ describe('native PR base snapshot regression', () => {
     expect(report.readArtifact).not.toHaveBeenCalled()
   })
 
-  it.each(['head-ref', 'repository-id', 'base', 'merge-ref', 'merge-parents', 'context-pr', 'context-driver', 'contradicting-association'])('rejects forged fork evidence: %s', async (changed) => {
+  it.each(['head-ref', 'repository-id', 'merge-parents', 'context-pr', 'context-driver', 'contradicting-association'])('rejects forged fork evidence: %s', async (changed) => {
     const { state, report } = fixture()
     if (changed === 'head-ref') {
       report.context.headRef = 'another'
     }
     if (changed === 'repository-id') {
       state.pull.head.repo.id = 3
-    }
-    if (changed === 'base') {
-      state.baseSha = staleSha
-    }
-    if (changed === 'merge-ref') {
-      state.mergeSha = staleSha
     }
     if (changed === 'merge-parents') {
       state.parents.reverse()

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { selectCiPlatforms } from '../.github/scripts/ci-platforms.mjs'
 import { exportCiToolchain, readCiToolchain, supportedNodeMajors, validateCiToolchain } from '../.github/scripts/ci-toolchain.mjs'
 
 describe('CI toolchain policy', () => {
@@ -27,6 +28,27 @@ describe('CI toolchain policy', () => {
     })
     expect(policy.bun.matrix).toEqual(['1.4.2'])
     expect(policy.parallel).toEqual({ default: 4, macos: 2 })
+  })
+
+  it('derives one complete hosted PR matrix before selecting a trusted worker lane', () => {
+    const policy = readCiToolchain()
+    const context = selectCiPlatforms({ isPr: true, ciToolchain: policy })
+    const { matrices, nativeAddon } = context.ciToolchain
+    expect(context.platformLane).toBe('all')
+    expect(matrices.os).toEqual(['ubuntu-latest', 'windows-latest', 'macos-15'])
+    expect(matrices.quality.map(row => [row.os, row.build_command, row.lint_command, row.run_types, row.run_coverage, row.run_weapi_compat])).toEqual([
+      ['ubuntu-latest', 'pnpm build:ci', 'pnpm lint', true, true, true],
+      ['windows-latest', 'pnpm build:ci:windows', '', false, false, false],
+      ['macos-15', 'pnpm build:ci:macos', '', false, false, false],
+    ])
+    expect(matrices.miniapp.map(row => [row.os, row['build-command']])).toEqual([
+      ['ubuntu-latest', 'pnpm build:pkgs:ci'],
+      ['windows-latest', 'pnpm build:pkgs:ci:windows'],
+      ['macos-15', 'pnpm build:pkgs:ci:macos'],
+    ])
+    expect(nativeAddon.targets).toEqual(policy.nativeAddon.targets)
+    expect(policy.nativeAddon.targets).toContainEqual({ id: 'darwin-arm64', runner: 'macos-15' })
+    expect(policy.nativeAddon.targets).toContainEqual({ id: 'darwin-x64', runner: 'macos-15-intel' })
   })
 
   it('exports the derived Node fields without a default version', () => {
