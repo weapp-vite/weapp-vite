@@ -8,6 +8,11 @@ describe('wevuCompatibilityCatalog', () => {
   })
 
   it('locks the requested compatibility conclusions', () => {
+    expect(findWevuCompatibilityEntry('vue', 'ComputedOptions', 'type')).toMatchObject({
+      compatibility: 'supported-with-differences',
+      diagnostic: 'warn',
+      docs: '/wevu/api/types#computedoptions',
+    })
     expect(findWevuCompatibilityEntry('vue', 'hasInjectionContext', 'runtime')).toMatchObject({
       compatibility: 'supported',
       diagnostic: 'off',
