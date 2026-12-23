@@ -176,6 +176,38 @@ describe('web runtime browser routing', () => {
     disposeWebRouting()
   })
 
+  it('disconnects browser synchronization on disposal and memory reconfiguration', () => {
+    const { fakeWindow } = createFakeWindow('https://example.test/')
+    withWindow(fakeWindow, () => {
+      const pushSpy = vi.spyOn(fakeWindow.history, 'pushState')
+      const pages = ['pages/index/index']
+      const entries = [entry(pages[0]!)]
+
+      configureWebRouting({ mode: 'history' }, pages, vi.fn())
+      syncWebRouting(entries, 'push')
+      expect(pushSpy).toHaveBeenCalledTimes(1)
+
+      disposeWebRouting()
+      syncWebRouting(entries, 'push')
+      expect(pushSpy).toHaveBeenCalledTimes(1)
+
+      configureWebRouting({ mode: 'hash' }, pages, vi.fn())
+      syncWebRouting(entries, 'push')
+      expect(pushSpy).toHaveBeenCalledTimes(2)
+      expect(getWebRoutingUrl()).toBe('/#/pages/index/index')
+
+      configureWebRouting({ mode: 'memory' }, pages, vi.fn())
+      syncWebRouting(entries, 'push')
+      expect(pushSpy).toHaveBeenCalledTimes(2)
+      expect(getWebRoutingUrl()).toBe('/#/pages/index/index')
+
+      configureWebRouting({ mode: 'history' }, pages, vi.fn())
+      syncWebRouting(entries, 'push')
+      expect(pushSpy).toHaveBeenCalledTimes(3)
+      expect(getWebRoutingUrl()).toBe('/pages/index/index')
+    })
+  })
+
   it('resolves index shorthand, unknown pages, root bases and mismatched bases', () => {
     const { fakeWindow } = createFakeWindow('https://example.test/pages/index?from=short')
     withWindow(fakeWindow, () => {

@@ -53,6 +53,8 @@ let popstateHandler: (() => void) | undefined
 let hashchangeHandler: (() => void) | undefined
 let scrollRestorationHistory: History | undefined
 let previousScrollRestoration: ScrollRestoration | undefined
+// 浏览器同步在配置时接入，避免仅使用内存路由的入口保留 history 实现。
+let syncBrowserRouting: typeof syncBrowserHistory | undefined
 
 function decodeURIComponentSafe(value: string) {
   try {
@@ -434,7 +436,33 @@ function isSameHistoryStack(
   })
 }
 
+export function getWebHistoryStack(state: WebRouteHistoryState | undefined) {
+  const stack = state?.__weappWebRuntime?.stack
+  return Array.isArray(stack) ? stack : undefined
+}
+
+function syncBrowserHistory(entries: PageStackEntry[], operation: 'push' | 'replace') {
+  if (!isBrowserHistoryAvailable() || !entries.length) {
+    return
+  }
+  const target = entries[entries.length - 1]!
+  const url = formatRouteUrl({ id: target.id, query: target.query })
+  if (operation === 'replace'
+    && resolveCurrentUrl() === url
+    && isSameHistoryStack(getWebHistoryStack(window.history.state), entries)) {
+    return
+  }
+  const state = toHistoryState(entries)
+  if (operation === 'push') {
+    window.history.pushState(state, '', url)
+  }
+  else {
+    window.history.replaceState(state, '', url)
+  }
+}
+
 export function disposeWebRouting() {
+  syncBrowserRouting = undefined
   if (typeof window !== 'undefined') {
     if (popstateHandler) {
       window.removeEventListener('popstate', popstateHandler)
@@ -451,11 +479,6 @@ export function disposeWebRouting() {
   primaryCustomRoutes = new Map()
   reverseCustomRoutes = new Map()
   customRoutePageIds = new Set()
-}
-
-export function getWebHistoryStack(state: WebRouteHistoryState | undefined) {
-  const stack = state?.__weappWebRuntime?.stack
-  return Array.isArray(stack) ? stack : undefined
 }
 
 export function getWebRoutingConfig(): ResolvedWebRoutingConfig {
@@ -483,6 +506,7 @@ export function configureWebRouting(
   customRoutePageIds = resolved.customRoutePageIds
   knownPageIds = new Set(pageIds)
   validateCustomRoutesAgainstPages(knownPageIds)
+  syncBrowserRouting = resolvedConfig.mode === 'memory' ? undefined : syncBrowserHistory
   if (resolvedConfig.mode === 'memory' || typeof window === 'undefined') {
     return getWebRoutingConfig()
   }
@@ -505,23 +529,7 @@ export function configureWebRouting(
 }
 
 export function syncWebRouting(entries: PageStackEntry[], operation: 'push' | 'replace') {
-  if (resolvedConfig.mode === 'memory' || !isBrowserHistoryAvailable() || !entries.length) {
-    return
-  }
-  const target = entries[entries.length - 1]!
-  const url = formatRouteUrl({ id: target.id, query: target.query })
-  if (operation === 'replace'
-    && resolveCurrentUrl() === url
-    && isSameHistoryStack(getWebHistoryStack(window.history.state), entries)) {
-    return
-  }
-  const state = toHistoryState(entries)
-  if (operation === 'push') {
-    window.history.pushState(state, '', url)
-  }
-  else {
-    window.history.replaceState(state, '', url)
-  }
+  syncBrowserRouting?.(entries, operation)
 }
 
 export function getWebRoutingUrl() {
