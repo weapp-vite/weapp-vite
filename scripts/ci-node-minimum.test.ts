@@ -20,7 +20,7 @@ interface SetupStep {
 }
 
 interface Workflow {
-  jobs: Record<string, { steps?: SetupStep[], with?: Record<string, unknown>, outputs?: Record<string, string>, strategy?: { matrix: Record<string, unknown> } }>
+  jobs: Record<string, { steps?: SetupStep[], if?: string, with?: Record<string, unknown>, outputs?: Record<string, string>, strategy?: { matrix: Record<string, unknown> } }>
 }
 
 function workflow(name: string): Workflow {
@@ -285,7 +285,13 @@ describe('ordinary CI Node setup before candidate installation', () => {
   it('freezes only minimum support roles without resolving floating LTS versions', () => {
     const consumer = workflow('reusable-consumer-platform.yml')
     const run = workflow('reusable-node-command.yml').jobs.run!
-    expect(consumer.jobs.prepare!.with).toMatchObject({ node_version: 'lts-1', resolve_node_support: true })
+    const prNodeSelector = `\${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}`
+    expect(consumer.jobs.prepare!.with).toMatchObject({ node_version: prNodeSelector, resolve_node_support: true, include_previous_node_support: '${{ !fromJSON(inputs.pr_context).isPr }}' })
+    expect(consumer.jobs.contracts!.with).toMatchObject({ node_version: prNodeSelector, consume_build_artifact: 'consumer-${{ inputs.runs_on }}-build' })
+    expect(consumer.jobs['dependency-compatibility']!.with).toMatchObject({ node_version: prNodeSelector, consume_build_artifact: 'consumer-${{ inputs.runs_on }}-build' })
+    expect(consumer.jobs.prepare!.with?.build_artifact_name).toBe('consumer-${{ inputs.runs_on }}-build')
+    expect(action('run-consumer-node-support-v2').runs.steps.find(step => step.uses?.startsWith('actions/download-artifact'))?.with?.name).toBe('consumer-${{ inputs.runs_on }}-build')
+    expect(workflow('validate-ci-policy.yml').jobs.policy!.strategy?.matrix['node-version']).toBe(`\${{ fromJSON(fromJSON(inputs.pr_context).isPr && '["lts"]' || '["lts","lts-1"]') }}`)
     expect(run.outputs).toMatchObject({
       node_version: '${{ steps.toolchain.outputs.node-version }}',
       node_support_matrix_26: '${{ steps.node-support-plan.outputs.matrix_26 }}',
@@ -293,16 +299,19 @@ describe('ordinary CI Node setup before candidate installation', () => {
     })
     expect(consumer.jobs['node-support-v2']!.strategy?.matrix).toEqual({ include: '${{ fromJSON(needs.prepare.outputs.node_support_matrix_26) }}' })
     expect(consumer.jobs['node-support-v2-node-24']!.strategy?.matrix).toEqual({ include: '${{ fromJSON(needs.prepare.outputs.node_support_matrix_24) }}' })
-    // 较新支持线的整波结束后才开始上一条线。
+    // 较新支持线的整波结束后才开始上一条线；PR 只验证较新支持线。
+    expect(consumer.jobs['node-support-v2-node-24']!.if).toContain('!fromJSON(inputs.pr_context).isPr')
     expect(consumer.jobs['node-support-v2-node-24']!.needs).toEqual(['vm-admission', 'prepare', 'node-support-v2'])
     expect(consumer.jobs['node-support-aggregate-v2']!.needs).toEqual(['vm-admission', 'prepare', 'node-support-v2', 'node-support-v2-node-24'])
     expect(run.steps!.some(step => step.id?.startsWith('support-latest-'))).toBe(false)
     expect(run.steps!.some(step => step.uses === './.github/actions/setup-node' && String(step.with?.['node-version'] ?? '').startsWith('lts'))).toBe(false)
     expect(run.steps!.find(step => step.id === 'node-support-plan')).toMatchObject({
       if: 'inputs.resolve_node_support',
+      env: {
+        NODE_SUPPORT_INCLUDE_PREVIOUS: '${{ inputs.include_previous_node_support }}',
+      },
       run: 'node scripts/nodeSupport/index.mjs plan .cache/node-support-tarballs/ci-provenance.json .tmp/consumer-plan/node-support.json',
     })
-    expect(run.steps!.find(step => step.id === 'node-support-plan')!.env).toBeUndefined()
     for (const [source, version] of frozenSetupSources) {
       expect(setupNodeSteps(source).some(step => step.uses === './.github/actions/setup-node' && step.with?.['node-version'] === version)).toBe(true)
     }

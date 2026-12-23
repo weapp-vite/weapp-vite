@@ -16,8 +16,8 @@ const MAIN_WORKFLOW_PATHS = new Set(macosRunnerPolicy.mainWorkflows.map(name => 
 const GROUP_ID = () => Number(process.env.CI_MACOS_RUNNER_GROUP_ID)
 const command = (name, args, options = {}) => execFileSync(name, args, { encoding: 'utf8', timeout: 120_000, ...options }).trim()
 
-/** 只接受认证过的 PR worker，或默认分支 schedule/manual 产生的稳定主线标签任务。 */
-export function vmJobCandidate(job, run, defaultBranch = 'main') {
+/** 只接受认证过的 PR worker 或稳定主线任务，并跳过缺少冻结上下文的 worker 来源。 */
+export function vmJobCandidate(job, run, defaultBranch = 'main', unavailableContextSources = new Set()) {
   if (job.status !== 'queued' || run.repository?.full_name !== macosRunnerPolicy.repository) {
     return false
   }
@@ -25,6 +25,7 @@ export function vmJobCandidate(job, run, defaultBranch = 'main') {
     try {
       const pins = parseWorkerTitle(run.display_title)
       return ['queued', 'in_progress'].includes(run.status) && run.event === 'workflow_dispatch' && run.head_branch === defaultBranch
+        && !unavailableContextSources.has(pins.sourceId)
         && job.labels?.includes(`${MACOS_VM_LABEL_PREFIX}${run.id}`)
         && pins.lane === 'self-hosted'
     }
@@ -40,14 +41,50 @@ export function vmJobCandidate(job, run, defaultBranch = 'main') {
     && job.labels?.includes(MACOS_VM_MAIN_LABEL)
 }
 
-/** JIT label 按 workflow run 共享，实际执行项以 GitHub 记录的 runner_id 为准。 */
-export function assignedVmRunnerJob(jobs, runnerId) {
-  return jobs.find(job => job.runner_id === runnerId)
+/** 按 run 的活跃 VM 数轮转候选，避免单个 worker 占满整个 macOS 队列。 */
+export function orderVmJobCandidates(candidates, activeOwners = new Map()) {
+  const queues = new Map()
+  for (const candidate of candidates) {
+    const runId = candidate.run.id
+    const queue = queues.get(runId) ?? []
+    queue.push(candidate)
+    queues.set(runId, queue)
+  }
+  for (const queue of queues.values()) {
+    queue.sort((left, right) => left.job.id - right.job.id)
+  }
+
+  const activeByRun = new Map()
+  for (const owner of activeOwners.values()) {
+    activeByRun.set(owner.runId, (activeByRun.get(owner.runId) ?? 0) + 1)
+  }
+  const lastScheduled = new Map()
+  const ordered = []
+  let turn = 0
+  while (ordered.length < candidates.length) {
+    const availableRuns = [...queues.keys()].filter(runId => queues.get(runId).length > 0)
+    availableRuns.sort((left, right) => (activeByRun.get(left) ?? 0) - (activeByRun.get(right) ?? 0)
+      || (lastScheduled.get(left) ?? 0) - (lastScheduled.get(right) ?? 0)
+      || left - right)
+    const runId = availableRuns[0]
+    if (runId === undefined) {
+      break
+    }
+    ordered.push(queues.get(runId).shift())
+    activeByRun.set(runId, (activeByRun.get(runId) ?? 0) + 1)
+    lastScheduled.set(runId, ++turn)
+  }
+  return ordered
 }
 
 /** 同一 runner label 只允许一个 JIT runner 接收任务，避免同标签 runner 互相抢 job。 */
 export function vmLabelHasActiveOwner(label, activeOwners) {
   return [...activeOwners.values()].some(owner => owner.label === label)
+}
+
+/** JIT label 按 workflow run 共享，实际执行项以 GitHub 记录的 runner_id 为准。 */
+export function assignedVmRunnerJob(jobs, runnerId) {
+  return jobs.find(job => job.runner_id === runnerId)
 }
 
 /** 等 GitHub 将刚完成的 runner job 状态写入详情接口，再释放其 VM。 */
@@ -169,6 +206,7 @@ async function main() {
     throw new Error(`Host lease already exists at ${lock}; inspect owner.json and recover only its recorded VMs/runners`)
   })
   const active = new Map()
+  const unavailableContextSources = new Set()
   let stopping = false
   const isStopping = () => stopping
   let saveChain = Promise.resolve()
@@ -176,7 +214,7 @@ async function main() {
     const owners = [...active.values()].map(({ vm, template, label, jobId, candidateJobId, runId, runnerId, assignedJobId }) => ({
       vm,
       template,
-      ...(label ? { label } : {}),
+      label,
       jobId,
       ...(candidateJobId ? { candidateJobId } : {}),
       runId,
@@ -208,6 +246,31 @@ async function main() {
     }
     await waitForVmAssignedJobCompletion(api, owner)
     owner.guestProcess?.kill('SIGTERM')
+    if (owner.runnerId) {
+      let removed = false
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const runners = JSON.parse(command('gh', ['api', `/orgs/weapp-vite/actions/runner-groups/${groupId}/runners?per_page=100`]))
+        if (!runners.runners.some(runner => runner.id === owner.runnerId)) {
+          removed = true
+          break
+        }
+        const runner = JSON.parse(command('gh', ['api', `/orgs/weapp-vite/actions/runners/${owner.runnerId}`]))
+        if (!runner.busy) {
+          try {
+            command('gh', ['api', '--method', 'DELETE', `/orgs/weapp-vite/actions/runners/${owner.runnerId}`])
+            removed = true
+            break
+          }
+          catch (error) {
+            if (!String(error.stderr ?? error.message).includes('currently running a job')) {
+              throw error
+            }
+          }
+        }
+        await delay(3_000)
+      }
+      assert(removed, `Runner ${owner.runnerId} remained busy for VM ${owner.vm}`)
+    }
     const list = JSON.parse(command('tart', ['list', '--format', 'json']))
     const vm = list.find(item => (item.Name ?? item.name) === owner.vm)
     if (vm) {
@@ -215,12 +278,6 @@ async function main() {
         command('tart', ['stop', owner.vm])
       }
       command('tart', ['delete', owner.vm])
-    }
-    if (owner.runnerId) {
-      const runners = JSON.parse(command('gh', ['api', `/orgs/weapp-vite/actions/runner-groups/${groupId}/runners?per_page=100`]))
-      if (runners.runners.some(runner => runner.id === owner.runnerId)) {
-        command('gh', ['api', '--method', 'DELETE', `/orgs/weapp-vite/actions/runners/${owner.runnerId}`])
-      }
     }
   }
 
@@ -245,14 +302,11 @@ async function main() {
       }
     }
 
-    const workersById = new Map()
+    const workers = []
     for (const status of ['queued', 'in_progress']) {
-      const workers = await paginatedItems(api, `/actions/workflows/${WORKER_WORKFLOW}/runs`, 'workflow_runs', `&status=${status}&event=workflow_dispatch`)
-      for (const run of workers) {
-        workersById.set(run.id, run)
-      }
+      workers.push(...await paginatedItems(api, `/actions/workflows/${WORKER_WORKFLOW}/runs`, 'workflow_runs', `&status=${status}&event=workflow_dispatch`))
     }
-    for (const run of [...workersById.values()].sort((a, b) => a.id - b.id)) {
+    for (const run of workers.sort((a, b) => a.id - b.id)) {
       let pins
       try {
         pins = parseWorkerTitle(run.display_title)
@@ -265,12 +319,12 @@ async function main() {
       }
       const jobs = await paginatedItems(api, `/actions/runs/${run.id}/jobs`, 'jobs')
       for (const job of jobs) {
-        if (vmJobCandidate(job, run, macosRunnerPolicy.branch)) {
+        if (vmJobCandidate(job, run, macosRunnerPolicy.branch, unavailableContextSources)) {
           candidates.push({ kind: 'worker', run, job, pins, label: `${MACOS_VM_LABEL_PREFIX}${run.id}` })
         }
       }
     }
-    return candidates.sort((a, b) => a.run.id - b.run.id || a.job.id - b.job.id)
+    return orderVmJobCandidates(candidates, active)
   }
 
   async function validate(candidate) {
@@ -285,7 +339,11 @@ async function main() {
       return
     }
     const context = await contextArtifact(candidate.pins.sourceId, api, token)
-    assert(context, 'Missing frozen PR context')
+    if (!context) {
+      // Worker 创建前必须已有冻结 context，缺失时避免轮询同一无效来源占住队列。
+      unavailableContextSources.add(candidate.pins.sourceId)
+      throw new Error('Missing frozen PR context')
+    }
     await verifyWorker(context, api, {
       GITHUB_RUN_ID: String(candidate.run.id),
       GITHUB_RUN_ATTEMPT: String(candidate.run.run_attempt),
@@ -354,6 +412,7 @@ exec /usr/bin/sudo -n -u ci /usr/bin/env -i HOME=/Users/ci PATH=${vmRunnerPath()
       guestProcess.stdin.end(`${config.encoded_jit_config}\n`)
       const deadline = Date.now() + 100 * 60_000
       let result
+      let assignedJob
       let jobCompleted = false
       while (Date.now() < deadline && !isStopping()) {
         if (!result) {
@@ -363,7 +422,7 @@ exec /usr/bin/sudo -n -u ci /usr/bin/env -i HOME=/Users/ci PATH=${vmRunnerPath()
           await delay(5_000)
         }
         const jobs = await paginatedItems(api, `/actions/runs/${candidate.run.id}/jobs`, 'jobs')
-        const assignedJob = assignedVmRunnerJob(jobs, owner.runnerId)
+        assignedJob = assignedVmRunnerJob(jobs, owner.runnerId)
         if (assignedJob) {
           if (owner.assignedJobId !== assignedJob.id) {
             owner.assignedJobId = assignedJob.id
@@ -371,6 +430,15 @@ exec /usr/bin/sudo -n -u ci /usr/bin/env -i HOME=/Users/ci PATH=${vmRunnerPath()
             await save()
           }
           if (assignedJob.status === 'completed') {
+            jobCompleted = true
+            break
+          }
+        }
+        if (result) {
+          if (result.code !== 0 && !assignedJob) {
+            throw new Error(`Runner ${owner.runnerId} exited before receiving job ${candidate.job.id}`)
+          }
+          if (!assignedJob && (await api(`/actions/runs/${candidate.run.id}`)).status === 'completed') {
             jobCompleted = true
             break
           }
@@ -385,10 +453,6 @@ exec /usr/bin/sudo -n -u ci /usr/bin/env -i HOME=/Users/ci PATH=${vmRunnerPath()
             jobCompleted = true
             break
           }
-        }
-        if (result && !assignedJob && (await api(`/actions/runs/${candidate.run.id}`)).status === 'completed') {
-          jobCompleted = true
-          break
         }
       }
       if (!jobCompleted && !isStopping()) {

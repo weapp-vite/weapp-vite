@@ -5,6 +5,10 @@ on:
       pr_context:
         required: true
         type: string
+      timeout_minutes:
+        type: number
+        required: false
+        default: 20
 permissions:
   contents: read
   actions: read
@@ -19,13 +23,13 @@ jobs:
 
   vscode-extension:
     if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' }}
-    name: VSCode Extension Checks (Node LTS-1)
+    name: VSCode Extension Checks (Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-vscode-extension
       runs_on: ubuntu-latest
-      node_version: lts-1
+      node_version: "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
       timeout_minutes: 10
       main_command: |
         pnpm --dir extensions/vscode run check:publish
@@ -33,7 +37,7 @@ jobs:
 
   vscode-extension-package:
     if: ${{ needs.vm-admission.result == 'success' && !cancelled() && needs.vscode-extension.result == 'success' && (fromJSON(inputs.pr_context).platformLane == 'non-macos' || (needs.vscode-extension-host-smoke.result == 'success' && needs.vscode-extension-vsix-e2e.result == 'success')) }}
-    name: VSCode Extension Package Dry Run (Node LTS-1)
+    name: VSCode Extension Package Dry Run (Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs:
@@ -52,7 +56,7 @@ jobs:
         with:
           context: ${{ inputs.pr_context }}
           profile: ci-vscode-extension
-          node-version: lts-1
+          node-version: "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
 
       - name: Build VSIX dry run
         run: pnpm --dir extensions/vscode run package:dry-run
@@ -68,9 +72,9 @@ jobs:
 
   vscode-extension-host-smoke:
     if: ${{ always() && !cancelled() && needs.vm-admission.result == 'success' && fromJSON(inputs.pr_context).platformLane != 'non-macos' && (fromJSON(inputs.pr_context).platformLane == 'macos' || needs.vscode-extension.result == 'success') }}
-    name: VSCode Extension Host Smoke (Node LTS-1)
     runs-on: ${{ startsWith(fromJSON(inputs.pr_context).ciToolchain.runners.macos, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-macos-ci","labels":"{0}"}}', fromJSON(inputs.pr_context).ciToolchain.runners.macos)) || fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
-    timeout-minutes: 15
+    name: VSCode Extension Host Smoke (Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})
+    timeout-minutes: ${{ inputs.timeout_minutes }}
     needs: [vm-admission, vscode-extension]
     steps:
       - name: Check out code
@@ -83,16 +87,16 @@ jobs:
         with:
           context: ${{ inputs.pr_context }}
           profile: ci-vscode-extension
-          node-version: lts-1
+          node-version: "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
 
       - name: Run VS Code host smoke test
         run: pnpm --dir extensions/vscode run test:host:smoke
 
   vscode-extension-vsix-e2e:
     if: ${{ always() && !cancelled() && needs.vm-admission.result == 'success' && fromJSON(inputs.pr_context).platformLane != 'non-macos' && (fromJSON(inputs.pr_context).platformLane == 'macos' || needs.vscode-extension.result == 'success') }}
-    name: VSCode Extension VSIX E2E (Node LTS-1)
     runs-on: ${{ startsWith(fromJSON(inputs.pr_context).ciToolchain.runners.macos, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-macos-ci","labels":"{0}"}}', fromJSON(inputs.pr_context).ciToolchain.runners.macos)) || fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
-    timeout-minutes: 20
+    name: VSCode Extension VSIX E2E (Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})
+    timeout-minutes: ${{ inputs.timeout_minutes }}
     needs: [vm-admission, vscode-extension, vscode-extension-host-smoke]
     steps:
       - name: Check out code
@@ -105,7 +109,7 @@ jobs:
         with:
           context: ${{ inputs.pr_context }}
           profile: ci-vscode-extension
-          node-version: lts-1
+          node-version: "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
 
       - name: Run VSIX install-mode e2e
         run: pnpm --dir extensions/vscode run test:vsix:e2e

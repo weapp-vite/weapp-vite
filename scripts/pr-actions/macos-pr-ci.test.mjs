@@ -9,9 +9,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
 import { MACOS_PROFILES, MACOS_VM_MAIN_LABEL, selectCiPlatforms } from '../../.github/scripts/ci-platforms.mjs'
 import { exportCiToolchain, readCiToolchain } from '../../.github/scripts/ci-toolchain.mjs'
-import { controllerTitle, controllerWaitOutcome, createApi, paginatedItems, parseWorkerTitle, sourceRunEndedBeforeMacosDispatch, verifyDefaultRun, verifySource, verifyWorker, workerOutcome, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
+import { contextArtifact, controllerTitle, controllerWaitOutcome, createApi, paginatedItems, parseWorkerTitle, sourceRunEndedBeforeMacosDispatch, verifyDefaultRun, verifySource, verifyWorker, workerOutcome, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
 import { assertMacosRunnerGroup, macosRunnerPolicy, macosRunnerSettings } from '../ci/macos-runner-policy.mjs'
-import { assignedVmRunnerJob, cancelRunAfterVmExit, releaseVmOwner, vmCloneArguments, vmJobCandidate, vmLabelHasActiveOwner, vmReadinessCheckCommand, vmRunArguments, vmRunnerPath, waitForVmAssignedJobCompletion } from '../ci/macos-vm-host.mjs'
+import { assignedVmRunnerJob, cancelRunAfterVmExit, orderVmJobCandidates, releaseVmOwner, vmCloneArguments, vmJobCandidate, vmLabelHasActiveOwner, vmReadinessCheckCommand, vmRunArguments, vmRunnerPath } from '../ci/macos-vm-host.mjs'
 
 const execute = promisify(execFile)
 const sha = value => value.repeat(40)
@@ -107,10 +107,11 @@ describe('macOS platform partition', () => {
       ['pnpm build:ci:windows', isPr ? '' : 'pnpm lint:ci:windows', false, !isPr, false],
       ['pnpm build:ci:macos', isPr ? '' : 'pnpm lint', false, !isPr, false],
     ])
+    const expectedNodeVersion = isPr ? 'lts' : 'lts-1'
     expect(full.ciToolchain.matrices.miniapp.map(row => [row.platform, row['node-version'], row['build-command']])).toEqual([
-      ['weapp', 'lts-1', 'pnpm build:pkgs:ci'],
-      ['weapp', 'lts-1', 'pnpm build:pkgs:ci:windows'],
-      ['weapp', 'lts-1', 'pnpm build:pkgs:ci:macos'],
+      ['weapp', expectedNodeVersion, 'pnpm build:pkgs:ci'],
+      ['weapp', expectedNodeVersion, 'pnpm build:pkgs:ci:windows'],
+      ['weapp', expectedNodeVersion, 'pnpm build:pkgs:ci:macos'],
     ])
     const targets = [...shared.ciToolchain.nativeAddon.targets, ...macos.ciToolchain.nativeAddon.targets]
     expect(targets.map(target => target.id).sort()).toEqual(full.ciToolchain.nativeAddon.targets.map(target => target.id).sort())
@@ -280,15 +281,53 @@ describe('macOS routing and runner boundary', () => {
     expect(calls).toEqual(['/actions/runs/456/jobs?per_page=100&page=1&filter=latest', '/actions/runs/456/jobs?per_page=100&page=2&filter=latest'])
   })
 
+  it('finds frozen PR context after the first artifact page', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'macos-context-artifact-test-'))
+    const context = fixture().context
+    let archive
+    let baseUrl
+    let authorization
+    const server = createServer((request, response) => {
+      if (request.url === '/archive') {
+        authorization = request.headers.authorization
+        response.end(archive)
+        return
+      }
+      if (request.url === '/repos/weapp-vite/weapp-vite/actions/runs/123/artifacts?per_page=100&page=1') {
+        response.end(JSON.stringify({ artifacts: Array.from({ length: 100 }, (_, id) => ({ id, name: `artifact-${id}`, expired: false })) }))
+        return
+      }
+      if (request.url === '/repos/weapp-vite/weapp-vite/actions/runs/123/artifacts?per_page=100&page=2') {
+        response.end(JSON.stringify({ artifacts: [{ id: 101, name: 'pr-context', expired: false, size_in_bytes: archive.length, archive_download_url: `${baseUrl}/archive` }] }))
+        return
+      }
+      response.writeHead(404).end()
+    })
+    try {
+      await writeFile(path.join(directory, 'context.json'), JSON.stringify(context))
+      await execute('zip', ['-q', 'context.zip', 'context.json'], { cwd: directory })
+      archive = await readFile(path.join(directory, 'context.zip'))
+      await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+      baseUrl = `http://127.0.0.1:${server.address().port}`
+      const api = createApi({ repository, token: 'test', apiUrl: baseUrl, deadline: Date.now() + 60_000 })
+      await expect(contextArtifact(123, api, 'test')).resolves.toEqual(context)
+      expect(authorization).toBe('Bearer test')
+    }
+    finally {
+      await new Promise(resolve => server.close(resolve))
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   it('selects only worker-specific or default-branch main jobs', () => {
     const { state } = fixture()
     const job = { status: 'queued', labels: ['wv-macos-vm-456'] }
     expect(vmJobCandidate(job, state.worker)).toBe(true)
+    expect(vmJobCandidate(job, { ...state.worker, status: 'queued' })).toBe(true)
+    expect(vmJobCandidate(job, { ...state.worker, status: 'completed' })).toBe(false)
     expect(vmJobCandidate({ ...job, status: 'in_progress' }, state.worker)).toBe(false)
     expect(vmJobCandidate({ ...job, labels: ['self-hosted'] }, state.worker)).toBe(false)
     expect(vmJobCandidate(job, { ...state.worker, id: 999 })).toBe(false)
-    expect(vmJobCandidate(job, { ...state.worker, status: 'queued' })).toBe(true)
-    expect(vmJobCandidate(job, { ...state.worker, status: 'completed' })).toBe(false)
     const main = { ...state.worker, path: '.github/workflows/ci.yml', event: 'workflow_dispatch', head_branch: 'main' }
     const mainJob = { status: 'queued', labels: [MACOS_VM_MAIN_LABEL] }
     expect(vmJobCandidate(mainJob, main)).toBe(true)
@@ -311,31 +350,29 @@ describe('macOS routing and runner boundary', () => {
     expect(vmRunnerPath().split(':')).toContain('/Users/ci/.cargo/bin')
   })
 
-  it('tracks each JIT runner by assigned job and serializes runners sharing a label', () => {
-    const active = new Map([[1, { runId: 100, label: 'worker-100' }], [2, { runId: 200, label: 'worker-200' }]])
-    const jobs = [{ id: 1, runner_id: 777, status: 'queued' }, { id: 2, runner_id: 501, status: 'completed' }]
-    expect(assignedVmRunnerJob(jobs, 501)).toEqual(jobs[1])
-    expect(assignedVmRunnerJob(jobs, 502)).toBeUndefined()
-    expect(vmLabelHasActiveOwner('worker-100', active)).toBe(true)
-    expect(vmLabelHasActiveOwner('worker-300', active)).toBe(false)
+  it('skips workers whose source context was found missing', () => {
+    const { state } = fixture()
+    const sourceId = parseWorkerTitle(state.worker.display_title).sourceId
+    const job = { status: 'queued', labels: ['wv-macos-vm-456'] }
+    expect(vmJobCandidate(job, state.worker)).toBe(true)
+    expect(vmJobCandidate(job, state.worker, 'main', new Set([sourceId]))).toBe(false)
   })
 
-  it('waits for completed job state to reach the detail endpoint before releasing its VM', async () => {
-    const responses = [
-      { run_id: 456, status: 'in_progress' },
-      { run_id: 456, status: 'completed', conclusion: 'success' },
-    ]
-    const calls = []
-    const api = async (endpoint) => {
-      calls.push(endpoint)
-      return responses.shift()
-    }
-    const owner = { vm: 'wv-ci-456-test', runId: 456, assignedJobId: 789 }
-    const wait = vi.fn(async () => {})
-    await expect(waitForVmAssignedJobCompletion(api, owner, { attempts: 2, intervalMs: 5, wait })).resolves.toMatchObject({ status: 'completed' })
-    expect(calls).toEqual(['/actions/jobs/789', '/actions/jobs/789'])
-    expect(wait).toHaveBeenCalledWith(5)
-    await expect(waitForVmAssignedJobCompletion(async () => ({ run_id: 123, status: 'completed' }), owner, { attempts: 1 })).rejects.toThrow('expected 456')
+  it('round-robins candidate VMs across runs and prefers the less-loaded run', () => {
+    const candidate = (runId, jobId) => ({ run: { id: runId }, job: { id: jobId } })
+    const candidates = [candidate(100, 1), candidate(100, 2), candidate(200, 3), candidate(200, 4)]
+    const runIds = ordered => ordered.map(item => item.run.id)
+    expect(runIds(orderVmJobCandidates(candidates).slice(0, 2))).toEqual([100, 200])
+    expect(runIds(orderVmJobCandidates(candidates, new Map([[1, { runId: 100 }]])).slice(0, 2))).toEqual([200, 100])
+  })
+
+  it('serializes JIT runners by shared label and tracks the job assigned to each runner', () => {
+    const owners = new Map([[1, { runId: 100, jobId: 1, runnerId: 501, label: 'shared-main' }], [2, { runId: 200, jobId: 2, runnerId: 502, label: 'worker-200' }]])
+    expect(vmLabelHasActiveOwner('shared-main', owners)).toBe(true)
+    expect(vmLabelHasActiveOwner('worker-100', owners)).toBe(false)
+    const jobs = [{ id: 1, runner_id: 777, status: 'queued' }, { id: 2, runner_id: 501, status: 'in_progress' }]
+    expect(assignedVmRunnerJob(jobs, 501)).toEqual(jobs[1])
+    expect(assignedVmRunnerJob(jobs, 502)).toBeUndefined()
   })
 
   it('force-cancels the owning workflow when its Tart VM exits during an assigned job', async () => {
@@ -413,7 +450,7 @@ it.each(['sonofmagic', 'external-contributor'])('dispatches exactly one trusted 
         response.end(archive)
         return
       }
-      if (endpoint === '/actions/runs/123/artifacts?per_page=100') {
+      if (endpoint.startsWith('/actions/runs/123/artifacts?')) {
         response.end(JSON.stringify({ artifacts: [{ id: 1, name: 'pr-context', expired: false, size_in_bytes: archive.length, archive_download_url: `${baseUrl}/archive` }] }))
         return
       }

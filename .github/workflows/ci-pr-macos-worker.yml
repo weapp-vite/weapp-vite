@@ -69,6 +69,7 @@ jobs:
     uses: ./.github/workflows/validate-ci-acceptance.yml
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
+      timeout_minutes: 60
   ci-vite-host-consumer:
     needs: plan
     if: ${{ fromJSON(needs.plan.outputs.pr_context).selections['ci-vite-host-consumer'] }}
@@ -81,6 +82,7 @@ jobs:
     uses: ./.github/workflows/validate-ci-vscode-extension.yml
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
+      timeout_minutes: 35
   native-addon-correctness:
     needs: plan
     if: ${{ fromJSON(needs.plan.outputs.pr_context).selections['native-addon-correctness'] }}
