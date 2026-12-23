@@ -162,11 +162,19 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
     'cancel-in-progress': true,
   }, pr.concurrency)
   const jobs = pr.jobs ?? {}
-  const { approval = {}, plan = {}, ...validations } = jobs
+  const { approval = {}, close = {}, plan = {}, ...validations } = jobs
   add('单一审批后的任务清单', sorted([...Object.keys(profiles), 'documentation', 'verdict', 'macos', ...advisoryJobs]), sorted(Object.keys(validations)))
+  add('关闭事件仅运行取消哨兵', {
+    'name': 'Finish PR close event',
+    'if': expression('github.event_name == \'pull_request_target\' && github.event.action == \'closed\''),
+    'runs-on': 'ubuntu-latest',
+    'timeout-minutes': 5,
+    'permissions': {},
+    'steps': [{ name: 'Release the previous PR run', run: 'echo "PR closed; active validation runs are cancelled by concurrency."' }],
+  }, { ...close, if: expression(close.if) })
   add('审批 Environment', '${{ github.event_name == \'pull_request\' && \'pr-ci-approval\' || \'\' }}', typeof approval.environment === 'object' ? approval.environment?.name : approval.environment)
   add('关闭事件跳过审批', expression('github.event_name == \'pull_request\' || github.event_name == \'merge_group\' || (github.event_name == \'workflow_dispatch\' && github.ref_type == \'branch\' && github.ref_name == github.event.repository.default_branch)'), expression(approval.if))
-  add('审批为唯一根任务', [], list(approval.needs))
+  add('审批任务不依赖其他任务', [], list(approval.needs))
   add('审批任务不调用其他 workflow', undefined, approval.uses)
   add('审批前不执行候选或发现逻辑', true, Array.isArray(approval.steps) && approval.steps.length === 1
   && !approval.steps[0].uses && /^echo "[^"\r\n$`]*"$/u.test(approval.steps[0].run ?? '')
@@ -188,7 +196,7 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
     if (!isDeferred) {
       add(`${name} 不绕过跳过或取消的依赖`, false, /\b(?:always|cancelled|failure)\s*\(/u.test(job.if ?? ''))
     }
-    if (name === 'approval' || name === 'plan') {
+    if (name === 'approval' || name === 'close' || name === 'plan') {
       continue
     }
     if (advisoryJobs.includes(name)) {
