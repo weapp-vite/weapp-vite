@@ -23,7 +23,13 @@ describe('issue #1433: React native bridge tap phases', { concurrent: false }, (
       label: 'ide:issue-1433-react-native-tap-phases',
     })
     await assertAuthorIssueOutputs(path.join(project, 'dist'), [ROUTE.slice(1)])
-    app = await launchAutomator({ projectPath: project, warmupRoute: ROUTE, warmupRootSelectors: ['#paired'] })
+    app = await launchAutomator({
+      projectPath: project,
+      // Stable 冷启动可能超过默认 90 秒，仍由外层 hook 的 180 秒限制整体预算。
+      timeout: 150_000,
+      warmupRoute: ROUTE,
+      warmupRootSelectors: ['#paired'],
+    })
   }, 180_000)
 
   afterAll(async () => {
