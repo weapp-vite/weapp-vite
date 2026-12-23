@@ -4,6 +4,7 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 /* eslint-disable e18e/ban-dependencies -- policy guard scans workspace package manifests with fast-glob, consistent with release checks. */
 import fg from 'fast-glob'
+import { satisfies, validRange } from 'semver'
 
 const PACKAGE_JSON_PATTERNS = [
   'packages/**/package.json',
@@ -20,6 +21,7 @@ const DEPENDENCY_SECTIONS = ['dependencies', 'devDependencies', 'optionalDepende
 interface PackageJsonLike {
   name?: string
   private?: boolean
+  version?: string
   dependencies?: Record<string, string>
   devDependencies?: Record<string, string>
   optionalDependencies?: Record<string, string>
@@ -43,6 +45,7 @@ export function collectWorkspaceProtocolViolations(options: {
   file: string
   packageJson: PackageJsonLike
   workspacePackageNames: Set<string>
+  workspacePackageVersions: Map<string, string>
 }) {
   if (options.packageJson.private === true || typeof options.packageJson.name !== 'string') {
     return []
@@ -61,7 +64,19 @@ export function collectWorkspaceProtocolViolations(options: {
         continue
       }
 
-      if (spec !== EXPECTED_WORKSPACE_SPEC) {
+      const workspaceVersion = options.workspacePackageVersions.get(dependencyName)
+      const isAllowedPeerCompatibilityRange = section === 'peerDependencies'
+        && (
+          spec === 'workspace:^'
+          || spec === 'workspace:~'
+          || (
+            typeof workspaceVersion === 'string'
+            && validRange(spec) !== null
+            && satisfies(workspaceVersion, spec)
+          )
+        )
+
+      if (spec !== EXPECTED_WORKSPACE_SPEC && !isAllowedPeerCompatibilityRange) {
         violations.push(`${path.normalize(options.file)} -> ${section}.${dependencyName}=${spec}`)
       }
     }
@@ -99,15 +114,24 @@ async function main() {
       .map(({ packageJson }) => packageJson.name)
       .filter((name): name is string => typeof name === 'string'),
   )
+  const workspacePackageVersions = new Map(
+    manifests.flatMap(({ packageJson }) => (
+      typeof packageJson.name === 'string' && typeof packageJson.version === 'string'
+        ? [[packageJson.name, packageJson.version] as const]
+        : []
+    )),
+  )
 
   const violations = manifests.flatMap(({ file, packageJson }) => collectWorkspaceProtocolViolations({
     file,
     packageJson,
     workspacePackageNames,
+    workspacePackageVersions,
   }))
 
   if (violations.length > 0) {
-    console.error(`Expected publishable workspace dependencies to use ${EXPECTED_WORKSPACE_SPEC}:`)
+    console.error(`Expected publishable workspace dependencies to use ${EXPECTED_WORKSPACE_SPEC} or a compatible internal peer range:`)
+    console.error('Internal peerDependencies may also use workspace:^, workspace:~, or a semver range that includes the workspace package version.')
     for (const violation of violations) {
       console.error(`- ${violation}`)
     }

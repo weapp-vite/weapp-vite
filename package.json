@@ -369,6 +369,7 @@
     "rollup-plugin-dts": "^6.5.1",
     "rollup-plugin-visualizer": "^7.3.0",
     "sass-embedded": "catalog:",
+    "semver": "catalog:",
     "set-value": "^4.1.0",
     "socket.io": "catalog:",
     "stylelint": "catalog:",
