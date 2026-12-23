@@ -31,6 +31,12 @@ Page({
   __weapp_vite_react_event(event: WechatMiniprogram.BaseEvent) {
     roots.get(this)?.dispatchEvent(event)
   },
+  __weapp_vite_react_capture_event(event: WechatMiniprogram.BaseEvent) {
+    roots.get(this)?.dispatchEvent(event, 'capture')
+  },
+  __weapp_vite_react_bubble_event(event: WechatMiniprogram.BaseEvent) {
+    roots.get(this)?.dispatchEvent(event, 'bubble')
+  },
   onLoad() {
     const root = createReactMiniProgramRoot({
       setData: (payload, callback) => this.setData(payload, callback),
