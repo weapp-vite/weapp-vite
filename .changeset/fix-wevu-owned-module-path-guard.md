@@ -1,5 +1,8 @@
 ---
 'weapp-vite': patch
+'create-weapp-vite': patch
 ---
 
-fix(weapp-vite): 校验 `resolveWevuPreservedModulePath` 的 `wevu` 包归属，避免路径含 `/wevu/dist/` 的 scoped 包或 workspace 子包被误判为官方 `wevu` 运行时模块。
+fix(weapp-vite): 按最近安装包边界解析 wevu 运行时路径，避免把其他包误判为 wevu。
+
+同步提升 `create-weapp-vite` 补丁版本，使脚手架发行版本与此修复保持一致。
