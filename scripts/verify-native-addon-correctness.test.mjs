@@ -151,6 +151,7 @@ describe('actual-addon CI execution contract', () => {
       'freeze-toolchain': 'false',
       'package-json-file': 'package.json',
       'cache-dependency-path': 'pnpm-lock.yaml',
+      'cache': '$' + '{{ startsWith(matrix.runner, \'wv-macos-vm-\') && \'\' || \'pnpm\' }}',
     })
     const driver = job.steps.find(step => step.name === 'Check out the trusted correctness driver')
     // eslint-disable-next-line no-template-curly-in-string -- 可信 setup 必须来自执行 workflow 的冻结 revision。
