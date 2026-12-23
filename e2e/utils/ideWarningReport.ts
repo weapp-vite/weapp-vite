@@ -1,13 +1,12 @@
 import type { RuntimeLogDiagnostics } from './runtimeLogDiagnostics.ts'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { e2eReportsRoot } from './e2eReportsRoot.ts'
 import { sanitizeRuntimeLogDiagnostics } from './runtimeLogDiagnostics.ts'
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '../..')
-const REPORTS_ROOT_DIR = path.join(ROOT_DIR, 'docs/reports')
 const REPORT_MARKER_ENV = 'WEAPP_VITE_E2E_REPORT_MARKERS'
 const EVENT_LOG_FILE_ENV = 'WEAPP_VITE_E2E_REPORT_EVENT_LOG_FILE'
 const REPORT_MARKDOWN_FILE_ENV = 'WEAPP_VITE_E2E_IDE_WARNING_REPORT_MD_FILE'
@@ -468,8 +467,8 @@ export function initializeIdeWarningReportRun(now = new Date()): IdeWarningRepor
   const { date, timestamp } = formatDateParts(now)
   const invocationId = randomUUID()
   const reportSlug = `${date}-${timestamp.slice(-6)}-${invocationId}-ide-warning-report`
-  const reportDir = path.join(REPORTS_ROOT_DIR, reportSlug)
-  const eventLogPath = path.join(os.tmpdir(), `weapp-vite-e2e-ide-report-${timestamp}-${invocationId}.jsonl`)
+  const reportDir = path.join(e2eReportsRoot(), reportSlug)
+  const eventLogPath = path.join(reportDir, 'events.jsonl')
   const reportMarkdownPath = path.join(reportDir, 'index.md')
   const reportJsonPath = path.join(reportDir, 'index.json')
 

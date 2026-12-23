@@ -1,13 +1,15 @@
 import path from 'node:path'
 import { globSync } from 'tinyglobby'
 import { afterEach, expect, it, vi } from 'vitest'
-import { readWorkflowFixture } from '../workflowFixture.mjs'
+import { expression, readWorkflowFixture } from '../workflowFixture.mjs'
 
 it('keeps explicit SDK preparation, strict browser acceptance and bounded cache/evidence in independent CI', async () => {
   const workflow = readWorkflowFixture('ci-dimina.yml') as {
     on: { workflow_dispatch: { inputs: { diagnostics: { type: string, default: boolean } } } }
-    jobs: Record<string, { steps: { 'name'?: string, 'run'?: string, 'uses'?: string, 'if'?: string, 'continue-on-error'?: boolean, 'with'?: Record<string, unknown>, 'env'?: Record<string, string> }[] }>
+    jobs: Record<string, { strategy?: { matrix?: { include?: { node?: string }[] } }, steps: { 'name'?: string, 'run'?: string, 'uses'?: string, 'if'?: string, 'continue-on-error'?: boolean, 'with'?: Record<string, unknown>, 'env'?: Record<string, string> }[] }>
   }
+  const nodeSelector = expression(`fromJSON(needs.pr-context.outputs.pr_context).isPr && 'lts' || 'lts-1'`)
+  expect(workflow.jobs.web!.strategy?.matrix?.include?.map(row => row.node)).toEqual([nodeSelector, nodeSelector, nodeSelector])
   const steps = workflow.jobs.web!.steps
   const commandIndex = (command: string) => steps.findIndex(step => step.run === command)
   const setup = commandIndex('pnpm --filter @weapp-vite/dimina-playground setup:dimina --reuse')

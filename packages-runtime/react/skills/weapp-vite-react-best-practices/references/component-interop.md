@@ -5,6 +5,7 @@
 - 在原生 `Page`/`Component` 入口中调用 `createReactMiniProgramRoot(this, options)`。
 - 将 React 视图保持在相邻 `.tsx` 模块，通过 `root.render(...)` 挂载。
 - 把宿主事件交给 `root.dispatchEvent(event)`，并在 `onUnload` / detached 阶段调用 `root.unmount()`。
+- TSX 静态模板中的 `onTapCapture` 和 `onTap` 由 `__weapp_vite_react_capture_event` 与 `__weapp_vite_react_bubble_event` 分别转发 `root.dispatchEvent(event, 'capture')`、`root.dispatchEvent(event, 'bubble')`。静态 root 会在旧 Page 实例上补装缺少的入口，保留已有同名方法。阶段分发不依赖事件对象身份或时间戳，也避免组件捕获回调与祖先冒泡回调重复派发完整路径。
 - root 及其事件转发由当前页面/组件实例持有；不要让同一路由的多个栈实例共享模块级 root，卸载一个实例不能销毁另一个。
 - `createReactMiniProgramRoot`、`createNativeComponent`、`Slot`、host components 与 `HostEventHandler` 都从 `@weapp-vite/react` 的公开入口导入，React hooks / `createElement` 从 `react` 导入。
 - runtime root 不会自行生成 WXML 或 JSON；先使用项目已有且匹配的模板产物。若要从 TSX 生成这些产物，需显式安装并配置 `weapp-vite`，不能只安装 renderer 就省略编译链。

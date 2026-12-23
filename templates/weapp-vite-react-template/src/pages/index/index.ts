@@ -12,6 +12,12 @@ Page({
   __weapp_vite_react_event(event: WechatMiniprogram.CustomEvent) {
     root?.dispatchEvent(event)
   },
+  __weapp_vite_react_capture_event(event: WechatMiniprogram.CustomEvent) {
+    root?.dispatchEvent(event, 'capture')
+  },
+  __weapp_vite_react_bubble_event(event: WechatMiniprogram.CustomEvent) {
+    root?.dispatchEvent(event, 'bubble')
+  },
   onUnload() {
     root?.unmount()
     root = undefined

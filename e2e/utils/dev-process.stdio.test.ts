@@ -69,7 +69,8 @@ describe('dev process inherited output', () => {
     const dev = startDevProcess('fixture-cli', [], { stdio: 'inherit' })
     output.emit('data', '小程序初次构建完成\n')
     try {
-      await expect(dev.waitForInitialBuild(1)).resolves.toContain('小程序初次构建完成')
+      await expect(dev.waitForInitialBuild(0)).resolves.toContain('小程序初次构建完成')
+      await expect(dev.waitForOutput('missing', 'missing marker', 0)).rejects.toThrow('Timed out waiting for dev output: missing marker')
       expect(dev.getOutput()).toBe('小程序初次构建完成\n')
     }
     finally {

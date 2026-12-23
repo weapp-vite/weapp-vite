@@ -23,7 +23,7 @@ import { createTaskResourceRecorder } from '../utils/devtoolsTaskResources'
 import { TASK_RESOURCE_EVENT_ERROR_MARKER } from '../utils/devtoolsTaskResources/wrappers'
 import { E2E_RUNTIME_PROVIDER_ENV, resolveRuntimeProviderName } from '../utils/runtimeProvider'
 import { parseTerminalRuntimeFailureLine } from '../utils/terminalRuntimeFailure'
-import { ACCEPTANCE_DIRTY_ENV, ACCEPTANCE_REPORT_DIR_ENV, ACCEPTANCE_ROOT, ACCEPTANCE_RUN_ID_ENV, ACCEPTANCE_SHA_ENV, ACCEPTANCE_TASK_ENV, createAcceptanceIdentity, DOM_ACCEPTANCE_ENV, isStrictDomAcceptanceSuite } from './domAcceptanceReport/helpers'
+import { ACCEPTANCE_DIRTY_ENV, ACCEPTANCE_REPORT_DIR_ENV, ACCEPTANCE_RUN_ID_ENV, ACCEPTANCE_SHA_ENV, ACCEPTANCE_TASK_ENV, createAcceptanceIdentity, DOM_ACCEPTANCE_ENV, e2eReportsRoot, isStrictDomAcceptanceSuite } from './domAcceptanceReport/helpers'
 import { validateTaskAcceptance } from './domAcceptanceReport/task'
 import { assertOwnedCommandStopped, OwnedCommandShutdownError, stopOwnedCommand } from './ownedE2ECommand/shutdown'
 import { createSuiteReport } from './suiteReport'
@@ -695,7 +695,7 @@ async function runOwnedTaskSuite(
     const recordTiming = (timing: VerificationTiming) => {
       timings.push(timing)
     }
-    const timingFile = path.join(ACCEPTANCE_ROOT, '.tmp/e2e-verification-timings', reportContext.runId, `${randomUUID()}.jsonl`)
+    const timingFile = path.join(e2eReportsRoot(), '.tmp/e2e-verification-timings', reportContext.runId, `${randomUUID()}.jsonl`)
     let phase = 'timing-preparation'
     let preparationSignal: AbortSignal | undefined
     const stopHeartbeat = startTaskHeartbeat(suiteName, task.label, startedAt, results.length, tasks.length, taskIndex, () =>
@@ -730,7 +730,7 @@ async function runOwnedTaskSuite(
           [ACCEPTANCE_SHA_ENV]: reportContext.commitSha,
           [ACCEPTANCE_DIRTY_ENV]: reportContext.workingTreeDirty == null ? 'unknown' : reportContext.workingTreeDirty ? '1' : '0',
           [ACCEPTANCE_TASK_ENV]: task.label,
-          [ACCEPTANCE_REPORT_DIR_ENV]: path.join(ACCEPTANCE_ROOT, 'docs/reports/dom-acceptance', reportContext.runId),
+          [ACCEPTANCE_REPORT_DIR_ENV]: path.join(e2eReportsRoot(), 'dom-acceptance', reportContext.runId),
           [E2E_TIMING_FILE_ENV]: timingFile,
           ...(reportContext.strict ? { [DOM_ACCEPTANCE_ENV]: '1' } : {}),
         }
@@ -748,7 +748,7 @@ async function runOwnedTaskSuite(
         if (isDevtoolsVitestTask(task)) {
           if (writeReport) {
             phase = 'resource-initialization'
-            resources = createTaskResourceRecorder({ ...reportContext, suiteName, taskLabel: task.label, taskIndex, journalPath, childScope, env: task.env })
+            resources = createTaskResourceRecorder({ ...reportContext, suiteName, taskLabel: task.label, taskIndex, journalPath, childScope, env: task.env, reportRoot: path.join(e2eReportsRoot(), 'dom-acceptance') })
             await resources.initialize()
             launchSignal.throwIfAborted()
             task.env = { ...task.env, ...resources.environment }

@@ -20,6 +20,7 @@ export const ACCEPTANCE_DIRTY_ENV = 'WEAPP_VITE_E2E_ACCEPTANCE_DIRTY'
 export const ACCEPTANCE_REPORT_DIR_ENV = 'WEAPP_VITE_E2E_ACCEPTANCE_REPORT_DIR'
 export const ACCEPTANCE_TASK_ENV = 'WEAPP_VITE_E2E_ACCEPTANCE_TASK'
 export const ACCEPTANCE_ROOT = path.resolve(import.meta.dirname, '../../..')
+export { e2eReportsRoot } from '../../utils/e2eReportsRoot.ts'
 
 export function isStrictDomAcceptance(env = process.env) {
   return env[DOM_ACCEPTANCE_ENV] === '1'

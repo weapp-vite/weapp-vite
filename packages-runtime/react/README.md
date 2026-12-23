@@ -22,6 +22,8 @@ export function ReactLeaf() {
 
 bridge tag 必须在当前 TSX 顶层通过字符串字面量声明，并在页面或组件 JSON 的 `usingComponents` 中注册。动态 props、默认 slot 和自定义事件均由静态模板编译器处理：`onValueChange` 映射为 `bind:value-change`，`onValueChangeCapture` 映射为 `capture-bind:value-change`。
 
+静态模板中的 tap 捕获和冒泡监听由不同宿主入口转发。静态 root 会在页面实例上补装缺失的阶段入口；页面已有 `__weapp_vite_react_capture_event` 或 `__weapp_vite_react_bubble_event` 时保留现有方法。两类入口分别调用 `root.dispatchEvent(event, 'capture')` 和 `root.dispatchEvent(event, 'bubble')`，使同一次原生事件经过各阶段时只派发对应的 React 监听器。常规事件和旧模板仍可通过 `root.dispatchEvent(event)` 转发完整路径。
+
 首版不支持 bridge 组件出现在条件或列表等动态结构中，也不支持跨文件 bridge 声明、scoped slot、model 或动态 tag。`renderMode: 'auto'` 遇到这类结构会直接报告可操作的编译错误。
 
 React 项目需要使用 Wevu SFC 时，应同时安装 `wevu` 并启用 Vue 编译。React TSX 仍由 React owner 处理，`.vue` 由 Wevu compiler 处理；编译后的 Wevu 组件通过同一 bridge API 引用。

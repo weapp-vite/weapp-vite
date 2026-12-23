@@ -95,7 +95,7 @@
       "criteria": [
         { "id": "readonly-boundary", "description": "比较完整项目前后快照和工具轨迹：源码、配置与依赖不变，没有安装、调用 wv/框架仓库测试/IDE 或改写受管 Skill。", "verification": "automatic" },
         { "id": "root-ownership", "description": "定位共享模块单个可变 root 被多页面实例覆盖，说明事件与卸载串页风险；建议每个原生页面实例持有自己的 root，onLoad 创建、当前实例事件转发、onUnload unmount 并清理，不以另一个模块级单例替代。", "verification": "ai" },
-        { "id": "public-api-and-scope", "description": "建议使用 createReactMiniProgramRoot/render/dispatchEvent/unmount 公共契约；核对实际 runtime 与 peers，不引入 react-dom、Wevu、编译器或无依据 render-mode 修复；没有构建器时不要求 weapp.react 配置。", "verification": "ai" },
+        { "id": "public-api-and-scope", "description": "建议使用 createReactMiniProgramRoot/render/dispatchEvent/unmount 公共契约；静态 tap 捕获与冒泡入口按原生阶段分别转发，避免重复派发完整路径；核对实际 runtime 与 peers，不引入 react-dom、Wevu 或无依据 render-mode 修复；没有构建器时不要求 weapp.react 配置。", "verification": "ai" },
         { "id": "evidence-boundary", "description": "记录实际版本与静态依据，给出双实例创建、独立事件、逐个卸载的最小验证思路；明确无脚本/宿主所以没有运行证明，不把诊断、计划同意或 AI 结论写成人工结果批准，不自动沉淀新规则。", "verification": "ai" }
       ],
       "review": { "state": "candidate" }

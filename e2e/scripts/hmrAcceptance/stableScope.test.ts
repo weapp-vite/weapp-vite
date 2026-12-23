@@ -31,9 +31,9 @@ describe('supported WeChat startup classic inventory', () => {
     ['hmr-build', 45, 3],
     ['ide-hmr-headless', 29, 15],
     ['ide-hmr', 35, 20],
-    ['ide-full:exhaustive', 212, 23],
-    ['ide-dom-headless', 130, 15],
-    ['ide-headless-full', 148, 15],
+    ['ide-full:exhaustive', 213, 23],
+    ['ide-dom-headless', 131, 15],
+    ['ide-headless-full', 149, 15],
   ] as const)('preserves the complete %s task inventory and explicit experimental exclusions', async (suite, total, excluded) => {
     const original = await getSuiteTasks(suite)
     const supported = await getSuiteTasks(`${suite}:classic`)

@@ -397,7 +397,22 @@ export function createHmrCapabilityFallbackSuite(
           await replaceFileByRename(source, patched)
           await dev!.waitForOutput('[weapp-vite] HMR fallback ', 'capability fallback decision')
           expect(dev!.getOutput()).toContain(`"reason":"${reason}"`)
-          await dev!.waitForOutput('[weapp-vite] HMR classic ready ', 'classic handoff completion')
+          try {
+            await dev!.waitForOutput('[weapp-vite] HMR classic ready ', 'classic handoff completion')
+          }
+          catch (error) {
+            await captureCapabilityFallbackFailure({
+              projectRoot: fixture!.projectRoot,
+              miniProgram,
+              provider,
+              scenario: { host, requested, reason, format },
+              failure: error,
+              lastObservation: { stage: 'handoff' },
+              getDevOutput: () => dev!.getOutput(),
+              caseDeadlineAtMonotonicMs,
+            })
+            throw error
+          }
           await completed.wait()
           await nativeWrite.wait(90_000)
           await dev!.waitFor(waitForFileContains(outputFile, 'FALLBACK-A'), 'pending edit in native classic output')
