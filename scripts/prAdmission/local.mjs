@@ -143,7 +143,7 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
   const triggers = Object.fromEntries(Object.entries(workflows).map(([name, workflow]) => [name, events(workflow?.on)]))
   const listeners = event => sorted(Object.keys(triggers).filter(name => Object.hasOwn(triggers[name], event)))
   add('唯一 PR 入口', ['ci-pr.yml'], listeners('pull_request'))
-  add('可信 pull_request_target 入口', ['ci-pr.yml'], listeners('pull_request_target'))
+  add('可信 pull_request_target 入口', ['ci-pr-close.yml'], listeners('pull_request_target'))
   checkReleaseIntentAdmission(workflows['release-intent-auto.yml'], policy, add, expression)
   for (const event of ['pull_request_review', 'pull_request_review_comment']) {
     add(`${event} 不另行启动检查`, [], listeners(event))
@@ -153,7 +153,6 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
   add('原生重验标题绑定全部 pins', '${{ github.event_name == \'merge_group\' && format(\'Merge Group Gate base={0} head={1}\', github.event.merge_group.base_sha, github.event.merge_group.head_sha) || github.event_name == \'workflow_dispatch\' && format(\'PR CI refresh #{0} head={1} base={2} merge={3}\', inputs.pr-number, inputs.head-sha, inputs.base-sha, inputs.merge-sha) || github.event.pull_request.title }}', pr['run-name'])
   add('原生触发事件', {
     pull_request: { types: ['opened', 'synchronize', 'reopened'] },
-    pull_request_target: { types: ['closed'] },
     merge_group: { types: ['checks_requested'] },
     workflow_dispatch: { inputs: Object.fromEntries(['pr-number', 'head-sha', 'base-sha', 'merge-sha'].map(name => [name, { required: true, type: 'string' }])) },
   }, triggers['ci-pr.yml'])
@@ -162,16 +161,27 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
     'cancel-in-progress': true,
   }, pr.concurrency)
   const jobs = pr.jobs ?? {}
-  const { approval = {}, close = {}, plan = {}, ...validations } = jobs
+  const { approval = {}, plan = {}, ...validations } = jobs
   add('单一审批后的任务清单', sorted([...Object.keys(profiles), 'documentation', 'verdict', 'macos', ...advisoryJobs]), sorted(Object.keys(validations)))
-  add('关闭事件仅运行取消哨兵', {
-    'name': 'Finish PR close event',
-    'if': expression('github.event_name == \'pull_request_target\' && github.event.action == \'closed\''),
+  const closeWorkflow = workflows['ci-pr-close.yml'] ?? {}
+  add('关闭事件独立 workflow 名称', 'PR close cleanup', closeWorkflow.name)
+  add('关闭事件固定运行名', 'PR close cleanup', closeWorkflow['run-name'])
+  add('关闭事件独立触发器', { pull_request_target: { types: ['closed'] } }, triggers['ci-pr-close.yml'])
+  add('关闭 workflow 复用 PR 并发组取消旧运行', {
+    'group': 'pr-ci-${{ github.event.pull_request.number || github.run_id }}',
+    'cancel-in-progress': true,
+  }, closeWorkflow.concurrency)
+  add('关闭 workflow 不持有仓库权限', {}, closeWorkflow.permissions)
+  add('关闭事件仅运行取消哨兵', ['close'], sorted(Object.keys(closeWorkflow.jobs ?? {})))
+  add('关闭事件不访问仓库内容或执行候选代码', {
     'runs-on': 'ubuntu-latest',
     'timeout-minutes': 5,
-    'permissions': {},
     'steps': [{ name: 'Release the previous PR run', run: 'echo "PR closed; active validation runs are cancelled by concurrency."' }],
-  }, { ...close, if: expression(close.if) })
+  }, {
+    'runs-on': closeWorkflow.jobs?.close?.['runs-on'],
+    'timeout-minutes': closeWorkflow.jobs?.close?.['timeout-minutes'],
+    'steps': closeWorkflow.jobs?.close?.steps,
+  })
   add('审批 Environment', '${{ github.event_name == \'pull_request\' && \'pr-ci-approval\' || \'\' }}', typeof approval.environment === 'object' ? approval.environment?.name : approval.environment)
   add('关闭事件跳过审批', expression('github.event_name == \'pull_request\' || github.event_name == \'merge_group\' || (github.event_name == \'workflow_dispatch\' && github.ref_type == \'branch\' && github.ref_name == github.event.repository.default_branch)'), expression(approval.if))
   add('审批任务不依赖其他任务', [], list(approval.needs))
@@ -196,7 +206,7 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
     if (!isDeferred) {
       add(`${name} 不绕过跳过或取消的依赖`, false, /\b(?:always|cancelled|failure)\s*\(/u.test(job.if ?? ''))
     }
-    if (name === 'approval' || name === 'close' || name === 'plan') {
+    if (name === 'approval' || name === 'plan') {
       continue
     }
     if (advisoryJobs.includes(name)) {
