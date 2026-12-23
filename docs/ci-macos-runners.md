@@ -2,7 +2,9 @@
 
 ## 任务路由
 
-PR CI 先在 GitHub-hosted runner 上冻结并审核目标。只有 PR 作者属于 `sonofmagic`、`daguanren21`、`Airkro` 且 PR head 来自本仓库时，默认分支 controller 才会派发一个本机 macOS lane。该 lane 是必需检查，不与 GitHub-hosted lane 竞速，也没有自动 hosted fallback。本机 runner 离线或拥堵会让检查失败或超时，维护者恢复后重跑。
+PR CI 先在 GitHub-hosted runner 上冻结并审核目标。普通 PR 和 merge queue 使用冻结 base/head diff 的 `macosPaths` 策略决定是否需要 macOS。Darwin 原生扩展、macOS 专属运行时代码、平台依赖或 runner 配置命中时，才派发 macOS lane。无法完整读取 changed-files 时保守启用 macOS。未命中的 PR 会让 macOS job 明确显示为 skipped，并由最终 verdict 核对该冻结选择。
+
+命中后，只有 PR 作者属于 `sonofmagic`、`daguanren21`、`Airkro` 且 PR head 来自本仓库时，默认分支 controller 才会派发一个本机 macOS lane。该 lane 是必需检查，不与 GitHub-hosted lane 竞速，也没有自动 hosted fallback。本机 runner 离线或拥堵会让检查失败或超时，维护者恢复后重跑。
 
 Fork PR 和其他作者的 PR 只派发 GitHub-hosted `macos-15` lane。Intel `darwin-x64` 原生插件检查继续使用 `macos-15-intel`。本机 macOS 27 ARM64 负责 `darwin-arm64` 和选中 PR profile 中的 macOS 检查。
 
@@ -46,6 +48,6 @@ VM 使用 Tart Softnet，仅允许公网 IPv4，并显式阻断宿主和保留�
 
 ## 验证与停用
 
-启用后逐项验证八个 macOS PR profile、默认分支主线 job、fork PR 的 hosted lane，以及 runner 成功、失败、取消和离线时的清理/失败行为。镜像或宿主升级后重复验证。
+启用后逐项验证八个 macOS PR profile、命中与未命中 `macosPaths` 的 PR、merge queue 的两种路径、默认分支主线 job、fork PR 的 hosted lane，以及 runner 成功、失败、取消和离线时的清理/失败行为。镜像或宿主升级后重复验证。
 
 停用时先停止宿主调度并等待当前 job 完成，再从 runner group 移除本机 runner。PR controller 文件是 `ci-pr-macos-controller.yml`。停止宿主不会改动 GitHub-hosted macOS lane。

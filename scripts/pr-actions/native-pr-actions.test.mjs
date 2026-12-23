@@ -85,6 +85,38 @@ describe('native PR approval context', () => {
     expect((await resolveNativePrContext(options, get)).selections).toEqual({ ci: true, smoke: true, excluded: false })
   })
 
+  it('requires macOS only for the frozen macOS path set', async () => {
+    const { options, get, state } = fixture()
+    options.macosPaths = ['packages/darwin/**', 'packages/platform/**']
+    state.files = [{ filename: 'packages/source.ts', status: 'modified' }]
+    expect((await resolveNativePrContext(options, get)).macosRequired).toBe(false)
+    state.files = [{ filename: 'packages/darwin/binding.ts', status: 'modified' }]
+    expect((await resolveNativePrContext(options, get)).macosRequired).toBe(true)
+    state.files = [{ filename: 'docs/README.md', previous_filename: 'packages/darwin/old.ts', status: 'renamed' }]
+    expect((await resolveNativePrContext(options, get)).macosRequired).toBe(true)
+  })
+
+  it('routes Darwin watcher and CI action changes through the macOS gate', async () => {
+    const { options, get, state } = fixture()
+    options.macosPaths = [
+      'packages/weapp-vite/src/runtime/watch/**',
+      '.github/actions/**',
+    ]
+    state.files = [{ filename: 'packages/weapp-vite/src/runtime/watch/options.ts', status: 'modified' }]
+    expect((await resolveNativePrContext(options, get)).macosRequired).toBe(true)
+    state.files = [{ filename: '.github/actions/setup-node/action.yml', status: 'modified' }]
+    expect((await resolveNativePrContext(options, get)).macosRequired).toBe(true)
+  })
+
+  it('requires macOS when the changed-file comparison is incomplete', async () => {
+    const { options, get, state } = fixture()
+    options.macosPaths = ['packages/darwin/**']
+    state.files = Array.from({ length: 300 }, (_, index) => ({ filename: `docs/${index}.md`, status: 'modified' }))
+    const context = await resolveNativePrContext(options, get)
+    expect(context.macosRequired).toBe(true)
+    expect(context.documentationOnly).toBe(false)
+  })
+
   it('selects root configuration paths explicitly and falls back for unclassified inputs', async () => {
     const { options, get, state } = fixture()
     const policy = resolvePrCheckPolicy(JSON.parse(await readFile(new URL('../../.github/pr-checks.json', import.meta.url), 'utf8')))

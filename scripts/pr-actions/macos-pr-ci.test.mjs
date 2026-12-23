@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
 import { MACOS_PROFILES, MACOS_VM_MAIN_LABEL, selectCiPlatforms } from '../../.github/scripts/ci-platforms.mjs'
 import { exportCiToolchain, readCiToolchain } from '../../.github/scripts/ci-toolchain.mjs'
-import { contextArtifact, controllerTitle, controllerWaitOutcome, createApi, paginatedItems, parseWorkerTitle, sourceRunEndedBeforeMacosDispatch, verifyDefaultRun, verifySource, verifyWorker, workerOutcome, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
+import { contextArtifact, controllerTitle, controllerWaitOutcome, createApi, paginatedItems, parseWorkerTitle, sourceRunEndedBeforeMacosDispatch, verifyControllerLineage, verifyDefaultRun, verifySource, verifyWorker, workerOutcome, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
 import { assertMacosRunnerGroup, macosRunnerPolicy, macosRunnerSettings } from '../ci/macos-runner-policy.mjs'
 import { assignedVmRunnerJob, cancelRunAfterVmExit, orderVmJobCandidates, releaseVmOwner, vmCloneArguments, vmJobCandidate, vmLabelHasActiveOwner, vmReadinessCheckCommand, vmRunArguments, vmRunnerPath } from '../ci/macos-vm-host.mjs'
 
@@ -56,7 +56,7 @@ function fixture(author = 'sonofmagic', lane = 'self-hosted', sameRepository = r
   const context = { schemaVersion: 1, event: 'pull_request', repository, runId: '123', runAttempt: 1, isPr: true, prNumber: 42, headSha: sha('a'), baseSha: sha('b'), driverSha: sha('c'), checkoutSha: sha('c'), headRef: 'feature', baseRef: 'main', headRepository: pull.head.repo.full_name, checkoutMode: 'merge', selections: { ci: true }, preflightStatus: 'READY', ciToolchain: toolchain }
   const source = { id: 123, status: 'in_progress', run_attempt: 1, event: 'pull_request', path: '.github/workflows/ci-pr.yml', repository: repo, head_repository: pull.head.repo, head_sha: sha('a'), head_branch: 'feature', pull_requests: [pull], referenced_workflows: [{ path: `${repository}/.github/workflows/validate-ci.yml@${sha('c')}`, sha: sha('c'), ref: 'refs/pull/42/merge' }] }
   const worker = { id: 456, status: 'in_progress', run_attempt: 1, event: 'workflow_dispatch', path: '.github/workflows/ci-pr-macos-worker.yml', repository: repo, head_repository: repo, head_branch: 'main', head_sha: sha('d'), display_title: workerTitle(123, 1, lane, 789) }
-  const controller = { id: 789, status: 'in_progress', event: 'workflow_run', path: '.github/workflows/ci-pr-macos-controller.yml', repository: repo, head_branch: 'main', head_sha: sha('d'), display_title: controllerTitle(123, 1) }
+  const controller = { id: 789, status: 'in_progress', event: 'workflow_run', path: '.github/workflows/ci-pr-macos-controller.yml', repository: repo, head_repository: repo, head_branch: 'main', head_sha: sha('d'), display_title: controllerTitle(123, 1) }
   const state = { repo, pull, context, source, worker, controller, base: sha('b'), approved: true }
   const get = async (endpoint) => {
     if (endpoint === '') {
@@ -223,6 +223,24 @@ describe('server-side macOS admission', () => {
 })
 
 describe('macOS routing and runner boundary', () => {
+  it('accepts a controller SHA that is an ancestor of the worker SHA', async () => {
+    const controllerSha = sha('d')
+    const workerSha = sha('e')
+    const get = vi.fn(async endpoint => endpoint === `/compare/${controllerSha}...${workerSha}`
+      ? { status: 'ahead', base_commit: { sha: controllerSha }, merge_base_commit: { sha: controllerSha } }
+      : undefined)
+    await expect(verifyControllerLineage({ head_sha: controllerSha }, { head_sha: workerSha }, get)).resolves.toBe(true)
+  })
+
+  it('rejects a controller SHA from a diverged branch', async () => {
+    const controllerSha = sha('d')
+    const workerSha = sha('e')
+    const get = vi.fn(async endpoint => endpoint === `/compare/${controllerSha}...${workerSha}`
+      ? { status: 'ahead', base_commit: { sha: controllerSha }, merge_base_commit: { sha: sha('f') } }
+      : undefined)
+    await expect(verifyControllerLineage({ head_sha: controllerSha }, { head_sha: workerSha }, get)).resolves.toBe(false)
+  })
+
   it('treats a completed source run before dispatch as a clean no-op', () => {
     expect(sourceRunEndedBeforeMacosDispatch({ status: 'completed', run_attempt: 1 }, 1)).toBe(true)
     expect(sourceRunEndedBeforeMacosDispatch({ status: 'in_progress', run_attempt: 1 }, 1)).toBe(false)

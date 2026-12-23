@@ -110,6 +110,13 @@ describe('native PR frozen snapshot verdict', () => {
     }
   })
 
+  it('accepts an explicitly skipped macOS lane for an unrelated frozen diff', () => {
+    const state = fixture(['ci'])
+    state.context.macosRequired = false
+    state.needs.macos.result = 'skipped'
+    expect(assertFixture(state)).toBe(state.context)
+  })
+
   it('rejects a skipped selected job when no job has failed', () => {
     const state = fixture(['ci'])
     state.needs.ci.result = 'skipped'

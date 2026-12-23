@@ -35,6 +35,7 @@ export function resolvePrCheckPolicy(document) {
     })
   }
   const alwaysPaths = expand(document.alwaysPaths, 'alwaysPaths')
+  const macosPaths = expand(document.macosPaths ?? [], 'macosPaths')
   const profiles = Object.fromEntries(Object.entries(document.profiles ?? {}).map(([name, profile]) => [
     name,
     profile && typeof profile === 'object' && !Array.isArray(profile)
@@ -50,7 +51,7 @@ export function resolvePrCheckPolicy(document) {
   if (fallbacks.length > 1) {
     throw new TypeError(`只能声明一个 .github/pr-checks.json fallback profile：${fallbacks.join(', ')}`)
   }
-  return { ...document, alwaysPaths, profiles, prProfiles }
+  return { ...document, alwaysPaths, macosPaths, profiles, prProfiles }
 }
 
 /** 后置层级只由策略声明决定：tier 2 及以上的 profile 等待全部前置检查。 */

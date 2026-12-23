@@ -77,6 +77,17 @@ export function parseWorkerTitle(title) {
   return { sourceId: match[1], sourceAttempt: Number(match[2]), lane: match[3], controllerId: match[4] }
 }
 
+/** controller 在排队期间可以被更新，只接受同一默认分支上的祖先版本。 */
+export async function verifyControllerLineage(controller, worker, get) {
+  if (controller.head_sha === worker.head_sha) {
+    return true
+  }
+  const comparison = await get(`/compare/${controller.head_sha}...${worker.head_sha}`)
+  return comparison?.base_commit?.sha === controller.head_sha
+    && comparison?.merge_base_commit?.sha === controller.head_sha
+    && comparison?.status === 'ahead'
+}
+
 /** 执行入口在 hosted runner 独立认证，防止直接调用 reusable workflow 绕过 worker。 */
 export async function verifyWorker(context, get, env, reviewers) {
   const run = await get(`/actions/runs/${env.GITHUB_RUN_ID}`)
@@ -89,9 +100,10 @@ export async function verifyWorker(context, get, env, reviewers) {
     && String(context.runId) === pins.sourceId && Number(context.runAttempt) === pins.sourceAttempt, 'Untrusted macOS worker identity')
   const controller = await get(`/actions/runs/${pins.controllerId}`)
   assert(controller.path === `.github/workflows/${CONTROLLER_WORKFLOW}` && controller.event === 'workflow_run'
-    && controller.repository?.full_name === repo.full_name && controller.head_branch === repo.default_branch
-    && controller.head_sha === run.head_sha && controller.status === 'in_progress'
-    && controller.display_title === controllerTitle(pins.sourceId, pins.sourceAttempt), 'Untrusted macOS controller')
+    && controller.repository?.full_name === repo.full_name && controller.head_repository?.full_name === repo.full_name
+    && controller.head_branch === repo.default_branch && controller.status === 'in_progress'
+    && controller.display_title === controllerTitle(pins.sourceId, pins.sourceAttempt)
+    && await verifyControllerLineage(controller, run, get), 'Untrusted macOS controller')
   const source = await verifySource(context, get, { requireAllowlist: pins.lane === 'self-hosted', reviewers })
   return { ...source, ...pins }
 }
@@ -272,7 +284,7 @@ async function main() {
   assert(context && Number(context.runAttempt) === attempt, 'Missing approved PR context')
   assert(String(context.runId) === id, 'PR context source mismatch')
   const verified = await verifySource(context, api, { reviewers })
-  if (context.documentationOnly || !MACOS_PROFILES.some(name => context.selections[name])) {
+  if (context.documentationOnly || context.macosRequired === false || !MACOS_PROFILES.some(name => context.selections[name])) {
     return
   }
   const lane = verified.allowed ? 'self-hosted' : 'hosted'

@@ -47,7 +47,7 @@ export function assertNativePrVerdict(context, needs, profiles) {
   assert.equal(results.approval, 'success', 'Native PR job approval must be success')
   assert.equal(results.plan, 'success', 'Native PR job plan must be success')
   // 合并组直接在完整平台矩阵执行，文档路由也不启动独立 macOS lane。
-  const macos = context.documentationOnly || context.event === 'merge_group' ? 'skipped' : 'success'
+  const macos = context.documentationOnly || context.event === 'merge_group' || context.macosRequired === false ? 'skipped' : 'success'
   assert.equal(results.macos, macos, `Native PR job macos must be ${macos}`)
   const documentation = context.documentationOnly ? 'success' : 'skipped'
   assert.equal(results.documentation, documentation, `Native PR job documentation must be ${documentation}`)

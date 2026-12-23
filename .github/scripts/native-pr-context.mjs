@@ -25,7 +25,7 @@ export function validateNativePrContext(context, run, repository, defaultBranch)
 }
 
 /** 路径和分支过滤只在统一入口计算一次，所有子流程共享同一轮冻结身份。 */
-export async function resolveNativePrContext({ repository, runId, runAttempt = 1, driverSha, event, profiles, alwaysPaths = [], eventName = 'pull_request', refName }, get) {
+export async function resolveNativePrContext({ repository, runId, runAttempt = 1, driverSha, event, profiles, alwaysPaths = [], macosPaths = [], eventName = 'pull_request', refName }, get) {
   let context
   let identities
   if (eventName === 'workflow_dispatch') {
@@ -48,6 +48,8 @@ export async function resolveNativePrContext({ repository, runId, runAttempt = 1
   // 根政策文档与 skill 专属改动共用轻量任务；截断或基准 PR 保留完整选择。
   const documentationPaths = truncated || workload.value.pullRequests.includes(context.prNumber) ? null : lightweightChanges(files)
   const documentationOnly = documentationPaths !== null
+  // macOS 只服务于明确需要 Darwin 或平台矩阵的冻结改动；无法完整判断 diff 时保守启用。
+  const macosRequired = truncated || (!documentationOnly && matchesFilters(paths, macosPaths))
   const pathSelections = Object.fromEntries(Object.entries(profiles).map(([name, profile]) => [name, matchesFilters([context.baseRef], profile.baseBranches ?? [])
     && !documentationOnly && (truncated || matchesFilters(paths, profilePaths(name, profile, alwaysPaths)))]))
   // 未命中任何 profile 的根级或未知输入必须回退到声明的保守 profile；否则裁决无法通过。
@@ -76,7 +78,7 @@ export async function resolveNativePrContext({ repository, runId, runAttempt = 1
       && mergeRef.object?.sha === context.checkoutSha, 'PR changed while selecting checks; approve the new run')
   }
   const author = current?.user?.login
-  return { ...context, author, ...selection, deferredJobs: deferredProfiles(profiles), documentationOnly, documentationPaths: documentationPaths ?? [], documentationChecks: documentationOnly ? requiredLightweightContracts(paths) : [] }
+  return { ...context, author, ...selection, deferredJobs: deferredProfiles(profiles), macosRequired, documentationOnly, documentationPaths: documentationPaths ?? [], documentationChecks: documentationOnly ? requiredLightweightContracts(paths) : [] }
 }
 
 /** 子流程只投影固定上下文，不重新请求 PR，也不重复发布 artifact 或提交状态。 */
@@ -106,18 +108,18 @@ async function outputs(context) {
 }
 
 async function main() {
-  const { alwaysPaths, prProfiles: profiles } = resolvePrCheckPolicy(JSON.parse(await readFile(new URL('../pr-checks.json', import.meta.url), 'utf8')))
+  const { alwaysPaths, macosPaths, prProfiles: profiles } = resolvePrCheckPolicy(JSON.parse(await readFile(new URL('../pr-checks.json', import.meta.url), 'utf8')))
   if (!['pull_request', 'workflow_dispatch', 'merge_group'].includes(process.env.GITHUB_EVENT_NAME)) {
     throw new Error('Native PR planning requires pull_request, merge_group or protected refresh')
   }
   const repository = process.env.GITHUB_REPOSITORY
   const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'))
   const get = createGitHubGet({ repository, token: process.env.GITHUB_TOKEN, apiUrl: process.env.GITHUB_API_URL })
-  const resolved = await resolveNativePrContext({ repository, runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT, driverSha: process.env.GITHUB_SHA, event, profiles, alwaysPaths, eventName: process.env.GITHUB_EVENT_NAME, refName: process.env.GITHUB_REF }, get)
+  const resolved = await resolveNativePrContext({ repository, runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT, driverSha: process.env.GITHUB_SHA, event, profiles, alwaysPaths, macosPaths, eventName: process.env.GITHUB_EVENT_NAME, refName: process.env.GITHUB_REF }, get)
   // 工具链路随冻结上下文下发，验证任务不再单独接收参数。
   const context = selectCiPlatforms(
     { ...resolved, ciToolchain: exportCiToolchain(readCiToolchain()) },
-    resolved.event === 'merge_group' ? 'all' : 'non-macos',
+    resolved.event === 'merge_group' && resolved.macosRequired ? 'all' : 'non-macos',
   )
   await mkdir('.tmp/pr-context', { recursive: true })
   await writeFile('.tmp/pr-context/context.json', `${JSON.stringify(context, null, 2)}\n`)
