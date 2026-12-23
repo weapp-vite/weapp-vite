@@ -90,6 +90,23 @@ describe('merge protection policy', () => {
     expect(() => validateMergeProtectionPolicy(policy)).toThrow(TypeError)
   })
 
+  it.each([
+    ['mergeQueue', undefined],
+    ['mergeQueue.enabled', false],
+    ['mergeQueue.requiredStatusCheck', 'PR snapshot checks'],
+    ['mergeQueue.initialGroupSize', 2],
+    ['mergeQueue.strategy', 'lifo'],
+  ])('rejects invalid %s', (path, value) => {
+    const { policy } = fixture()
+    if (path === 'mergeQueue') {
+      delete policy.mergeQueue
+    }
+    else {
+      policy.mergeQueue[path.split('.')[1]] = value
+    }
+    expect(() => validateMergeProtectionPolicy(policy)).toThrow(TypeError)
+  })
+
   it.each([null, undefined, {}, []])('rejects missing policy: %j', (policy) => {
     expect(() => validateMergeProtectionPolicy(policy)).toThrow(TypeError)
   })

@@ -218,6 +218,17 @@ describe('deferred job declaration', () => {
 })
 
 describe('native PR verdict CLI', () => {
+  it('keeps stale-base evidence as a neutral terminal result', async () => {
+    const { context } = fixture()
+    context.preflightStatus = 'STALE_BASE'
+    const result = await execute(process.execPath, [script], {
+      env: { ...process.env, PR_FROZEN_CONTEXT: JSON.stringify(context), PR_NEEDS_JSON: '{}' },
+    })
+    expect(result.stderr).toBe('')
+    expect(result.stdout).toContain('PR snapshot evidence retained')
+    expect(result.stdout).toContain(`frozen base ${context.baseSha}`)
+  })
+
   it.each([false, true])('runs the real entry for documentationOnly=%s', async (documentationOnly) => {
     const { context, needs } = fixture(documentationOnly ? [] : ['ci'], documentationOnly)
     const result = await execute(process.execPath, [script], { env: { ...process.env, PR_FROZEN_CONTEXT: JSON.stringify(context), PR_NEEDS_JSON: JSON.stringify(needs) } })

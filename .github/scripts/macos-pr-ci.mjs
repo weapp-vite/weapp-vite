@@ -55,6 +55,7 @@ export function sourceRunEndedBeforeMacosDispatch(source, attempt) {
 
 /** API 的默认分支和运行身份决定权限，artifact 与输入都不能替代服务端事实。 */
 export async function verifySource(context, get, { requireAllowlist = false, reviewers = [] } = {}) {
+  assert(context.preflightStatus === undefined || context.preflightStatus === 'READY', 'PR preflight is not ready')
   const repo = await get('')
   const source = await get(`/actions/runs/${context.runId}`)
   assert(source.status !== 'completed' && source.run_attempt === Number(context.runAttempt), 'Source run is no longer active')

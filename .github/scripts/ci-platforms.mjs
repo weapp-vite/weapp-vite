@@ -11,7 +11,7 @@ export function selectCiPlatforms(context, lane = 'all', runner = context.ciTool
   const macos = policy.runners.macos
   const systems = [policy.runners.ubuntu, policy.runners.windows, macos]
   const selected = systems.filter(os => lane === 'all' || (lane === 'macos') === (os === macos))
-  const isPr = context.isPr
+  const isPr = context.isPr || context.event === 'merge_group'
   const nodeVersion = isPr ? 'lts' : 'lts-1'
   const quality = systems.map((os) => {
     const platform = os === macos ? 'macos' : os === policy.runners.windows ? 'windows' : 'ubuntu'

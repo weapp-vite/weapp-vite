@@ -1,8 +1,9 @@
 import { verifyNativeRefreshForkAdmission } from './native-pr-refresh-fork.mjs'
-import { isNativePrContext, validateNativeRefreshRun } from './native-pr-refresh.mjs'
+import { isMergeGroupContext, isNativePrContext, isNativeValidationContext, validateNativeRefreshRun } from './native-pr-refresh.mjs'
 import { matchesMergeParents, samePullIdentity } from './pr-target-identity.mjs'
 
 const positive = value => Number.isSafeInteger(value) && value > 0
+const preflightStatuses = new Set(['READY', 'STALE_BASE', 'STALE_PR', 'POLICY_ERROR'])
 
 /** 核对服务端记录的 reusable workflow 引用；该引用不能替代原始 PR 关联。 */
 function validateInvocationProof(context, run, repository) {
@@ -24,6 +25,16 @@ function validateInvocationProof(context, run, repository) {
 
 /** 运行与归档统一认证不可变 invocation；关联 PR 的 base 元数据不拥有冻结基线。 */
 export function validateNativeRunIdentity(context, run, repository, allowUnassociated = false, defaultBranch) {
+  if (isMergeGroupContext(context)) {
+    if (run.event !== 'merge_group' || run.path !== '.github/workflows/ci-pr.yml'
+      || String(run.id) !== String(context.runId) || !positive(run.id)
+      || run.run_attempt !== Number(context.runAttempt) || !positive(run.run_attempt)
+      || run.repository?.full_name !== repository || run.head_repository?.full_name !== repository
+      || run.head_sha !== context.checkoutSha) {
+      throw new Error('Untrusted merge group run identity')
+    }
+    return
+  }
   if (context.event === 'native_refresh') {
     validateNativeRefreshRun(context, run, repository, defaultBranch)
     return
@@ -48,15 +59,21 @@ export function validateNativeRunIdentity(context, run, repository, allowUnassoc
 }
 
 export function validateNativeContextShape(context) {
-  if (!isNativePrContext(context) || context.schemaVersion !== 1 || context.isPr !== true
-    || !positive(context.prNumber) || !positive(Number(context.runAttempt))
-    || !['headRef', 'baseRef', 'headRepository'].every(key => typeof context[key] === 'string' && context[key])
-    || !['headSha', 'baseSha', 'driverSha', 'checkoutSha'].every(key => /^[a-f\d]{40}$/u.test(context[key] ?? ''))
-    || context.checkoutMode !== 'merge' || (context.event === 'pull_request' && context.checkoutSha !== context.driverSha)
+  const common = isNativeValidationContext(context) && context.schemaVersion === 1
+    && positive(Number(context.runAttempt))
+    && ['headRef', 'baseRef', 'headRepository'].every(key => typeof context[key] === 'string' && context[key])
+    && ['headSha', 'baseSha', 'driverSha', 'checkoutSha'].every(key => /^[a-f\d]{40}$/u.test(context[key] ?? ''))
+    && typeof context.selections === 'object' && context.selections
+  const ordinaryPr = isNativePrContext(context) && context.isPr === true
+    && positive(context.prNumber) && context.checkoutMode === 'merge'
+    && (context.event === 'pull_request' ? context.checkoutSha === context.driverSha : true)
+  const mergeGroup = isMergeGroupContext(context) && context.isPr === false
+    && context.checkoutMode === 'merge-group'
+  const preflight = context.preflightStatus === undefined || preflightStatuses.has(context.preflightStatus)
+  if (!common || !preflight || (!ordinaryPr && !mergeGroup)
     || (context.event === 'native_refresh' && (typeof context.controlRef !== 'string' || !context.controlRef
       || !positive(context.headRepositoryId) || !positive(context.baseRepositoryId)
-      || (context.headRepositoryId !== context.baseRepositoryId && !positive(context.forkSourceRunId))))
-    || typeof context.selections !== 'object' || !context.selections) {
+      || (context.headRepositoryId !== context.baseRepositoryId && !positive(context.forkSourceRunId))))) {
     throw new Error('Untrusted native PR context')
   }
 }
@@ -66,6 +83,14 @@ export async function verifyNativePrContext(context, run, repository, get, { all
   validateNativeContextShape(context)
   if (context.repository !== repository) {
     throw new Error('Untrusted native PR context repository')
+  }
+  if (isMergeGroupContext(context)) {
+    validateNativeRunIdentity(context, run, repository)
+    const merge = await get(`/git/commits/${context.checkoutSha}`)
+    if (merge?.sha !== context.checkoutSha || merge.parents?.[0]?.sha !== context.baseSha) {
+      return { valid: false, reason: 'stale-merge-group' }
+    }
+    return { valid: true }
   }
   if (context.event === 'native_refresh') {
     const repo = await get('')
@@ -88,33 +113,28 @@ export async function verifyNativePrContext(context, run, repository, get, { all
   if (!samePullIdentity(pull, context, identities)) {
     return { valid: false, reason: 'stale-pr' }
   }
-  const base = await get(`/git/ref/heads/${encodeURIComponent(context.baseRef)}`)
-  if (base.object?.sha !== context.baseSha) {
-    return { valid: false, reason: 'stale-base' }
-  }
-  const mergeRef = await get(`/git/ref/pull/${context.prNumber}/merge`)
-  if (mergeRef.ref !== `refs/pull/${context.prNumber}/merge` || mergeRef.object?.sha !== context.checkoutSha
-    || (context.event === 'pull_request' && pull.merge_commit_sha !== context.checkoutSha)) {
-    return { valid: false, reason: 'stale-merge' }
+  let mergeRef
+  if (context.event === 'native_refresh') {
+    const baseRef = await get(`/git/ref/heads/${encodeURIComponent(context.baseRef)}`)
+    mergeRef = await get(`/git/ref/pull/${context.prNumber}/merge`)
+    if (baseRef.object?.sha !== context.baseSha || mergeRef.ref !== `refs/pull/${context.prNumber}/merge` || mergeRef.object?.sha !== context.checkoutSha) {
+      return { valid: false, reason: 'stale-merge' }
+    }
   }
   const merge = await get(`/git/commits/${context.checkoutSha}`)
   if (!matchesMergeParents(merge, context.checkoutSha, context.baseSha, context.headSha)) {
     throw new Error('Untrusted native PR merge parent identity')
   }
   const current = await get(`/pulls/${context.prNumber}`)
-  const currentBase = await get(`/git/ref/heads/${encodeURIComponent(context.baseRef)}`)
-  if (!samePullIdentity(current, context, identities)
-    || (context.event === 'pull_request' && current.merge_commit_sha !== context.checkoutSha)) {
+  if (!samePullIdentity(current, context, identities)) {
     return { valid: false, reason: 'stale-pr' }
   }
   if (context.event === 'native_refresh') {
+    const currentBase = await get(`/git/ref/heads/${encodeURIComponent(context.baseRef)}`)
     const currentMerge = await get(`/git/ref/pull/${context.prNumber}/merge`)
-    if (currentMerge.ref !== `refs/pull/${context.prNumber}/merge` || currentMerge.object?.sha !== context.checkoutSha) {
+    if (currentBase.object?.sha !== context.baseSha || currentMerge.ref !== `refs/pull/${context.prNumber}/merge` || currentMerge.object?.sha !== context.checkoutSha) {
       return { valid: false, reason: 'stale-merge' }
     }
   }
-  if (currentBase.object?.sha !== context.baseSha) {
-    return { valid: false, reason: 'stale-base' }
-  }
-  return { valid: true, pull }
+  return { valid: true, pull, snapshotFresh: context.event === 'native_refresh', currentBaseSha: context.event === 'native_refresh' ? context.baseSha : undefined }
 }

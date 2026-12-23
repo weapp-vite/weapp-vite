@@ -154,7 +154,7 @@ describe('native PR completion reporting', () => {
     expect(options.request.mock.calls).toEqual([['/pulls/42']])
   })
 
-  it.each(['smoke', 'size'].flatMap(kind => ['base', 'merge', 'head', 'base-ref'].map(changed => ({ kind, changed }))))('rechecks native $changed after listing existing $kind comments', async ({ kind, changed }) => {
+  it.each(['smoke', 'size'].flatMap(kind => ['head', 'base-ref'].map(changed => ({ kind, changed }))))('rechecks native $changed after listing existing $kind comments', async ({ kind, changed }) => {
     const { state, options } = fixture()
     options.context.selections[kind === 'smoke' ? 'wevu-runtime-size' : 'ci-performance'] = false
     const request = options.request
@@ -210,17 +210,10 @@ describe('native PR completion reporting', () => {
     await expect(publishNativePrReport(options)).rejects.toThrow('cannot skip smoke')
   })
 
-  it.each(['head', 'base', 'branch-tip', 'newer-run'])('does not publish obsolete results: %s', async (scenario) => {
+  it.each(['head', 'newer-run'])('does not publish obsolete results: %s', async (scenario) => {
     const { state, options } = fixture()
     if (scenario === 'head') {
       state.pull = { ...pull, head: { ...pull.head, sha: 'd'.repeat(40) } }
-    }
-    if (scenario === 'base') {
-      state.baseSha = 'd'.repeat(40)
-      state.pull = { ...pull, base: { ...pull.base, sha: 'd'.repeat(40) } }
-    }
-    if (scenario === 'branch-tip') {
-      state.baseSha = 'd'.repeat(40)
     }
     if (scenario === 'newer-run') {
       state.runs.push({ ...options.run, id: 124 })
@@ -244,7 +237,7 @@ describe('native PR completion reporting', () => {
     await expect(publishNativePrReport(third.options)).rejects.toThrow('Missing report')
   })
 
-  it('rechecks the canonical base after reading evidence and before writing a comment', async () => {
+  it('keeps the frozen evidence when the canonical base advances after reading it', async () => {
     const { state, options } = fixture()
     const readArtifact = options.readArtifact
     options.readArtifact = async (name) => {
@@ -252,8 +245,8 @@ describe('native PR completion reporting', () => {
       state.baseSha = 'd'.repeat(40)
       return report
     }
-    expect(await publishNativePrReport(options)).toEqual({ published: false, reason: 'stale-base' })
-    expect(state.writes).toHaveLength(0)
+    expect(await publishNativePrReport(options)).toEqual({ published: true })
+    expect(state.writes).toHaveLength(2)
   })
 
   it('does not confuse same-named steps in another check with the performance jobs', () => {

@@ -53,7 +53,7 @@ it('retries only rate-limited reads once, never permission failures or dispatche
 function fixture(author = 'sonofmagic', lane = 'self-hosted', sameRepository = reviewers.some(login => login.toLowerCase() === author.toLowerCase())) {
   const repo = { full_name: repository, id: 1, default_branch: 'main' }
   const pull = { number: 42, state: 'open', user: { login: author }, merge_commit_sha: sha('c'), head: { sha: sha('a'), ref: 'feature', repo: { id: sameRepository ? 1 : 2, full_name: sameRepository ? repository : 'contributor/project' } }, base: { sha: sha('b'), ref: 'main', repo } }
-  const context = { schemaVersion: 1, event: 'pull_request', repository, runId: '123', runAttempt: 1, isPr: true, prNumber: 42, headSha: sha('a'), baseSha: sha('b'), driverSha: sha('c'), checkoutSha: sha('c'), headRef: 'feature', baseRef: 'main', headRepository: pull.head.repo.full_name, checkoutMode: 'merge', selections: { ci: true }, ciToolchain: toolchain }
+  const context = { schemaVersion: 1, event: 'pull_request', repository, runId: '123', runAttempt: 1, isPr: true, prNumber: 42, headSha: sha('a'), baseSha: sha('b'), driverSha: sha('c'), checkoutSha: sha('c'), headRef: 'feature', baseRef: 'main', headRepository: pull.head.repo.full_name, checkoutMode: 'merge', selections: { ci: true }, preflightStatus: 'READY', ciToolchain: toolchain }
   const source = { id: 123, status: 'in_progress', run_attempt: 1, event: 'pull_request', path: '.github/workflows/ci-pr.yml', repository: repo, head_repository: pull.head.repo, head_sha: sha('a'), head_branch: 'feature', pull_requests: [pull], referenced_workflows: [{ path: `${repository}/.github/workflows/validate-ci.yml@${sha('c')}`, sha: sha('c'), ref: 'refs/pull/42/merge' }] }
   const worker = { id: 456, status: 'in_progress', run_attempt: 1, event: 'workflow_dispatch', path: '.github/workflows/ci-pr-macos-worker.yml', repository: repo, head_repository: repo, head_branch: 'main', head_sha: sha('d'), display_title: workerTitle(123, 1, lane, 789) }
   const controller = { id: 789, status: 'in_progress', event: 'workflow_run', path: '.github/workflows/ci-pr-macos-controller.yml', repository: repo, head_branch: 'main', head_sha: sha('d'), display_title: controllerTitle(123, 1) }
@@ -202,12 +202,17 @@ describe('server-side macOS admission', () => {
     ['completed source', state => state.source.status = 'completed'],
     ['unapproved source', state => state.approved = false],
     ['new PR revision', state => state.pull.head.sha = sha('e')],
-    ['moved base', state => state.base = sha('e')],
     ['missing invocation proof', state => state.source.referenced_workflows = []],
   ])('rejects %s before VM admission', async (_, change) => {
     const { state, get, context, env } = fixture()
     change(state)
     await expect(verifyWorker(context, get, env, reviewers)).rejects.toThrow()
+  })
+
+  it('rejects a source whose preflight already classified stale base', async () => {
+    const { context, get, env } = fixture()
+    context.preflightStatus = 'STALE_BASE'
+    await expect(verifyWorker(context, get, env, reviewers)).rejects.toThrow('PR preflight is not ready')
   })
 
   it('rejects malformed worker titles', () => {

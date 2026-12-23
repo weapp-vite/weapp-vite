@@ -2,7 +2,10 @@ import { check, incomplete } from './report.mjs'
 
 /** 记录 main 上不得设为必需的 PR 状态检查。 */
 export function validateMergeProtectionPolicy(policy) {
-  if (!policy || policy.branch !== 'main' || policy.forbiddenRequiredStatusCheck !== 'PR snapshot checks') {
+  const queue = policy?.mergeQueue
+  if (!policy || policy.branch !== 'main' || policy.forbiddenRequiredStatusCheck !== 'PR snapshot checks'
+    || !queue || queue.enabled !== true || queue.requiredStatusCheck !== 'Merge Group Gate'
+    || queue.initialGroupSize !== 1 || queue.strategy !== 'fifo') {
     throw new TypeError('无效的 .github/pr-admission.json mergeProtection 配置')
   }
   return policy

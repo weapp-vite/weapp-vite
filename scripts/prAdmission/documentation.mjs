@@ -1,6 +1,6 @@
 /* eslint-disable no-template-curly-in-string -- 冻结输入按 GitHub Actions 表达式字面量核验。 */
 const context = '${{ needs.plan.outputs.pr_context }}'
-const selected = 'fromJSON(needs.plan.outputs.pr_context).documentationOnly'
+const selected = 'fromJSON(needs.plan.outputs.pr_context).documentationOnly && fromJSON(needs.plan.outputs.pr_context).preflightStatus == \'READY\''
 const installGuard = 'fromJSON(needs.plan.outputs.pr_context).documentationPaths[0] != null || fromJSON(needs.plan.outputs.pr_context).documentationChecks[0] != null'
 
 function role(step) {

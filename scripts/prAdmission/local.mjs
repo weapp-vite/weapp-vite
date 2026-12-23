@@ -97,9 +97,9 @@ export async function readLocalAdmission(root) {
 // 后置层级只由策略声明决定：tier 2 的边缘验证等待全部 tier 1 检查，workflow 的 needs 是静态 YAML，无法据此生成。
 /** 必需检查始终给出终态；只有批准且成功规划、未取消的路径能执行候选步骤。 */
 function checkVerdictAdmission(job, profiles, policy, add) {
-  const admitted = 'github.event_name == \'pull_request\' || (github.event_name == \'workflow_dispatch\' && github.ref_type == \'branch\' && github.ref_name == github.event.repository.default_branch)'
+  const admitted = 'github.event_name == \'pull_request\' || github.event_name == \'merge_group\' || (github.event_name == \'workflow_dispatch\' && github.ref_type == \'branch\' && github.ref_name == github.event.repository.default_branch)'
   const candidate = '${{ success() && !cancelled() && needs.approval.result == \'success\' && needs.plan.result == \'success\' }}'
-  add('verdict 绑定唯一汇总检查', policy.mergeProtection.forbiddenRequiredStatusCheck, job.name)
+  add('verdict 绑定唯一汇总检查', '${{ github.event_name == \'merge_group\' && \'Merge Group Gate\' || \'PR snapshot checks\' }}', job.name)
   add('verdict 等待全部冻结检查', sorted(['approval', 'plan', ...Object.keys(profiles), 'documentation', 'macos']), sorted(list(job.needs)))
   // GitHub 对单个 job 的 needs 上限为 20；余量用完前必须先替换或合并现有检查，否则整份工作流无法解析。
   add('verdict 槽位不超过平台上限', true, list(job.needs).length <= 20)
@@ -150,21 +150,22 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
   }
   const pr = workflows['ci-pr.yml'] ?? {}
   add('原生入口名称', 'PR CI', pr.name)
-  add('原生重验标题绑定全部 pins', '${{ github.event_name == \'workflow_dispatch\' && format(\'PR CI refresh #{0} head={1} base={2} merge={3}\', inputs.pr-number, inputs.head-sha, inputs.base-sha, inputs.merge-sha) || github.event.pull_request.title }}', pr['run-name'])
+  add('原生重验标题绑定全部 pins', '${{ github.event_name == \'merge_group\' && format(\'Merge Group Gate base={0} head={1}\', github.event.merge_group.base_sha, github.event.merge_group.head_sha) || github.event_name == \'workflow_dispatch\' && format(\'PR CI refresh #{0} head={1} base={2} merge={3}\', inputs.pr-number, inputs.head-sha, inputs.base-sha, inputs.merge-sha) || github.event.pull_request.title }}', pr['run-name'])
   add('原生触发事件', {
     pull_request: { types: ['opened', 'synchronize', 'reopened'] },
     pull_request_target: { types: ['closed'] },
+    merge_group: { types: ['checks_requested'] },
     workflow_dispatch: { inputs: Object.fromEntries(['pr-number', 'head-sha', 'base-sha', 'merge-sha'].map(name => [name, { required: true, type: 'string' }])) },
   }, triggers['ci-pr.yml'])
   add('PR 并发隔离与旧运行取消', {
-    'group': 'pr-ci-${{ github.event.pull_request.number || inputs.pr-number }}',
+    'group': 'pr-ci-${{ github.event.pull_request.number || inputs.pr-number || github.event.merge_group.head_sha || github.run_id }}',
     'cancel-in-progress': true,
   }, pr.concurrency)
   const jobs = pr.jobs ?? {}
   const { approval = {}, plan = {}, ...validations } = jobs
   add('单一审批后的任务清单', sorted([...Object.keys(profiles), 'documentation', 'verdict', 'macos', ...advisoryJobs]), sorted(Object.keys(validations)))
-  add('审批 Environment', policy.environment, typeof approval.environment === 'object' ? approval.environment?.name : approval.environment)
-  add('关闭事件跳过审批', expression('github.event_name == \'pull_request\' || (github.event_name == \'workflow_dispatch\' && github.ref_type == \'branch\' && github.ref_name == github.event.repository.default_branch)'), expression(approval.if))
+  add('审批 Environment', '${{ github.event_name == \'pull_request\' && \'pr-ci-approval\' || \'\' }}', typeof approval.environment === 'object' ? approval.environment?.name : approval.environment)
+  add('关闭事件跳过审批', expression('github.event_name == \'pull_request\' || github.event_name == \'merge_group\' || (github.event_name == \'workflow_dispatch\' && github.ref_type == \'branch\' && github.ref_name == github.event.repository.default_branch)'), expression(approval.if))
   add('审批为唯一根任务', [], list(approval.needs))
   add('审批任务不调用其他 workflow', undefined, approval.uses)
   add('审批前不执行候选或发现逻辑', true, Array.isArray(approval.steps) && approval.steps.length === 1
@@ -207,7 +208,7 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
     }
     if (name === 'macos') {
       add('macOS 任务仅等待可信控制器', undefined, job.uses)
-      add('macOS 跳过纯文档', expression('!fromJSON(needs.plan.outputs.pr_context).documentationOnly'), expression(job.if))
+      add('macOS 跳过纯文档', expression('github.event_name != \'merge_group\' && !fromJSON(needs.plan.outputs.pr_context).documentationOnly && fromJSON(needs.plan.outputs.pr_context).preflightStatus == \'READY\''), expression(job.if))
       add('macOS 等待保持只读', { runner: 'ubuntu-latest', timeout: 120 }, { runner: job['runs-on'], timeout: job['timeout-minutes'] })
       add('macOS 调用等待入口', 'node .github/scripts/macos-pr-ci.mjs wait', job.steps?.at(-1)?.run)
       continue
@@ -218,7 +219,7 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
     }
     add(`${name} 使用登记的验证流程`, `./.github/workflows/validate-${name}.yml`, job.uses)
     if (!isDeferred) {
-      add(`${name} 使用冻结的检查选择`, expression(`fromJSON(needs.plan.outputs.pr_context).selections['${name}']`), expression(job.if))
+      add(`${name} 使用登记的检查选择和 preflight`, expression(`fromJSON(needs.plan.outputs.pr_context).selections['${name}'] && fromJSON(needs.plan.outputs.pr_context).preflightStatus == 'READY'`), expression(job.if))
     }
     add(`${name} 验证流程存在`, true, Boolean(workflows[`validate-${name}.yml`]?.on?.workflow_call))
   }
