@@ -119,6 +119,7 @@ jobs:
           builder_node: ${{ needs.prepare.outputs.node_version }}
           runs_on: ${{ inputs.runs_on }}
           node_version: '${{ matrix.node }}'
+          shared_build_artifact: ${{ inputs.shared_build_artifact }}
     env:
       BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
       BUILD_ARTIFACT_EXPECTED_NODE_MAJOR: ${{ needs.prepare.outputs.node_major }}
@@ -148,6 +149,7 @@ jobs:
           builder_node: ${{ needs.prepare.outputs.node_version }}
           runs_on: ${{ inputs.runs_on }}
           node_version: '${{ matrix.node }}'
+          shared_build_artifact: ${{ inputs.shared_build_artifact }}
     env:
       BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
       BUILD_ARTIFACT_EXPECTED_NODE_MAJOR: ${{ needs.prepare.outputs.node_major }}
