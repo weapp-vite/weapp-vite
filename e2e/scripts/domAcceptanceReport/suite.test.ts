@@ -13,6 +13,7 @@ import { runTaskSuite as runTaskSuiteWithOptions } from '../suiteRunner'
 import { currentVerificationProfile } from '../verification/profile'
 import * as acceptanceHelpers from './helpers'
 import { validateTaskAcceptance } from './task'
+import { freezeProviderCaseScope } from './taskCases'
 
 let machine: IsolatedMachineLease
 beforeEach(async () => {
@@ -84,6 +85,34 @@ describe('strict IDE suite acceptance', () => {
     expect(report.tasks.map(task => task.status)).toEqual(['failed', 'not-executed', 'out-of-scope'])
     const json = fs.readFileSync(path.join(report.reportDir, report.jsonFile), 'utf8')
     expect(json).not.toContain(temporaryRoots[0])
+  })
+
+  it('reports provider-inapplicable cases separately from passed and skipped tasks', () => {
+    const label = 'ide/sse-stream.runtime.test.ts'
+    const providerCase = {
+      file: `e2e/${label}`,
+      name: 'standard Fetch and EventSource streaming > rejects a host response without early status instead of assuming HTTP 200',
+      providerScope: freezeProviderCaseScope({
+        providers: ['headless'],
+        conditions: [{ modifier: 'runIf' as const, expression: 'runtimeProvider === headless', source: 'e2e/ide/sse-stream.runtime.test.ts:188' }],
+      }, 'devtools'),
+    }
+    const report = createSuiteReport([{ label, artifacts: [], durationMs: 1, exitCode: 0 }], 'e2e:ide-full', undefined, temporaryRoot(), {
+      ...identity,
+      strict: true,
+      partial: false,
+      plannedTasks: [{ label }],
+      plannedCases: { [label]: [providerCase] },
+    })
+    expect(report).toMatchObject({
+      coverage: 'complete',
+      acceptance: 'passed',
+      summary: { plannedCount: 1, passedCount: 1, skippedCount: 0, providerOutOfScopeCaseCount: 1 },
+      tasks: [{ providerOutOfScopeCases: [providerCase] }],
+    })
+    const markdown = fs.readFileSync(path.join(report.reportDir, report.markdownFile), 'utf8')
+    expect(markdown).toContain('provider-out-of-scope')
+    expect(markdown).toContain('单列，不计为通过')
   })
 
   it('cannot label a filtered passing run as complete acceptance', () => {

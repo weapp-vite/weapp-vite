@@ -10,6 +10,7 @@ import { excludedE2EProjects, isExcludedE2EProject } from '../../scripts/e2eProj
 import { withWechatE2ESelectionEnvironment } from '../utils/devtoolsCli'
 import { cleanupResidualIdeProcesses } from '../utils/ide-devtools-cleanup'
 import { createAcceptanceIdentity, isStrictDomAcceptanceSuite } from './domAcceptanceReport/helpers'
+import { createPlannedTaskCaseReader } from './domAcceptanceReport/taskCases'
 import { getSuiteTasks, listE2ESuites, partitionE2ETasks } from './e2e-suite-manifest'
 import { parseE2ESuiteArguments } from './run-e2e-suite/arguments'
 import { isDevtoolsVitestTask, runTaskSuite } from './suiteRunner'
@@ -61,6 +62,18 @@ export function createIdeSuiteCleanupHooks(
     },
     afterAll: cleanup,
   }
+}
+
+/** 普通严格 suite 也冻结 case 范围，供报告单列 provider 不适用用例。 */
+export async function readSuitePlannedCases(tasks: SuiteTask[]) {
+  const readCases = createPlannedTaskCaseReader()
+  const entries = await Promise.all(tasks
+    .filter(task => !task.outOfScopeReason)
+    .map(async (task) => {
+      const provider = task.env?.WEAPP_VITE_E2E_RUNTIME_PROVIDER ?? process.env.WEAPP_VITE_E2E_RUNTIME_PROVIDER
+      return [task.label, await readCases(task, provider === 'headless' ? 'headless' : 'devtools')] as const
+    }))
+  return Object.fromEntries(entries)
 }
 
 function resolveTaskStartIndex(
@@ -213,6 +226,10 @@ async function runSelectedE2ESuiteCli(args: string[], callbacks: SuiteCallbacks)
   const cleanupHooks = createIdeSuiteCleanupHooks(tasks)
   callbacks.signal?.throwIfAborted()
   const reportPlan = frozenPlan
+  const strict = isStrictDomAcceptanceSuite(mode)
+  const plannedCases = frozenPlan
+    ? Object.fromEntries(frozenPlan.tasks.filter(task => task.cases).map(task => [task.label, task.cases!]))
+    : strict ? await readSuitePlannedCases(plannedTasks) : undefined
   const execute = (onReport = callbacks.onReport) => runTaskSuite(`e2e:${mode}${shardLabel.replace('/', '-')}`, tasks, {
     ...cleanupHooks,
     ...callbacks,
@@ -222,16 +239,16 @@ async function runSelectedE2ESuiteCli(args: string[], callbacks: SuiteCallbacks)
     reportContext: {
       ...(reportPlan ? { runId: reportPlan.runId, commitSha: reportPlan.commitSha, workingTreeDirty: reportPlan.workingTreeDirty } : createAcceptanceIdentity()),
       taskDefinitions: Object.fromEntries(plannedTasks.map(task => [task.label, taskDefinitionHash(task)])),
-      strict: isStrictDomAcceptanceSuite(mode),
+      strict,
       partial: Boolean(filter || from || shardIndex || shardTotal || process.env.WEAPP_VITE_E2E_TEMPLATE),
       plannedTasks: frozenPlan ? tasks : plannedTasks,
       ...(frozenPlan
         ? {
             taskDefinitions: Object.fromEntries(frozenPlan.tasks.map(task => [task.label, task.definitionHash])),
-            plannedCases: Object.fromEntries(frozenPlan.tasks.filter(task => task.cases).map(task => [task.label, task.cases!])),
             execution: { scope: 'shard' as const, status: 'incomplete' as const, profile: frozenPlan.profile, executionTopology: frozenPlan.executionTopology, planHash: frozenPlan.planHash, shardIndex: Number(shardIndex), shardTotal: frozenPlan.shardTotal, assignedTasks: tasks.map(task => task.label), startedAt: new Date().toISOString(), finishedAt: '' },
           }
         : {}),
+      ...(plannedCases ? { plannedCases } : {}),
     },
   })
   return await execute()

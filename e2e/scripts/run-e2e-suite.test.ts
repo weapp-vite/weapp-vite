@@ -1,7 +1,7 @@
 import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getSuiteTasks } from './e2e-suite-manifest'
-import { createIdeSuiteCleanupHooks, orderSuiteTasks, shouldStopIdeSuiteAfterTaskFailure } from './run-e2e-suite'
+import { createIdeSuiteCleanupHooks, orderSuiteTasks, readSuitePlannedCases, shouldStopIdeSuiteAfterTaskFailure } from './run-e2e-suite'
 import { selectSleepInhibitedE2EEntry } from './sleepInhibitedE2E/entry'
 import { createSleepInhibitorCommand } from './sleepInhibitedE2E/inhibitor'
 import { isDevtoolsVitestTask } from './suiteRunner'
@@ -47,6 +47,18 @@ describe('run-e2e-suite ide cleanup hooks', () => {
       'ide/fourth.test.ts',
       'ide/first.test.ts',
     ])
+  })
+
+  it('freezes provider exclusions for reports from the normal strict-suite entry', async () => {
+    const planned = await readSuitePlannedCases(await getSuiteTasks('ide-full'))
+    const cases = planned['ide/sse-stream.runtime.test.ts']
+    expect(cases).toHaveLength(5)
+    expect(cases?.find(item => item.name.endsWith('rejects a host response without early status instead of assuming HTTP 200'))?.providerScope).toMatchObject({
+      providers: ['headless'],
+      provider: 'devtools',
+      scope: 'out-of-scope',
+    })
+    expect(planned['ide/app-prelude-native.inline.runtime.test.ts']).toHaveLength(1)
   })
 
   it('keeps from as a non-wrapping suffix selection', () => {
