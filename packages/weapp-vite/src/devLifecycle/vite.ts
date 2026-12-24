@@ -19,10 +19,6 @@ type ResolveConfigWithPluginPatcher = (
   patchPlugins?: (resolvedPlugins: Plugin[]) => void,
 ) => Promise<ResolvedConfig>
 
-// Vite 的运行时签名仍提供内部 patchPlugins 参数，但 8.4.6 的生成声明按 @internal 将其省略。
-// 将依赖边界集中在此处，并由真实 server 生命周期测试覆盖，避免调用点散落未知参数。
-const resolveConfigWithPluginPatcher = resolveConfig as ResolveConfigWithPluginPatcher
-
 interface OwnedGeneration {
   record: DevServerCloseRecord
   release: () => void
@@ -36,6 +32,9 @@ function throwCleanupErrors(errors: unknown[]) {
 }
 
 async function resolveOwnedConfig(config: InlineConfig, gatePlugin: Plugin) {
+  // Vite 的运行时签名仍提供内部 patchPlugins 参数，但 8.4.6 的生成声明按 @internal 将其省略。
+  // 在调用边界执行断言，避免测试替身在导入阶段因未提供该导出而提前失败。
+  const resolveConfigWithPluginPatcher = resolveConfig as ResolveConfigWithPluginPatcher
   return await resolveConfigWithPluginPatcher(config, 'serve', undefined, undefined, undefined, undefined, (plugins) => {
     // 在 Vite 创建 hook 排序缓存前插入，首次启动与每次原生重启使用同一规则。
     plugins.unshift(gatePlugin)
