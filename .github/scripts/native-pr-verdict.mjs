@@ -81,8 +81,7 @@ async function main() {
   if (frozen.preflightStatus === 'STALE_BASE') {
     validateNativeContextShape(frozen)
     assert(frozen.event === 'pull_request' && frozen.isPr === true, 'STALE_BASE requires an ordinary pull_request context')
-    process.stdout.write(`PR snapshot evidence retained for ${frozen.checkoutSha}; current base is newer than frozen base ${frozen.baseSha}. Re-enter the merge queue for current-main validation.\n`)
-    return
+    throw new Error(`PR snapshot requires revalidation because frozen base ${frozen.baseSha} is stale. Selected checks were skipped, so this is not a test failure. Create a fresh snapshot against current main or use the merge queue.`)
   }
   const context = assertNativePrVerdict(frozen, needs, profiles)
   const deferred = parseDeferredJobs(frozen.deferredJobs, profiles)
