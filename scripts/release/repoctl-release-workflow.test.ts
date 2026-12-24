@@ -137,7 +137,14 @@ it('keeps the repoctl-managed release workflow aligned with the current contract
   assert.equal(pnpmSetupStep.with?.['node-version'], 'lts-1')
   assert.equal(pnpmSetupStep.with?.['install-dependencies'], 'false')
   assert.equal(pnpmSetupStep.with?.['freeze-toolchain'], 'false')
-  assert.equal(pnpmSetupStep.with?.['registry-url'], 'https://registry.npmjs.org')
+  assert.equal(pnpmSetupStep.with?.['registry-url'], undefined)
+  assert.equal(job?.permissions?.['id-token'], 'write')
+  assert.equal(workflow.env?.NPM_CONFIG_PROVENANCE, true)
+  assert.equal(workflow.env?.NODE_AUTH_TOKEN, undefined)
+  assert.equal(job?.env?.NODE_AUTH_TOKEN, undefined)
+  for (const step of steps) {
+    assert.equal(step.env?.NODE_AUTH_TOKEN, undefined)
+  }
   const githubToken = githubExpression('github.token')
   assert.equal(workflow.env?.LEFTHOOK, 0)
   assert.equal(workflow.env?.HUSKY, undefined)

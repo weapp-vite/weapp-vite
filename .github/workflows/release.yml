@@ -229,7 +229,6 @@ jobs:
           node-version: lts-1
           install-dependencies: 'false'
           freeze-toolchain: 'false'
-          registry-url: 'https://registry.npmjs.org'
 
       - name: Validate release recovery inputs
         run: node .github/scripts/release-recovery-inputs.mjs

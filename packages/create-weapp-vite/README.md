@@ -112,7 +112,9 @@ Vite+ 生成项目的 `dev` / `build` 使用 `vp`，`vite.config.ts` 导入共�
 
 **新建独立项目时**，脚手架会自动写入 `package.json` 和 `pnpm-workspace.yaml` 的 `overrides`，生成后可直接安装依赖。
 
-**往已有 pnpm workspace 添加成员时**，先在工作区外用同一版本的脚手架和 `--toolchain=vite-plus` 生成一个独立项目。以生成项目的 `pnpm-workspace.yaml` 为准，把 Vite+ 相关的 `overrides` 和 `peerDependencyRules.allowedVersions` 条目按需合并到已有工作区的根配置，保留其他设置。脚手架会在复制模板前校验根配置。
+**往已有 pnpm workspace 添加成员时**，先在工作区外用同一版本的脚手架和 `--toolchain=vite-plus` 生成一个独立项目。把生成的 `pnpm-workspace.yaml` 中与 Vite+ 相关的 `overrides` 合并到工作区根配置，保留其他设置。脚手架会在复制模板前校验根配置，不会改写上级工作区。
+
+如果之前使用 `peerDependencyRules.allowedVersions`，将其中的 `vite` 和 `@vitest/browser-playwright` 迁移到 `overrides` 下的 `vite:peer` 和 `@vitest/browser-playwright:peer`。两个范围分别要包含生成项目指定的 Vite+ core 和 Vitest 版本。保留普通的 `vite` 别名和测试包版本覆盖，`:peer` 条目只写入 `pnpm-workspace.yaml`。
 
 在已有 workspace 中，`pnpm check` 的标准检查与原生语言适配器优先使用根 `vite.config.ts` 的配置；成员预设不会覆盖根策略。团队应在根配置接入相应预设，并将文件匹配范围定位到成员目录。普通 `weapp-vite-format --write` / `--check` 使用最近的项目格式配置，支持显式 `--config` 和文件范围；`--check-all` 与 `vp check` 不提供该参数。详细配置见 [平台语言配置](https://vite.weapp.dev/config/language)、[Oxlint 文档](https://vite.weapp.dev/packages/oxlint) 与 [Oxfmt 文档](https://vite.weapp.dev/packages/oxfmt)。
 

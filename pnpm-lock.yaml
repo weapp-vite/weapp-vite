@@ -620,6 +620,7 @@ overrides:
   rolldown: 1.5.1
   vite-plus>vitest: 5.1.2
   vite-plus>@vitest/browser: 5.1.2
+  '@vitest/browser-playwright:peer': 5.1.2
   vite-plus>@vitest/browser-preview: 5.1.2
   vite-plus>@vitest/mocker: 5.1.2
   vite-plus>@vitest/pretty-format: 5.1.2
