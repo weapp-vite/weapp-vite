@@ -93,7 +93,9 @@ describe('native PR approval context', () => {
     const { options, get, state } = fixture()
     options.macosPaths = ['packages/darwin/**', 'packages/platform/**']
     state.files = [{ filename: 'packages/source.ts', status: 'modified' }]
-    expect((await resolveNativePrContext(options, get)).macosRequired).toBe(false)
+    const nonDarwin = await resolveNativePrContext(options, get)
+    expect(nonDarwin.macosRequired).toBe(false)
+    expect(nonDarwin.macosExecution).toBe('direct-smoke')
     state.files = [{ filename: 'packages/darwin/binding.ts', status: 'modified' }]
     expect((await resolveNativePrContext(options, get)).macosRequired).toBe(true)
     state.files = [{ filename: 'docs/README.md', previous_filename: 'packages/darwin/old.ts', status: 'renamed' }]
@@ -379,7 +381,8 @@ describe('native approval workflow graph', () => {
     expect(Object.keys(checks)).toEqual(Object.keys(profiles))
     expect(macos.needs).toBe('plan')
     expect(macos.if).toContain('github.event_name != \'merge_group\'')
-    expect(macos.steps.at(-1).run).toBe('node .github/scripts/macos-pr-ci.mjs wait')
+    expect(macos.uses).toBe('./.github/workflows/reusable-node-command.yml')
+    expect(macos.with).toMatchObject({ runs_on: 'macos-15', build_command: 'pnpm build:ci:macos', timeout_minutes: 25 })
     expect(verdict.needs).toContain('macos')
     // 建议性任务复用构建产物，只提供信号，不能被裁决等待，也不能被当作独立验证入口。
     expect(preview.needs).toEqual(['plan', 'deploy-website'])

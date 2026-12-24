@@ -78,7 +78,17 @@ export async function resolveNativePrContext({ repository, runId, runAttempt = 1
       && mergeRef.object?.sha === context.checkoutSha, 'PR changed while selecting checks; approve the new run')
   }
   const author = current?.user?.login
-  return { ...context, author, ...selection, deferredJobs: deferredProfiles(profiles), macosRequired, documentationOnly, documentationPaths: documentationPaths ?? [], documentationChecks: documentationOnly ? requiredLightweightContracts(paths) : [] }
+  return {
+    ...context,
+    author,
+    ...selection,
+    deferredJobs: deferredProfiles(profiles),
+    macosRequired,
+    macosExecution: context.event === 'merge_group' ? 'matrix' : 'direct-smoke',
+    documentationOnly,
+    documentationPaths: documentationPaths ?? [],
+    documentationChecks: documentationOnly ? requiredLightweightContracts(paths) : [],
+  }
 }
 
 /** 子流程只投影固定上下文，不重新请求 PR，也不重复发布 artifact 或提交状态。 */

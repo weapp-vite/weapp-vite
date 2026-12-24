@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
 import { MACOS_VM_MAIN_LABEL, selectCiPlatforms } from '../../.github/scripts/ci-platforms.mjs'
 import { exportCiToolchain, readCiToolchain } from '../../.github/scripts/ci-toolchain.mjs'
-import { contextArtifact, controllerTitle, controllerWaitOutcome, createApi, MACOS_LANE_TIMEOUT_MINUTES, paginatedItems, parseWorkerTitle, sourceRunEndedBeforeMacosDispatch, verifyControllerLineage, verifyDefaultRun, verifySource, verifyWorker, workerOutcome, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
+import { contextArtifact, controllerTitle, controllerWaitOutcome, createApi, MACOS_LANE_TIMEOUT_MINUTES, paginatedItems, parseWorkerTitle, shouldDispatchMacosWorker, sourceRunEndedBeforeMacosDispatch, verifyControllerLineage, verifyDefaultRun, verifySource, verifyWorker, workerOutcome, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
 import { assertMacosRunnerGroup, macosRunnerPolicy, macosRunnerSettings } from '../ci/macos-runner-policy.mjs'
 import { assignedVmRunnerJob, cancelRunAfterVmExit, orderVmJobCandidates, releaseVmOwner, vmCloneArguments, vmJobCandidate, vmLabelHasActiveOwner, vmReadinessCheckCommand, vmRunArguments, vmRunnerPath } from '../ci/macos-vm-host.mjs'
 
@@ -259,6 +259,12 @@ describe('macOS routing and runner boundary', () => {
 
   it('bounds the required PR macOS lane to 30 minutes', () => {
     expect(MACOS_LANE_TIMEOUT_MINUTES).toBe(30)
+  })
+
+  it('does not dispatch a duplicate worker when the PR runs its smoke inline', () => {
+    const { context } = fixture()
+    expect(shouldDispatchMacosWorker(context)).toBe(true)
+    expect(shouldDispatchMacosWorker({ ...context, macosExecution: 'direct-smoke' })).toBe(false)
   })
 
   it('waits while no controller for the requested run attempt is visible', () => {

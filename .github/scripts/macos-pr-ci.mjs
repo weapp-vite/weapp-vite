@@ -30,6 +30,14 @@ export function workerOutcome(run) {
   return { done: true, success: run.conclusion === 'success', worker: run }
 }
 
+/** 新版 PR CI 在同一轮运行中完成唯一的 hosted smoke，不再派发独立 worker。 */
+export function shouldDispatchMacosWorker(context) {
+  return context.macosExecution !== 'direct-smoke'
+    && !context.documentationOnly
+    && context.macosRequired !== false
+    && MACOS_PROFILES.some(name => context.selections[name])
+}
+
 /** 仅在没有其他活动控制器时，才把已完成的竞速失败报告给源工作流。 */
 export function controllerWaitOutcome(runs, id, attempt) {
   const matching = runs.filter(run => run?.display_title === controllerTitle(id, attempt))
@@ -284,7 +292,7 @@ async function main() {
   assert(context && Number(context.runAttempt) === attempt, 'Missing approved PR context')
   assert(String(context.runId) === id, 'PR context source mismatch')
   const verified = await verifySource(context, api, { reviewers })
-  if (context.documentationOnly || context.macosRequired === false || !MACOS_PROFILES.some(name => context.selections[name])) {
+  if (!shouldDispatchMacosWorker(context)) {
     return
   }
   const lane = 'hosted'

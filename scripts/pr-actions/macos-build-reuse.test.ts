@@ -2,11 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { expression, readWorkflowFixture } from '../workflowFixture.mjs'
 
 describe('PR macOS ARM64 build smoke', () => {
-  it('runs one hosted macOS workspace build and keeps other platform workflows out of the worker', () => {
-    const worker = readWorkflowFixture('ci-pr-macos-worker.yml')
-    expect(Object.keys(worker.jobs).sort()).toEqual(['macos-build-smoke', 'plan'])
-
-    const smoke = worker.jobs['macos-build-smoke']
+  it('runs the only required macOS check directly on one hosted ARM64 runner', () => {
+    const source = readWorkflowFixture('ci-pr.yml')
+    const smoke = source.jobs.macos
     expect(smoke.needs).toBe('plan')
     expect(smoke.uses).toBe('./.github/workflows/reusable-node-command.yml')
     expect(smoke.with).toMatchObject({
@@ -18,14 +16,13 @@ describe('PR macOS ARM64 build smoke', () => {
       build_command: 'pnpm build:ci:macos',
       main_command: 'node --version',
     })
-    expect(smoke.with).not.toHaveProperty('build_artifact_name')
-    expect(smoke.with).not.toHaveProperty('consume_build_artifact')
+    expect(smoke['runs-on']).toBeUndefined()
+    expect(smoke.steps).toBeUndefined()
+    expect(smoke.if).toContain('fromJSON(needs.plan.outputs.pr_context).macosRequired == true')
   })
 
-  it('keeps the source workflow and controller wait bounded to the same PR lane budget', () => {
-    const source = readWorkflowFixture('ci-pr.yml')
+  it('keeps the legacy controller wait bounded while old workflow runs drain', () => {
     const controller = readWorkflowFixture('ci-pr-macos-controller.yml')
-    expect(source.jobs.macos['timeout-minutes']).toBe(35)
     expect(controller.jobs.route['timeout-minutes']).toBe(35)
   })
 })
