@@ -13,6 +13,9 @@
     "ci-vscode-extension.yml",
     "native-addon-correctness.yml"
   ],
+  "pushWorkflows": [
+    "release.yml"
+  ],
   "vmWorkflows": [
     "reusable-node-command.yml",
     "reusable-miniapp-platform.yml",
@@ -22,6 +25,7 @@
     "validate-native-addon-correctness.yml"
   ],
   "workflows": [
+    "ci-pr-macos-worker.yml",
     "ci.yml",
     "ci-e2e.yml",
     "ci-create-weapp-vite.yml",
@@ -31,6 +35,7 @@
     "ci-vite-host-consumer.yml",
     "ci-vscode-extension.yml",
     "native-addon-correctness.yml",
+    "release.yml",
     "validate-ci.yml",
     "validate-ci-e2e.yml",
     "validate-ci-create-weapp-vite.yml",
