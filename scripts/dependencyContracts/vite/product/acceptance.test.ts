@@ -3,7 +3,7 @@ import { completeProductReport, createProductReport, failProductReport, recordPr
 import { applyViteAcceptancePolicy, finalizeViteAcceptanceReport } from './acceptance.mjs'
 import { viteProductContractNames, viteRequiredContractNames } from './inventory.mjs'
 
-const versions = { vite: '8.4.5', rolldown: '1.5.1' }
+const versions = { vite: '8.4.6', rolldown: '1.6.0' }
 
 type AcceptanceReport = Omit<ReturnType<typeof createProductReport>, 'results'> & {
   results: { name: string }[]
@@ -40,6 +40,7 @@ describe('version-bound Vite acceptance exception', () => {
 
   it.each([
     { vite: '8.4.1', rolldown: '1.5.0' },
+    { vite: '8.4.5', rolldown: '1.5.1' },
     { vite: '8.4.4', rolldown: '1.3.4' },
     { vite: '8.4.4', rolldown: '1.5.0' },
     { vite: '8.4.5', rolldown: '1.5.0' },

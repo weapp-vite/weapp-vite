@@ -1,9 +1,7 @@
 diff --git a/dist/node/chunks/node.js b/dist/node/chunks/node.js
 --- a/dist/node/chunks/node.js
 +++ b/dist/node/chunks/node.js
-@@ -12566,6 +12566,6 @@
- 				this._readyCount += paths.length;
- 				Promise.all(paths.map(async (path) => {
+@@ -4011,4 +4011,4 @@
  					const res = await this._nodeFsHandler._addToNodeFs(path, !_internal, 0, 0, _origAdd);
 -					if (res) this._emitReady();
 +					// _addToNodeFs already accounts for missing paths before returning them.

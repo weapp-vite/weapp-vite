@@ -58,7 +58,7 @@ it('collects complete child output after the parent disconnects IPC', async () =
   })
 }, 15_000)
 
-const modes = ['ready', 'sigint', 'closing', 'startup', 'startup-config', 'startup-error', 'restart', 'restart-config', 'restart-error', 'restart-error-signal', 'multiple', 'restore-error', 'wrapper-error', 'disconnect', 'stdin'] as const
+const modes = ['ready', 'sigint', 'closing', 'startup', 'startup-config', 'gate-order', 'startup-error', 'restart', 'restart-config', 'restart-error', 'restart-error-signal', 'multiple', 'restore-error', 'wrapper-error', 'disconnect', 'stdin'] as const
 
 it.each(modes)('waits for the full owned shutdown with real Vite during %s', async (mode) => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'weapp-owned-vite-')))
@@ -79,6 +79,9 @@ it.each(modes)('waits for the full owned shutdown with real Vite during %s', asy
         },
         configureServer: { order: 'pre', async handler(server) {
           const generation = globalThis.testViteGeneration = (globalThis.testViteGeneration ?? 0) + 1
+          if (${JSON.stringify(mode)} === 'gate-order' && !Object.getOwnPropertyDescriptor(server, 'close')?.get) {
+            throw new Error('shutdown gate did not run before the user pre hook')
+          }
           const previousClose = server.close
           server.close = async () => {
             writeSync(1, 'USER_CLOSE_START:' + generation + '\\n')
