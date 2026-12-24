@@ -1,7 +1,7 @@
 {
   "name": "@weapp-vite/upload",
   "type": "module",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "description": "Upload or preview built mini-program projects without the weapp-vite compiler.",
   "license": "MIT",
   "homepage": "https://github.com/weapp-vite/weapp-vite#readme",
