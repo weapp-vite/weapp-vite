@@ -13,8 +13,21 @@ import { assertMacosRunnerGroup, macosRunnerPolicy } from './macos-runner-policy
 
 const MAX_CONCURRENT_VMS = 2
 const MAIN_WORKFLOW_PATHS = new Set(macosRunnerPolicy.mainWorkflows.map(name => `.github/workflows/${name}`))
+const PUSH_WORKFLOW_PATHS = new Set((macosRunnerPolicy.pushWorkflows ?? []).map(name => `.github/workflows/${name}`))
 const GROUP_ID = () => Number(process.env.CI_MACOS_RUNNER_GROUP_ID)
 const command = (name, args, options = {}) => execFileSync(name, args, { encoding: 'utf8', timeout: 120_000, ...options }).trim()
+
+/** 根据已登记的主线事件白名单确定宿主需要轮询的 Actions 事件。 */
+export function mainWorkflowEvents(policy = macosRunnerPolicy) {
+  return ['workflow_dispatch', 'schedule', ...(policy.pushWorkflows?.length ? ['push'] : [])]
+}
+
+const MAIN_WORKFLOW_EVENTS = mainWorkflowEvents()
+
+function mainWorkflowEventAllowed(run) {
+  return (MAIN_WORKFLOW_PATHS.has(run.path) && ['schedule', 'workflow_dispatch'].includes(run.event))
+    || (PUSH_WORKFLOW_PATHS.has(run.path) && run.event === 'push')
+}
 
 /** 只接受稳定主线任务的显式 VM runner 请求。 */
 export function vmJobCandidate(job, run, defaultBranch = 'main') {
@@ -22,8 +35,7 @@ export function vmJobCandidate(job, run, defaultBranch = 'main') {
     return false
   }
   return ['queued', 'in_progress'].includes(run.status)
-    && MAIN_WORKFLOW_PATHS.has(run.path)
-    && ['schedule', 'workflow_dispatch'].includes(run.event)
+    && mainWorkflowEventAllowed(run)
     && run.head_repository?.full_name === macosRunnerPolicy.repository
     && run.head_branch === defaultBranch
     && job.labels?.includes(MACOS_VM_MAIN_LABEL)
@@ -269,14 +281,14 @@ async function main() {
 
   async function discover() {
     const runs = []
-    for (const event of ['workflow_dispatch', 'schedule']) {
+    for (const event of MAIN_WORKFLOW_EVENTS) {
       for (const status of ['queued', 'in_progress']) {
         runs.push(...await paginatedItems(api, '/actions/runs', 'workflow_runs', `&status=${status}&event=${event}`))
       }
     }
     const candidates = []
     for (const run of runs.sort((a, b) => a.id - b.id)) {
-      if (!MAIN_WORKFLOW_PATHS.has(run.path) || run.head_branch !== macosRunnerPolicy.branch
+      if (!mainWorkflowEventAllowed(run) || run.head_branch !== macosRunnerPolicy.branch
         || run.repository?.full_name !== repository || run.head_repository?.full_name !== repository) {
         continue
       }
@@ -295,8 +307,8 @@ async function main() {
     const current = await api(`/actions/runs/${candidate.run.id}`)
     assert(['queued', 'in_progress'].includes(current.status) && current.run_attempt === candidate.run.run_attempt
       && current.head_sha === candidate.run.head_sha && current.head_branch === candidate.run.head_branch, 'Candidate workflow changed before runner provisioning')
-    assert(MAIN_WORKFLOW_PATHS.has(current.path), 'Workflow is not approved for the main VM lane')
-    assert(['schedule', 'workflow_dispatch'].includes(current.event) && current.head_branch === macosRunnerPolicy.branch, 'Only default-branch schedule and manual runs may use the main VM lane')
+    assert(mainWorkflowEventAllowed(current), 'Workflow event is not approved for the main VM lane')
+    assert(current.head_branch === macosRunnerPolicy.branch, 'Only approved default-branch runs may use the main VM lane')
     assert(current.head_repository?.full_name === repository, 'Main run repository identity changed')
   }
 
