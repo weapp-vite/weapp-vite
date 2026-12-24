@@ -7,8 +7,7 @@
 | `vite@8.4.6` | 修正内置 Chokidar 对不存在路径重复发送 ready 的计数 | 工作区官方 Vite 的开发、构建及产品契约；不修改 Vite+ 的独立内置引擎 |
 
 工作区的 pnpm 补丁登记不会随 npm 依赖安装自动传播；已打入发布产物的修改代码会交付给消费者。
-当前使用 `repoctl@6.7.3`、官方 Vite `8.4.6` 和 Rolldown `1.6.0`。repoctl 已原生按 prepared candidate package 过滤未消费 intents，因此不再需要 monorepo 恢复补丁。Vite 保留上述 ready 补丁，Rolldown 没有补丁。Vite+ `1.12.0` 使用独立的
-`@voidzero-dev/vite-plus-core@8.4.5000` 和 Vitest `5.1.2`；内置引擎与工作区依赖仍须分别核对实际解析入口和版本。
+当前使用 `repoctl@6.7.3`。repoctl 已原生按 prepared candidate package 过滤未消费 intents，因此不再需要 monorepo 恢复补丁。Vite 和 Rolldown 补丁及 Vite+ 独立引擎版本以主分支登记为准。
 
 ## 发布重试与恢复
 
