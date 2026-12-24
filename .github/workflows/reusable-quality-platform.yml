@@ -244,7 +244,7 @@ jobs:
       - name: Merge native coverage with original thresholds
         run: node scripts/coverageShards/index.mjs merge --plan=.tmp/coverage-plan/plan.json --reports=.tmp/coverage-reports --output=coverage
       - name: Upload coverage reports to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           override_commit: ${{ (fromJSON(inputs.pr_context).headSha) }}
           override_pr: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
