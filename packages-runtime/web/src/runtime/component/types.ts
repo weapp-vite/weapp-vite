@@ -85,6 +85,7 @@ export interface TriggerEventOptions {
 }
 
 export interface ComponentPublicInstance extends HTMLElement {
+  readonly $el?: HTMLElement
   readonly data: DataRecord
   readonly properties: DataRecord
   setData: (patch: DataRecord, callback?: () => void) => void | Promise<void>

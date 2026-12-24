@@ -10,7 +10,7 @@ interface WorkflowJob {
   if?: string
   needs?: string | string[]
   uses?: string
-  strategy?: { 'fail-fast'?: boolean, 'matrix': { 'os'?: string[], 'node-version'?: string[], 'shard'?: number[], 'include'?: Array<{ 'os'?: string, 'node-version': string, 'shard'?: number }> } }
+  strategy?: { 'fail-fast'?: boolean, 'max-parallel'?: unknown, 'matrix': { 'os'?: string[], 'node-version'?: string[], 'shard'?: number[], 'include'?: Array<{ 'os'?: string, 'node-version': string, 'shard'?: number }> } }
   with?: Record<string, unknown>
 }
 
@@ -53,6 +53,25 @@ function evaluateJobCondition(job: WorkflowJob, { eventName, context }: { eventN
 }
 
 describe('bounded HMR workflow diagnosis', () => {
+  it('limits mainline quality and E2E macOS matrices to the configured two-job queue', async () => {
+    const toolchain = JSON.parse(await readFile(new URL('../../.github/ci-toolchain.json', import.meta.url), 'utf8')) as {
+      parallel: { default: number, macos: number }
+    }
+    expect(toolchain.parallel.macos).toBe(2)
+    const macosParallel = expression('matrix.os == fromJSON(inputs.pr_context).ciToolchain.runners.macos && fromJSON(inputs.pr_context).ciToolchain.parallel.macos || fromJSON(inputs.pr_context).ciToolchain.parallel.default')
+    const runnerParallel = expression('inputs.runs_on == fromJSON(inputs.pr_context).ciToolchain.runners.macos && fromJSON(inputs.pr_context).ciToolchain.parallel.macos || fromJSON(inputs.pr_context).ciToolchain.parallel.default')
+    const quality = readWorkflowFixture('validate-ci.yml') as { jobs: Record<string, WorkflowJob> }
+    const qualityPlatform = readWorkflowFixture('reusable-quality-platform.yml') as { jobs: Record<string, WorkflowJob> }
+    const e2e = readWorkflowFixture('validate-ci-e2e.yml') as { jobs: Record<string, WorkflowJob> }
+    const miniappPlatform = readWorkflowFixture('reusable-miniapp-platform.yml') as { jobs: Record<string, WorkflowJob> }
+
+    expect(quality.jobs.build?.strategy?.['max-parallel']).toBe(macosParallel)
+    expect(qualityPlatform.jobs.coverage?.strategy?.['max-parallel']).toBe(runnerParallel)
+    expect(e2e.jobs['miniapp-platform']?.strategy?.['max-parallel']).toBe(macosParallel)
+    expect(e2e.jobs['shared-compiler-hosts']?.strategy?.['max-parallel']).toBe(macosParallel)
+    expect(miniappPlatform.jobs.miniapp?.strategy?.['max-parallel']).toBe(runnerParallel)
+  })
+
   it('traces the full Windows DOM startup through the same artifact boundary and budget', async () => {
     const config = parse(await readFile(new URL('../../.github/workflows/windows-process-identity-probe.yml', import.meta.url), 'utf8')) as { jobs: Record<string, WorkflowJob> }
     const build = config.jobs['writer-full-build']!

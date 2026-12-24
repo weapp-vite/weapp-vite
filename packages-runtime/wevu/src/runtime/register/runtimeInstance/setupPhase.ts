@@ -85,7 +85,9 @@ function attachVueCompatInstanceView(target: InternalRuntimeState, proxy: Record
     $el: {
       configurable: true,
       enumerable: false,
-      value: target,
+      // Web 宿主实例本身是公共代理。它会通过 `$el` 暴露底层 HTMLElement，
+      // 不能把隐藏 DOM 原生方法的代理再次作为 `$el` 返回。
+      value: (target as Record<string, any>).$el ?? target,
       writable: false,
     },
   }

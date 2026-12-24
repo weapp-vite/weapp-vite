@@ -131,7 +131,11 @@ describe('repoctl nightly workflow', () => {
     expect(nightly.needs).toBe('native-addon-build')
     const nativeDownload = steps.find(step => step.name === 'Download native addon packages')!
     expect(nativeDownload.uses).toMatch(/^actions\/download-artifact@[\da-f]{40}$/)
-    expect(nativeDownload.with).toEqual({ 'pattern': 'ast-native-*', 'path': 'packages', 'merge-multiple': false })
+    expect(nativeDownload.with).toEqual({
+      'pattern': 'ast-native-*',
+      'path': `${expression('runner.temp')}/nightly-native-artifacts/packages`,
+      'merge-multiple': false,
+    })
     const publish = steps.find(step => step.id === 'nightly-publish')!
     expect(nightly['timeout-minutes']).toBe(240)
     expect(steps.find(step => step.id === 'nightly-checkout')?.with?.ref).toBe(expression('github.sha'))

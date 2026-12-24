@@ -3384,6 +3384,14 @@ describe('web runtime wx utility APIs', () => {
     host.parentNode?.removeChild(host)
   })
 
+  it('keeps the native custom element behind Vue-compatible `$el` access', () => {
+    const host = document.createElement('div') as HTMLElement
+    const publicInstance = createComponentPublicInstance(host as any, {})
+
+    expect(publicInstance.$el).toBe(host)
+    expect(typeof publicInstance.$el?.addEventListener).toBe('function')
+  })
+
   it('waits for the underlying component host update before a scoped query', async () => {
     let resolveUpdate!: () => void
     const updateComplete = new Promise<void>((resolve) => {

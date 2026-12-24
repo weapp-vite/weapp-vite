@@ -49,6 +49,33 @@ describe('runtime: vue compat helpers', () => {
     expect(internal.exposed).toEqual({ focus })
   })
 
+  it('exposes the underlying Web host element through Vue-compatible `$el`', () => {
+    let internal: any
+    let nativeInstance: any
+    const hostElement = new EventTarget()
+    defineComponent({
+      setup() {
+        internal = getCurrentInstance()
+        nativeInstance = useNativeInstance()
+        return {}
+      },
+    })
+
+    const opts = registeredComponents[0]
+    const inst: any = {
+      setData() {},
+      triggerEvent: vi.fn(),
+      properties: {},
+      $el: hostElement,
+    }
+    opts.lifetimes.created.call(inst)
+    opts.lifetimes.attached.call(inst)
+
+    expect(internal.proxy.$el).toBe(hostElement)
+    expect(nativeInstance.$el).toBe(hostElement)
+    expect(typeof internal.proxy.$el.addEventListener).toBe('function')
+  })
+
   it('does not consume the root App registration slot for component runtimes', () => {
     const registerRootApp = vi.fn()
     ;(globalThis as any).App = registerRootApp
