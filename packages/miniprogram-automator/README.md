@@ -129,7 +129,9 @@ await page.waitFor(500)
 
 ### 4.6 结构化错误日志
 
-`miniProgram.on('console', ...)` 和 `enableLog()` 的日志流只包含 AppService（逻辑层）日志。WXS 在 view layer 运行，其 `console` 输出不会通过此事件转发，即使同一条日志能在微信开发者工具的 Console 面板中看到。日志流中没有对应 WXS 条目，不能说明 WXS 没有执行。查看 WXS 输出请使用开发者工具 Console 面板。
+`miniProgram.on('console', ...)` 和 `enableLog()` 默认只收集 AppService（逻辑层）日志。调用 `enableLog(6_000, { viewLayer: true })` 后，逻辑层日志带有 `source: 'appservice'`，宿主通过 `App.logAdded` 上报的 `source: 'webview'` 日志也会转发到同一事件。可以与 `structured: true` 组合使用，传入 `viewLayer: false` 可关闭来源标记和视图层转发。
+
+该选项不会向页面注入脚本。微信开发者工具可能仅在 Console 面板显示 WXS 输出，未向 automator 上报。没有收到对应事件不能说明 WXS 没有执行。
 
 `enableLog(timeout, { structured: true })` 先通过 `App.CDPEnable` 注册事件通道，再启用 Runtime，保留 CDP 原始日志参数，并读取 Error 的非枚举 `name`、`message`、`stack` 数据属性，避免 SDK 将错误序列化为 `{}`。普通对象仍是原始 RemoteObject；不会执行 getter 或远程函数。默认不传选项时继续使用 SDK 日志格式。
 

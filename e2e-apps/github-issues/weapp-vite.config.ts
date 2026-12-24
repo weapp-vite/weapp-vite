@@ -4,7 +4,7 @@ import { Buffer } from 'node:buffer'
 import path from 'node:path'
 import process from 'node:process'
 import { defineConfig } from 'weapp-vite'
-import { isIssue779CssContentRequest } from './config/issue779CssPre'
+import { isIssue779CssContentRequest } from './config/issue779CssPre.ts'
 
 const issue393ChunkModeEnabled = process.env.WEAPP_GITHUB_ISSUE_393 === 'true'
 const issue510AugmentedEnabled = process.env.WEAPP_GITHUB_ISSUE_510_AUGMENTED === 'true'

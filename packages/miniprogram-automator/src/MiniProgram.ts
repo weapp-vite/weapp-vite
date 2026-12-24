@@ -267,6 +267,7 @@ export default class MiniProgram extends EventEmitter {
   private logEnabled = false
   private logEnabling?: Promise<void>
   private structuredLogs = false
+  private viewLayerLogs = false
   private structuredConsole: StructuredConsole
   private readonly cdp: CDPController
   private pageMap = new Map<number, Page>()
@@ -278,7 +279,7 @@ export default class MiniProgram extends EventEmitter {
     this.cdp = getCDPController(connection, (method, params, options) => this.send(method, params, options))
     this.structuredConsole = new StructuredConsole(
       (method, params, options) => this.send(method, params, options),
-      entry => this.emit('console', entry),
+      entry => this.emit('console', this.viewLayerLogs ? { ...entry, source: 'appservice' } : entry),
     )
     connection.on('App.CDPEvent', this.structuredConsole.receive)
     connection.on('App.logAdded', this.onLogAdded)
@@ -516,15 +517,14 @@ export default class MiniProgram extends EventEmitter {
   /**
    * 启用 AppService 控制台日志收集。
    *
-   * `console` 事件及其结构化格式只覆盖逻辑层日志。view layer（包括 WXS）的输出不会转发到该事件，
-   * 即使日志显示在微信开发者工具的 Console 面板中。没有收到对应事件不能据此判断 WXS 是否执行。
-   * 查看 WXS 日志请使用开发者工具 Console 面板。
+   * 选用 viewLayer 时同时接收宿主标记为 webview 的日志。宿主未上报的 WXS 输出仍需在开发者工具查看。
    */
   enableLog(timeout?: number, options: ConsoleLogOptions = {}): Promise<void> {
+    if (this.logEnabling && options.structured !== undefined && options.structured !== this.structuredLogs) {
+      return Promise.reject(new Error('Cannot change console format while logging is being enabled'))
+    }
+    this.viewLayerLogs = options.viewLayer ?? this.viewLayerLogs
     if (this.logEnabling) {
-      if (options.structured !== undefined && options.structured !== this.structuredLogs) {
-        return Promise.reject(new Error('Cannot change console format while logging is being enabled'))
-      }
       return this.logEnabling
     }
     this.structuredLogs = options.structured ?? this.structuredLogs
@@ -948,8 +948,14 @@ export default class MiniProgram extends EventEmitter {
   }
 
   private onLogAdded = (payload: any) => {
+    if (payload?.source === 'webview') {
+      if (this.viewLayerLogs) {
+        this.emit('console', payload)
+      }
+      return
+    }
     if (!this.structuredConsole.enabled) {
-      this.emit('console', payload)
+      this.emit('console', this.viewLayerLogs ? { ...payload, source: 'appservice' } : payload)
     }
   }
 
