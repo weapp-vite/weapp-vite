@@ -50,13 +50,13 @@ function sample(cell: Cell): Measurement {
 }
 
 describe('real compiler paired collection', () => {
-  it('plans 2560 wall samples and a separate 64 diagnostic samples for eight real fixtures', () => {
+  it('plans 2240 wall samples and a separate 56 diagnostic samples for seven real fixtures', () => {
     const schedule = createSchedule(compilerCases, 40, true)
-    expect(schedule.filter(cell => cell.metric === 'wall')).toHaveLength(2560)
-    expect(schedule.filter(cell => cell.metric === 'diagnostic')).toHaveLength(64)
+    expect(schedule.filter(cell => cell.metric === 'wall')).toHaveLength(2240)
+    expect(schedule.filter(cell => cell.metric === 'diagnostic')).toHaveLength(56)
     expect(schedule.slice(0, 2).map(cell => cell.arm)).toEqual(['off', 'on'])
-    expect(schedule.slice(64, 66).map(cell => cell.arm)).toEqual(['on', 'off'])
-    expect(schedule.slice(2560).every(cell => cell.metric === 'diagnostic')).toBe(true)
+    expect(schedule.slice(56, 58).map(cell => cell.arm)).toEqual(['on', 'off'])
+    expect(schedule.slice(2240).every(cell => cell.metric === 'diagnostic')).toBe(true)
     for (const fixture of compilerCases) {
       for (const condition of ['cold', 'warm']) {
         for (const sourceMap of [false, true]) {

@@ -14,13 +14,7 @@ keywords:
 
 Wevu 为小程序提供响应式状态和[页面生命周期](/wevu/runtime)。用 [Vue SFC](/wevu/vue-sfc/) 写页面，交给 `weapp-vite` 编译。第一次使用？从[快速上手](/wevu/quick-start)开始。
 
-## 按需安装的扩展包
-
-<WevuExtensions />
-
-访问趋势用 [ECharts](/packages/wevu-echarts)，自由绘制与触摸拾取用 [PixiJS](/packages/wevu-pixijs)。聊天页可以用 [Bloub](/packages/wevu-bloub) 显示请求状态，用 [A2UI](/packages/wevu-a2ui) 渲染服务端下发的表单。
-
-页面可见性与网络状态见 [@wevu/hooks](/packages/wevu-hooks)，跨页面请求缓存见 [@wevu/query](/packages/wevu-query)。
+跨页面请求缓存见 [@wevu/query](/packages/wevu-query)。
 
 :::warning 安装方式
 `wevu` 在 `weapp-vite` 项目里通常建议安装在 `devDependencies` 中：

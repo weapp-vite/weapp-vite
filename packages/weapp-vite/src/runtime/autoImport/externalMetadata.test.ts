@@ -164,7 +164,7 @@ describe('loadExternalComponentMetadata (cache)', () => {
 
 describe('loadExternalComponentMetadata (integration)', () => {
   it('loads props from tdesign-miniprogram type.d.ts', () => {
-    const appCwd = path.resolve(import.meta.dirname, '../../../../../apps/wevu-comprehensive-demo')
+    const appCwd = path.resolve(import.meta.dirname, '../../../../../apps/vite-native')
     const meta = loadExternalComponentMetadata('tdesign-miniprogram/avatar/avatar', appCwd, [TDesignResolver()])
     expect(meta).toBeDefined()
     expect(meta!.types.size).toBeGreaterThan(0)
@@ -172,7 +172,7 @@ describe('loadExternalComponentMetadata (integration)', () => {
   })
 
   it('loads props from @vant/weapp dts', () => {
-    const appCwd = path.resolve(import.meta.dirname, '../../../../../apps/wevu-comprehensive-demo')
+    const appCwd = path.resolve(import.meta.dirname, '../../../../../apps/vite-native')
     const meta = loadExternalComponentMetadata('@vant/weapp/button', appCwd, [VantResolver()])
     expect(meta).toBeDefined()
     expect(meta!.types.size).toBeGreaterThan(0)

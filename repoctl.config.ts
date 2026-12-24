@@ -25,8 +25,6 @@ export default {
             '@wevu/web-apis',
             '@wevu/query',
             '@wevu/test-utils',
-            '@wevu/json-render',
-            '@wevu/json-render-components',
             '@mpcore/core',
             '@mpcore/simulator',
             '@mpcore/test',

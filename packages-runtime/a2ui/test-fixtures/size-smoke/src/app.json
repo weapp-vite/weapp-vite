@@ -1,9 +1,0 @@
-{
-  "pages": ["pages/index/index"],
-  "subPackages": [
-    {
-      "root": "pages/a2ui",
-      "pages": ["index"]
-    }
-  ]
-}

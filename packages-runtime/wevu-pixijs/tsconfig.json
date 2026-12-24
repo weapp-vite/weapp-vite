@@ -1,8 +1,0 @@
-{
-  "extends": "../../tsconfig.json",
-  "compilerOptions": {
-    "types": [],
-    "noEmit": true
-  },
-  "include": ["src/**/*.ts", "tsdown.config.ts"]
-}

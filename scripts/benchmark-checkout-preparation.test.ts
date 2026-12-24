@@ -70,8 +70,8 @@ it('includes Vite plugins of referenced apps without building the apps or benchm
   const command = createBenchmarkProjectDependenciesCommand(['weapp-vite-template'], projects)
   const { stdout } = await execa(command.command, [...command.args.slice(0, -2), 'list', '--depth', '-1', '--json'], { cwd })
   const selected = new Set((JSON.parse(stdout) as Array<{ name: string }>).map(item => item.name))
-  assert.ok(selected.has('@wevu/echarts'), 'The comprehensive demo imports @wevu/echarts/vite during prepare')
-  assert.ok(!selected.has('wevu-comprehensive-demo'))
+  assert.ok(selected.has('@weapp-vite/dashboard'), 'The runtime demo uses @weapp-vite/dashboard during prepare')
+  assert.ok(!selected.has('wevu-runtime-demo'))
   assert.ok(!selected.has('weapp-vite-template'))
 })
 
