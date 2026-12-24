@@ -229,7 +229,7 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
     if (name === 'macos') {
       add('macOS 任务仅等待可信控制器', undefined, job.uses)
       add('macOS 按冻结路径选择', expression('github.event_name != \'merge_group\' && !fromJSON(needs.plan.outputs.pr_context).documentationOnly && fromJSON(needs.plan.outputs.pr_context).macosRequired == true && fromJSON(needs.plan.outputs.pr_context).preflightStatus == \'READY\''), expression(job.if))
-      add('macOS 等待保持只读', { runner: 'ubuntu-latest', timeout: 120 }, { runner: job['runs-on'], timeout: job['timeout-minutes'] })
+      add('macOS 等待保持只读', { runner: 'ubuntu-latest', timeout: 35 }, { runner: job['runs-on'], timeout: job['timeout-minutes'] })
       add('macOS 调用等待入口', 'node .github/scripts/macos-pr-ci.mjs wait', job.steps?.at(-1)?.run)
       continue
     }

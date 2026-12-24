@@ -7,9 +7,9 @@ import process from 'node:process'
 import { promisify } from 'node:util'
 import { describe, expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
-import { MACOS_PROFILES, MACOS_VM_MAIN_LABEL, selectCiPlatforms } from '../../.github/scripts/ci-platforms.mjs'
+import { MACOS_VM_MAIN_LABEL, selectCiPlatforms } from '../../.github/scripts/ci-platforms.mjs'
 import { exportCiToolchain, readCiToolchain } from '../../.github/scripts/ci-toolchain.mjs'
-import { contextArtifact, controllerTitle, controllerWaitOutcome, createApi, paginatedItems, parseWorkerTitle, sourceRunEndedBeforeMacosDispatch, verifyControllerLineage, verifyDefaultRun, verifySource, verifyWorker, workerOutcome, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
+import { contextArtifact, controllerTitle, controllerWaitOutcome, createApi, MACOS_LANE_TIMEOUT_MINUTES, paginatedItems, parseWorkerTitle, sourceRunEndedBeforeMacosDispatch, verifyControllerLineage, verifyDefaultRun, verifySource, verifyWorker, workerOutcome, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
 import { assertMacosRunnerGroup, macosRunnerPolicy, macosRunnerSettings } from '../ci/macos-runner-policy.mjs'
 import { assignedVmRunnerJob, cancelRunAfterVmExit, orderVmJobCandidates, releaseVmOwner, vmCloneArguments, vmJobCandidate, vmLabelHasActiveOwner, vmReadinessCheckCommand, vmRunArguments, vmRunnerPath } from '../ci/macos-vm-host.mjs'
 
@@ -50,7 +50,7 @@ it('retries only rate-limited reads once, never permission failures or dispatche
   }
 })
 
-function fixture(author = 'sonofmagic', lane = 'self-hosted', sameRepository = reviewers.some(login => login.toLowerCase() === author.toLowerCase())) {
+function fixture(author = 'sonofmagic', lane = 'hosted', sameRepository = reviewers.some(login => login.toLowerCase() === author.toLowerCase())) {
   const repo = { full_name: repository, id: 1, default_branch: 'main' }
   const pull = { number: 42, state: 'open', user: { login: author }, merge_commit_sha: sha('c'), head: { sha: sha('a'), ref: 'feature', repo: { id: sameRepository ? 1 : 2, full_name: sameRepository ? repository : 'contributor/project' } }, base: { sha: sha('b'), ref: 'main', repo } }
   const context = { schemaVersion: 1, event: 'pull_request', repository, runId: '123', runAttempt: 1, isPr: true, prNumber: 42, headSha: sha('a'), baseSha: sha('b'), driverSha: sha('c'), checkoutSha: sha('c'), headRef: 'feature', baseRef: 'main', headRepository: pull.head.repo.full_name, checkoutMode: 'merge', selections: { ci: true }, preflightStatus: 'READY', ciToolchain: toolchain }
@@ -128,10 +128,12 @@ describe('macOS platform partition', () => {
     expect(toolchain.runners.macos).toBe('macos-15')
   })
 
-  it('routes standalone default-branch validation to the local VM while retaining hosted macOS 15 for PR contexts', () => {
-    const standalone = selectCiPlatforms({ isPr: false, ciToolchain: toolchain }, 'all', MACOS_VM_MAIN_LABEL)
-    expect(standalone.ciToolchain.runners.macos).toBe(MACOS_VM_MAIN_LABEL)
-    expect(standalone.ciToolchain.nativeAddon.targets.find(target => target.id === 'darwin-arm64').runner).toBe(MACOS_VM_MAIN_LABEL)
+  it('defaults PR and standalone validation to hosted macOS while allowing an explicit VM runner', () => {
+    const standalone = selectCiPlatforms({ isPr: false, ciToolchain: toolchain })
+    expect(standalone.ciToolchain.runners.macos).toBe('macos-15')
+    expect(standalone.ciToolchain.nativeAddon.targets.find(target => target.id === 'darwin-arm64').runner).toBe('macos-15')
+    const explicitVm = selectCiPlatforms({ isPr: false, ciToolchain: toolchain }, 'all', MACOS_VM_MAIN_LABEL)
+    expect(explicitVm.ciToolchain.runners.macos).toBe(MACOS_VM_MAIN_LABEL)
     const pr = selectCiPlatforms({ isPr: true, ciToolchain: toolchain })
     expect(pr.ciToolchain.runners.macos).toBe('macos-15')
     expect(pr.ciToolchain.nativeAddon.targets.find(target => target.id === 'darwin-arm64').runner).toBe('macos-15')
@@ -168,13 +170,13 @@ describe('server-side macOS admission', () => {
 
   it.each(reviewers)('admits the actual approved PR author %s', async (author) => {
     const { get, context, env } = fixture(author.toUpperCase())
-    await expect(verifyWorker(context, get, env, reviewers)).resolves.toMatchObject({ allowed: true, lane: 'self-hosted' })
+    await expect(verifyWorker(context, get, env, reviewers)).resolves.toMatchObject({ allowed: true, lane: 'hosted' })
   })
 
   it('ignores an artifact author claim and keeps external PRs on hosted runners', async () => {
     const { get, context, env } = fixture('external-contributor')
     context.author = 'sonofmagic'
-    await expect(verifyWorker(context, get, env, reviewers)).rejects.toThrow('PR author is not allowed')
+    await expect(verifyWorker(context, get, env, reviewers)).resolves.toMatchObject({ allowed: false, author: 'external-contributor', lane: 'hosted' })
     await expect(verifySource(context, get, { reviewers })).resolves.toMatchObject({ author: 'external-contributor', allowed: false })
   })
 
@@ -184,7 +186,7 @@ describe('server-side macOS admission', () => {
     await expect(verifySource(context, get, { reviewers })).resolves.toMatchObject({ author: 'external-contributor', allowed: false })
   })
 
-  it('keeps an allowlisted author fork on GitHub-hosted macOS', async () => {
+  it('keeps a maintainer fork on GitHub-hosted macOS', async () => {
     const { get, context } = fixture('sonofmagic', 'hosted', false)
     await expect(verifySource(context, get, { reviewers })).resolves.toMatchObject({ author: 'sonofmagic', allowed: false, sameRepository: false })
   })
@@ -253,6 +255,10 @@ describe('macOS routing and runner boundary', () => {
     expect(workerOutcome({ ...failed, status: 'queued' })).toEqual({ done: false, success: false })
     expect(workerOutcome({ ...failed, conclusion: 'success' })).toMatchObject({ done: true, success: true, worker: { id: 1 } })
     expect(workerOutcome(failed)).toMatchObject({ done: true, success: false, worker: { id: 1 } })
+  })
+
+  it('bounds the required PR macOS lane to 30 minutes', () => {
+    expect(MACOS_LANE_TIMEOUT_MINUTES).toBe(30)
   })
 
   it('waits while no controller for the requested run attempt is visible', () => {
@@ -342,11 +348,11 @@ describe('macOS routing and runner boundary', () => {
     }
   })
 
-  it('selects only worker-specific or default-branch main jobs', () => {
+  it('keeps PR worker jobs off the self-hosted VM and selects only explicit default-branch runs', () => {
     const { state } = fixture()
     const job = { status: 'queued', labels: ['wv-macos-vm-456'] }
-    expect(vmJobCandidate(job, state.worker)).toBe(true)
-    expect(vmJobCandidate(job, { ...state.worker, status: 'queued' })).toBe(true)
+    expect(vmJobCandidate(job, state.worker)).toBe(false)
+    expect(vmJobCandidate(job, { ...state.worker, status: 'queued' })).toBe(false)
     expect(vmJobCandidate(job, { ...state.worker, status: 'completed' })).toBe(false)
     expect(vmJobCandidate({ ...job, status: 'in_progress' }, state.worker)).toBe(false)
     expect(vmJobCandidate({ ...job, labels: ['self-hosted'] }, state.worker)).toBe(false)
@@ -371,14 +377,6 @@ describe('macOS routing and runner boundary', () => {
     expect(readinessCheck).toContain('test -x /Users/ci/actions-runner/run.sh')
     expect(readinessCheck).toContain('! test -r /Users/admin')
     expect(vmRunnerPath().split(':')).toContain('/Users/ci/.cargo/bin')
-  })
-
-  it('skips workers whose source context was found missing', () => {
-    const { state } = fixture()
-    const sourceId = parseWorkerTitle(state.worker.display_title).sourceId
-    const job = { status: 'queued', labels: ['wv-macos-vm-456'] }
-    expect(vmJobCandidate(job, state.worker)).toBe(true)
-    expect(vmJobCandidate(job, state.worker, 'main', new Set([sourceId]))).toBe(false)
   })
 
   it('round-robins candidate VMs across runs and prefers the less-loaded run', () => {
@@ -435,9 +433,11 @@ describe('macOS routing and runner boundary', () => {
     expect(() => assertMacosRunnerGroup(macosRunnerSettings, repositories, 2)).toThrow()
   })
 
-  it('covers all macOS profiles and gates every VM-capable reusable workflow', async () => {
+  it('keeps one hosted worker smoke and gates each explicit VM-capable reusable workflow', async () => {
     const worker = await readWorkflow('ci-pr-macos-worker.yml')
-    expect(Object.keys(worker.jobs).filter(name => !['plan', 'macos-shared-build'].includes(name))).toEqual(MACOS_PROFILES)
+    expect(Object.keys(worker.jobs).sort()).toEqual(['macos-build-smoke', 'plan'])
+    expect(worker.jobs['macos-build-smoke'].with.runs_on).toBe('macos-15')
+    expect(worker.jobs['macos-build-smoke'].with.build_command).toBe('pnpm build:ci:macos')
     expect(Object.values(worker.permissions).every(value => value === 'read')).toBe(true)
     for (const workflow of macosRunnerPolicy.vmWorkflows) {
       const definition = await readWorkflow(workflow)
@@ -459,7 +459,7 @@ describe('macOS routing and runner boundary', () => {
   })
 })
 
-it.each(['sonofmagic', 'external-contributor'])('dispatches exactly one trusted or hosted lane for %s through the real controller CLI', async (author) => {
+it.each(['sonofmagic', 'external-contributor'])('dispatches one GitHub-hosted ARM64 lane for %s through the real controller CLI', async (author) => {
   const { get, context } = fixture(author)
   const directory = await mkdtemp(path.join(tmpdir(), 'macos-controller-test-'))
   const dispatched = []
@@ -518,9 +518,9 @@ it.each(['sonofmagic', 'external-contributor'])('dispatches exactly one trusted 
       env: { ...process.env, GITHUB_REPOSITORY: repository, GITHUB_TOKEN: 'test', GITHUB_API_URL: baseUrl, GITHUB_RUN_ID: '789', GITHUB_EVENT_PATH: event, GITHUB_STEP_SUMMARY: path.join(directory, 'summary.md') },
       timeout: 10_000,
     })
-    expect(dispatched).toEqual([author === 'sonofmagic' ? 'self-hosted' : 'hosted'])
+    expect(dispatched).toEqual(['hosted'])
     expect(cancelled).toEqual([])
-    expect(await readFile(path.join(directory, 'summary.md'), 'utf8')).toContain(`[${author === 'sonofmagic' ? 'self-hosted' : 'hosted'}]`)
+    expect(await readFile(path.join(directory, 'summary.md'), 'utf8')).toContain('[hosted]')
   }
   finally {
     await new Promise(resolve => server.close(resolve))

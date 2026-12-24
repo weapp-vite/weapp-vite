@@ -15,7 +15,7 @@ jobs:
   route:
     if: github.event.workflow_run.path == '.github/workflows/ci-pr.yml' && contains(fromJSON('["pull_request","workflow_dispatch"]'), github.event.workflow_run.event)
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

@@ -93,11 +93,17 @@ it.each([
 })
 
 it('keeps the native smoke check when the fixed comparison may be truncated', async () => {
-  const get = async (endpoint: string) => endpoint === '/pulls/7'
-    ? pull
-    : {
-        base_commit: { sha: target.baseSha },
-        files: Array.from({ length: 300 }, () => ({ filename: 'README.md', status: 'modified' })),
-      }
+  const get = async (endpoint: string) => {
+    if (endpoint === '/pulls/7') {
+      return pull
+    }
+    if (endpoint.startsWith('/pulls/7/files?')) {
+      return Array.from({ length: 100 }, (_, index) => ({ filename: `README-${index}.md`, status: 'modified' }))
+    }
+    return {
+      base_commit: { sha: target.baseSha },
+      files: Array.from({ length: 300 }, () => ({ filename: 'README.md', status: 'modified' })),
+    }
+  }
   expect(await selectSmokeScope(nativeSnapshot, get)).toBe(true)
 })

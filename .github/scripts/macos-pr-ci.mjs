@@ -14,6 +14,7 @@ import { verifyNativePrContext } from './native-pr-identity.mjs'
 
 export const CONTROLLER_WORKFLOW = 'ci-pr-macos-controller.yml'
 export const WORKER_WORKFLOW = 'ci-pr-macos-worker.yml'
+export const MACOS_LANE_TIMEOUT_MINUTES = 30
 const macosRunnerPolicy = JSON.parse(readFileSync(new URL('../macos-runners.json', import.meta.url), 'utf8'))
 const mainWorkflowPaths = new Set(macosRunnerPolicy.mainWorkflows.map(name => `.github/workflows/${name}`))
 const positive = value => /^[1-9]\d*$/u.test(String(value)) && Number.isSafeInteger(Number(value))
@@ -54,7 +55,7 @@ export function sourceRunEndedBeforeMacosDispatch(source, attempt) {
 }
 
 /** API 的默认分支和运行身份决定权限，artifact 与输入都不能替代服务端事实。 */
-export async function verifySource(context, get, { requireAllowlist = false, reviewers = [] } = {}) {
+export async function verifySource(context, get, { reviewers = [] } = {}) {
   assert(context.preflightStatus === undefined || context.preflightStatus === 'READY', 'PR preflight is not ready')
   const repo = await get('')
   const source = await get(`/actions/runs/${context.runId}`)
@@ -65,16 +66,15 @@ export async function verifySource(context, get, { requireAllowlist = false, rev
   assert(typeof author === 'string' && author, 'Missing PR author')
   const sameRepository = result.pull.head.repo?.full_name === repo.full_name
   const allowed = sameRepository && reviewers.some(login => login.toLowerCase() === author.toLowerCase())
-  assert(!requireAllowlist || allowed, 'PR author is not allowed to use self-hosted macOS')
   const jobs = await paginatedItems(get, `/actions/runs/${source.id}/attempts/${source.run_attempt}/jobs`, 'jobs')
   assert(jobs.some(job => job.name === 'Approve PR checks' && job.conclusion === 'success'), 'PR approval has not completed')
   return { repo, source, author, allowed, sameRepository }
 }
 
 export function parseWorkerTitle(title) {
-  const match = /^PR macOS worker source=([1-9]\d*) attempt=([1-9]\d*) lane=(hosted|self-hosted) controller=([1-9]\d*)$/u.exec(title ?? '')
-  assert(match && [match[1], match[2], match[4]].every(positive), 'Untrusted macOS worker title')
-  return { sourceId: match[1], sourceAttempt: Number(match[2]), lane: match[3], controllerId: match[4] }
+  const match = /^PR macOS worker source=([1-9]\d*) attempt=([1-9]\d*) lane=hosted controller=([1-9]\d*)$/u.exec(title ?? '')
+  assert(match && [match[1], match[2], match[3]].every(positive), 'Untrusted macOS worker title')
+  return { sourceId: match[1], sourceAttempt: Number(match[2]), lane: 'hosted', controllerId: match[3] }
 }
 
 /** controller 在排队期间可以被更新，只接受同一默认分支上的祖先版本。 */
@@ -104,7 +104,7 @@ export async function verifyWorker(context, get, env, reviewers) {
     && controller.head_branch === repo.default_branch && controller.status === 'in_progress'
     && controller.display_title === controllerTitle(pins.sourceId, pins.sourceAttempt)
     && await verifyControllerLineage(controller, run, get), 'Untrusted macOS controller')
-  const source = await verifySource(context, get, { requireAllowlist: pins.lane === 'self-hosted', reviewers })
+  const source = await verifySource(context, get, { reviewers })
   return { ...source, ...pins }
 }
 
@@ -126,7 +126,7 @@ export async function verifyDefaultRun(context, get, env) {
   return { repo, run }
 }
 
-export function createApi({ repository, token, apiUrl = 'https://api.github.com', deadline = Date.now() + 110 * 60_000 }) {
+export function createApi({ repository, token, apiUrl = 'https://api.github.com', deadline = Date.now() + MACOS_LANE_TIMEOUT_MINUTES * 60_000 }) {
   return async function request(endpoint, method = 'GET', body, retry = true) {
     assert(endpoint.startsWith('/') || endpoint === '', 'Invalid API endpoint')
     const response = await fetch(`${apiUrl}/repos/${repository}${endpoint}`, {
@@ -216,7 +216,7 @@ async function workers(api, id, attempt) {
 async function main() {
   const env = process.env
   const mode = process.argv[2]
-  const deadline = Date.now() + (['wait', 'controller'].includes(mode) ? 110 : 4) * 60_000
+  const deadline = Date.now() + (['wait', 'controller'].includes(mode) ? MACOS_LANE_TIMEOUT_MINUTES : 4) * 60_000
   const api = createApi({ repository: env.GITHUB_REPOSITORY, token: env.GITHUB_TOKEN, apiUrl: env.GITHUB_API_URL, deadline })
   const { reviewers } = JSON.parse(await readFile(new URL('../pr-admission.json', import.meta.url), 'utf8'))
   if (mode === 'admit') {
@@ -241,7 +241,7 @@ async function main() {
     const original = await contextArtifact(pins.sourceId, api, env.GITHUB_TOKEN)
     assert(original, 'Missing frozen PR context')
     await verifyWorker(original, api, env, reviewers)
-    const context = selectCiPlatforms({ ...original, ciToolchain: exportCiToolchain(readCiToolchain()), macosWorker: { runId: env.GITHUB_RUN_ID, runAttempt: Number(env.GITHUB_RUN_ATTEMPT), driverSha: env.GITHUB_SHA } }, 'macos', pins.lane === 'self-hosted' ? `${MACOS_VM_LABEL_PREFIX}${env.GITHUB_RUN_ID}` : 'macos-15')
+    const context = selectCiPlatforms({ ...original, ciToolchain: exportCiToolchain(readCiToolchain()), macosWorker: { runId: env.GITHUB_RUN_ID, runAttempt: Number(env.GITHUB_RUN_ATTEMPT), driverSha: env.GITHUB_SHA } }, 'macos', 'macos-15')
     await appendFile(env.GITHUB_OUTPUT, `pr_context=${JSON.stringify(context)}\n`)
     return
   }
@@ -287,7 +287,7 @@ async function main() {
   if (context.documentationOnly || context.macosRequired === false || !MACOS_PROFILES.some(name => context.selections[name])) {
     return
   }
-  const lane = verified.allowed ? 'self-hosted' : 'hosted'
+  const lane = 'hosted'
   try {
     await api(`/actions/workflows/${WORKER_WORKFLOW}/dispatches`, 'POST', { ref: verified.repo.default_branch, inputs: { 'source-run-id': id, 'source-run-attempt': String(attempt), lane, 'controller-run-id': env.GITHUB_RUN_ID } })
     while (Date.now() < deadline) {
@@ -301,9 +301,9 @@ async function main() {
         return
       }
       // 每轮都要重新核对 PR、审批和所有 worker；避免并行 PR 耗尽仓库共享配额。
-      await delay(90_000)
+      await delay(15_000)
     }
-    throw new Error('Required macOS lane exceeded 110 minutes')
+    throw new Error('Required GitHub-hosted macOS ARM64 lane exceeded 30 minutes')
   }
   finally {
     await cancel(api, (await workers(api, id, attempt)).filter(run => run.display_title.endsWith(` controller=${env.GITHUB_RUN_ID}`)))

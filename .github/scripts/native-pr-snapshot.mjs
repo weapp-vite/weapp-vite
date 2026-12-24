@@ -76,14 +76,53 @@ export async function resolveNativeSnapshotContext({ repository, runId, runAttem
   return { context, identities }
 }
 
-/** 文件选择同样来自冻结的两个提交；比较接口截断时保留全部适用检查。 */
+function validChangedFile(file) {
+  return typeof file?.filename === 'string' && file.filename.length > 0
+    && (file.previous_filename === undefined || (typeof file.previous_filename === 'string' && file.previous_filename.length > 0))
+}
+
+/** 读取冻结提交间的完整文件清单，复用 PR 文件接口的分页能力。 */
+export async function readNativeChangedFiles(baseSha, compareHeadSha, get, prNumber, expectedPullHeadSha = compareHeadSha) {
+  const comparison = await get(`/compare/${baseSha}...${compareHeadSha}?per_page=100`)
+  assert(comparison?.base_commit?.sha === baseSha && Array.isArray(comparison.files)
+    && comparison.files.every(validChangedFile), 'Invalid native snapshot changed-files response')
+  if (comparison.files.length < 300) {
+    return { files: comparison.files, complete: true }
+  }
+
+  if (!positive(Number(prNumber))) {
+    return { files: comparison.files, complete: false, reason: 'missing-pr-number' }
+  }
+
+  const matchesCurrentSnapshot = pull => pull?.state === 'open'
+    && pull.base?.sha === baseSha && pull.head?.sha === expectedPullHeadSha
+  const before = await get(`/pulls/${prNumber}`)
+  if (!matchesCurrentSnapshot(before)) {
+    return { files: comparison.files, complete: false, reason: 'pr-target-moved' }
+  }
+
+  const files = []
+  for (let page = 1; page <= 30; page++) {
+    const rows = await get(`/pulls/${prNumber}/files?per_page=100&page=${page}`)
+    assert(Array.isArray(rows) && rows.every(validChangedFile), 'Invalid native PR changed-files response')
+    files.push(...rows)
+    if (files.length >= 3000) {
+      return { files, complete: false, reason: 'api-limit' }
+    }
+    if (rows.length < 100) {
+      const after = await get(`/pulls/${prNumber}`)
+      return matchesCurrentSnapshot(after)
+        ? { files, complete: true }
+        : { files, complete: false, reason: 'pr-target-moved' }
+    }
+  }
+  return { files, complete: false, reason: 'pagination-limit' }
+}
+
+/** 文件选择同样来自冻结的两个提交；清单不完整时保留全部适用检查。 */
 export async function readNativeSnapshotFiles(context, get) {
-  const comparison = await get(`/compare/${context.baseSha}...${context.headSha}?per_page=100`)
-  assert(comparison?.base_commit?.sha === context.baseSha && Array.isArray(comparison.files)
-    && comparison.files.every(file => typeof file?.filename === 'string' && file.filename.length > 0
-      && (file.previous_filename === undefined || (typeof file.previous_filename === 'string' && file.previous_filename.length > 0))), 'Invalid native snapshot changed-files response')
-  const files = comparison.files
-  const truncated = files.length >= 300 || files.some(file => !fileStatuses.has(file.status)
+  const result = await readNativeChangedFiles(context.baseSha, context.headSha, get, context.prNumber)
+  const truncated = !result.complete || result.files.some(file => !fileStatuses.has(file.status)
     || (file.status === 'renamed' && !file.previous_filename))
-  return { files, truncated }
+  return { files: result.files, truncated }
 }
