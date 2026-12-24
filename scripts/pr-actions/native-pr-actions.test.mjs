@@ -52,6 +52,10 @@ function fixture() {
     if (pathname === `/compare/${baseSha}...${headSha}?per_page=100`) {
       return { base_commit: { sha: baseSha }, files: structuredClone(state.files.slice(0, 300)) }
     }
+    if (pathname.startsWith('/pulls/42/files?')) {
+      const page = Number(new URLSearchParams(pathname.split('?')[1]).get('page'))
+      return structuredClone(state.files.slice((page - 1) * 100, page * 100))
+    }
     throw new Error(`Unexpected request: ${pathname}`)
   })
   return { state, get, run: state.run, options: { repository, runId: 123, runAttempt: 1, driverSha, event: { number: 42, pull_request: structuredClone(pull) }, profiles } }
@@ -89,7 +93,9 @@ describe('native PR approval context', () => {
     const { options, get, state } = fixture()
     options.macosPaths = ['packages/darwin/**', 'packages/platform/**']
     state.files = [{ filename: 'packages/source.ts', status: 'modified' }]
-    expect((await resolveNativePrContext(options, get)).macosRequired).toBe(false)
+    const nonDarwin = await resolveNativePrContext(options, get)
+    expect(nonDarwin.macosRequired).toBe(false)
+    expect(nonDarwin.macosExecution).toBe('direct-smoke')
     state.files = [{ filename: 'packages/darwin/binding.ts', status: 'modified' }]
     expect((await resolveNativePrContext(options, get)).macosRequired).toBe(true)
     state.files = [{ filename: 'docs/README.md', previous_filename: 'packages/darwin/old.ts', status: 'renamed' }]
@@ -108,10 +114,39 @@ describe('native PR approval context', () => {
     expect((await resolveNativePrContext(options, get)).macosRequired).toBe(true)
   })
 
-  it('requires macOS when the changed-file comparison is incomplete', async () => {
+  it('selects macOS from the complete paginated diff rather than the capped comparison', async () => {
     const { options, get, state } = fixture()
     options.macosPaths = ['packages/darwin/**']
     state.files = Array.from({ length: 300 }, (_, index) => ({ filename: `docs/${index}.md`, status: 'modified' }))
+    const prFiles = [...state.files, { filename: 'packages/darwin/late-binding.ts', status: 'modified' }]
+    get.mockImplementation(async (pathname) => {
+      if (pathname.startsWith('/pulls/42/files?')) {
+        const page = Number(new URLSearchParams(pathname.split('?')[1]).get('page'))
+        return prFiles.slice((page - 1) * 100, page * 100)
+      }
+      if (pathname === `/compare/${baseSha}...${headSha}?per_page=100`) {
+        return { base_commit: { sha: baseSha }, files: state.files }
+      }
+      if (pathname === '/actions/runs/123') {
+        return state.run
+      }
+      if (pathname === '/git/ref/pull/42/merge') {
+        return { ref: 'refs/pull/42/merge', object: { sha: driverSha } }
+      }
+      if (pathname === '/pulls/42') {
+        return state.pull
+      }
+      if (pathname === `/git/ref/heads/${encodeURIComponent(state.pull.base.ref)}`) {
+        return { object: { sha: state.baseSha } }
+      }
+      if (pathname === `/contents/${NATIVE_PR_WORKLOAD_PATH}?ref=${driverSha}`) {
+        return workloadBlob(state.workload)
+      }
+      if (pathname === `/git/commits/${driverSha}`) {
+        return { sha: driverSha, parents: [{ sha: baseSha }, { sha: headSha }] }
+      }
+      throw new Error(`Unexpected request: ${pathname}`)
+    })
     const context = await resolveNativePrContext(options, get)
     expect(context.macosRequired).toBe(true)
     expect(context.documentationOnly).toBe(false)
@@ -214,10 +249,13 @@ describe('native PR approval context', () => {
     expect(() => projectPrContext(context, profiles.ci, 'unknown')).toThrow('Missing native PR profile')
   })
 
-  it('keeps all path checks when the changed-files API reaches its truncation boundary', async () => {
+  it('uses the complete paginated diff when the comparison API reaches its cap', async () => {
     const { options, get, state } = fixture()
     state.files = Array.from({ length: 300 }, (_, index) => ({ filename: `docs/page-${index}.md`, status: 'modified' }))
-    expect((await resolveNativePrContext(options, get)).selections).toEqual({ ci: true, smoke: true, excluded: false })
+    const context = await resolveNativePrContext(options, get)
+    expect(context.documentationOnly).toBe(true)
+    expect(context.selections).toEqual({ ci: false, smoke: false, excluded: false })
+    expect(context.macosRequired).toBe(false)
   })
 
   it('authenticates native artifact identity separately from manual dispatch', async () => {
@@ -343,7 +381,8 @@ describe('native approval workflow graph', () => {
     expect(Object.keys(checks)).toEqual(Object.keys(profiles))
     expect(macos.needs).toBe('plan')
     expect(macos.if).toContain('github.event_name != \'merge_group\'')
-    expect(macos.steps.at(-1).run).toBe('node .github/scripts/macos-pr-ci.mjs wait')
+    expect(macos.uses).toBe('./.github/workflows/reusable-node-command.yml')
+    expect(macos.with).toMatchObject({ runs_on: 'macos-15', build_command: 'pnpm build:ci:macos', timeout_minutes: 25 })
     expect(verdict.needs).toContain('macos')
     // 建议性任务复用构建产物，只提供信号，不能被裁决等待，也不能被当作独立验证入口。
     expect(preview.needs).toEqual(['plan', 'deploy-website'])

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir, networkInterfaces } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
-import { MACOS_VM_LABEL_PREFIX, MACOS_VM_MAIN_LABEL } from '../../.github/scripts/ci-platforms.mjs'
-import { contextArtifact, createApi, paginatedItems, parseWorkerTitle, verifyWorker, WORKER_WORKFLOW } from '../../.github/scripts/macos-pr-ci.mjs'
+import { MACOS_VM_MAIN_LABEL } from '../../.github/scripts/ci-platforms.mjs'
+import { createApi, paginatedItems } from '../../.github/scripts/macos-pr-ci.mjs'
 import { assertMacosRunnerGroup, macosRunnerPolicy } from './macos-runner-policy.mjs'
 
 const MAX_CONCURRENT_VMS = 2
@@ -16,22 +16,10 @@ const MAIN_WORKFLOW_PATHS = new Set(macosRunnerPolicy.mainWorkflows.map(name => 
 const GROUP_ID = () => Number(process.env.CI_MACOS_RUNNER_GROUP_ID)
 const command = (name, args, options = {}) => execFileSync(name, args, { encoding: 'utf8', timeout: 120_000, ...options }).trim()
 
-/** 只接受认证过的 PR worker 或稳定主线任务，并跳过缺少冻结上下文的 worker 来源。 */
-export function vmJobCandidate(job, run, defaultBranch = 'main', unavailableContextSources = new Set()) {
+/** 只接受稳定主线任务的显式 VM runner 请求。 */
+export function vmJobCandidate(job, run, defaultBranch = 'main') {
   if (job.status !== 'queued' || run.repository?.full_name !== macosRunnerPolicy.repository) {
     return false
-  }
-  if (run.path === `.github/workflows/${WORKER_WORKFLOW}`) {
-    try {
-      const pins = parseWorkerTitle(run.display_title)
-      return ['queued', 'in_progress'].includes(run.status) && run.event === 'workflow_dispatch' && run.head_branch === defaultBranch
-        && !unavailableContextSources.has(pins.sourceId)
-        && job.labels?.includes(`${MACOS_VM_LABEL_PREFIX}${run.id}`)
-        && pins.lane === 'self-hosted'
-    }
-    catch {
-      return false
-    }
   }
   return ['queued', 'in_progress'].includes(run.status)
     && MAIN_WORKFLOW_PATHS.has(run.path)
@@ -198,7 +186,6 @@ async function main() {
     assert(source && (source.State ?? source.state) !== 'running' && source.Running !== true, `VM template ${template} must exist and remain stopped while disposable runner clones are active`)
   }
 
-  const { reviewers } = JSON.parse(await readFile(new URL('../../.github/pr-admission.json', import.meta.url), 'utf8'))
   const state = process.env.CI_MACOS_STATE_DIR ?? path.join(homedir(), '.local/state/weapp-vite-macos-ci')
   await mkdir(state, { recursive: true, mode: 0o700 })
   const lock = path.join(state, 'host.lock')
@@ -206,7 +193,6 @@ async function main() {
     throw new Error(`Host lease already exists at ${lock}; inspect owner.json and recover only its recorded VMs/runners`)
   })
   const active = new Map()
-  const unavailableContextSources = new Set()
   let stopping = false
   const isStopping = () => stopping
   let saveChain = Promise.resolve()
@@ -297,30 +283,7 @@ async function main() {
       const jobs = await paginatedItems(api, `/actions/runs/${run.id}/jobs`, 'jobs')
       for (const job of jobs) {
         if (vmJobCandidate(job, run, macosRunnerPolicy.branch)) {
-          candidates.push({ kind: 'main', run, job, label: MACOS_VM_MAIN_LABEL })
-        }
-      }
-    }
-
-    const workers = []
-    for (const status of ['queued', 'in_progress']) {
-      workers.push(...await paginatedItems(api, `/actions/workflows/${WORKER_WORKFLOW}/runs`, 'workflow_runs', `&status=${status}&event=workflow_dispatch`))
-    }
-    for (const run of workers.sort((a, b) => a.id - b.id)) {
-      let pins
-      try {
-        pins = parseWorkerTitle(run.display_title)
-      }
-      catch {
-        continue
-      }
-      if (pins.lane !== 'self-hosted' || run.repository?.full_name !== repository || run.head_branch !== macosRunnerPolicy.branch) {
-        continue
-      }
-      const jobs = await paginatedItems(api, `/actions/runs/${run.id}/jobs`, 'jobs')
-      for (const job of jobs) {
-        if (vmJobCandidate(job, run, macosRunnerPolicy.branch, unavailableContextSources)) {
-          candidates.push({ kind: 'worker', run, job, pins, label: `${MACOS_VM_LABEL_PREFIX}${run.id}` })
+          candidates.push({ run, job, label: MACOS_VM_MAIN_LABEL })
         }
       }
     }
@@ -332,25 +295,9 @@ async function main() {
     const current = await api(`/actions/runs/${candidate.run.id}`)
     assert(['queued', 'in_progress'].includes(current.status) && current.run_attempt === candidate.run.run_attempt
       && current.head_sha === candidate.run.head_sha && current.head_branch === candidate.run.head_branch, 'Candidate workflow changed before runner provisioning')
-    if (candidate.kind === 'main') {
-      assert(MAIN_WORKFLOW_PATHS.has(current.path), 'Workflow is not approved for the main VM lane')
-      assert(['schedule', 'workflow_dispatch'].includes(current.event) && current.head_branch === macosRunnerPolicy.branch, 'Only default-branch schedule and manual runs may use the main VM lane')
-      assert(current.head_repository?.full_name === repository, 'Main run repository identity changed')
-      return
-    }
-    const context = await contextArtifact(candidate.pins.sourceId, api, token)
-    if (!context) {
-      // Worker 创建前必须已有冻结 context，缺失时避免轮询同一无效来源占住队列。
-      unavailableContextSources.add(candidate.pins.sourceId)
-      throw new Error('Missing frozen PR context')
-    }
-    await verifyWorker(context, api, {
-      GITHUB_RUN_ID: String(candidate.run.id),
-      GITHUB_RUN_ATTEMPT: String(candidate.run.run_attempt),
-      GITHUB_SHA: candidate.run.head_sha,
-      GITHUB_REF: `refs/heads/${macosRunnerPolicy.branch}`,
-    }, reviewers)
-    candidate.context = context
+    assert(MAIN_WORKFLOW_PATHS.has(current.path), 'Workflow is not approved for the main VM lane')
+    assert(['schedule', 'workflow_dispatch'].includes(current.event) && current.head_branch === macosRunnerPolicy.branch, 'Only default-branch schedule and manual runs may use the main VM lane')
+    assert(current.head_repository?.full_name === repository, 'Main run repository identity changed')
   }
 
   async function runCandidate(candidate) {

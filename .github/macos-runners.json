@@ -22,7 +22,6 @@
     "validate-native-addon-correctness.yml"
   ],
   "workflows": [
-    "ci-pr-macos-worker.yml",
     "ci.yml",
     "ci-e2e.yml",
     "ci-create-weapp-vite.yml",

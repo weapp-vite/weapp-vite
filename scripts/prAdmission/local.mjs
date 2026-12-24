@@ -227,10 +227,22 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
       add(`${name} 等待冻结目标`, ['plan'], list(job.needs))
     }
     if (name === 'macos') {
-      add('macOS 任务仅等待可信控制器', undefined, job.uses)
+      add('macOS 任务只执行 hosted workspace smoke', './.github/workflows/reusable-node-command.yml', job.uses)
       add('macOS 按冻结路径选择', expression('github.event_name != \'merge_group\' && !fromJSON(needs.plan.outputs.pr_context).documentationOnly && fromJSON(needs.plan.outputs.pr_context).macosRequired == true && fromJSON(needs.plan.outputs.pr_context).preflightStatus == \'READY\''), expression(job.if))
-      add('macOS 等待保持只读', { runner: 'ubuntu-latest', timeout: 120 }, { runner: job['runs-on'], timeout: job['timeout-minutes'] })
-      add('macOS 调用等待入口', 'node .github/scripts/macos-pr-ci.mjs wait', job.steps?.at(-1)?.run)
+      add('macOS 固定到单个 hosted ARM64 smoke', {
+        profile: 'ci',
+        runner: 'macos-15',
+        timeout: 25,
+        build: 'pnpm build:ci:macos',
+        main: 'node --version',
+      }, {
+        profile: job.with?.pr_profile,
+        runner: job.with?.runs_on,
+        timeout: job.with?.timeout_minutes,
+        build: job.with?.build_command,
+        main: job.with?.main_command,
+      })
+      add('macOS smoke 使用只读 reusable workflow', undefined, job['runs-on'] ?? job.steps)
       continue
     }
     if (name === 'documentation') {

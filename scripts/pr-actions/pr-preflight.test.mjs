@@ -56,6 +56,9 @@ describe('PR preflight', () => {
       if (endpoint === `/compare/${base}...${merge}?per_page=100`) {
         return { base_commit: { sha: base }, files: pullFiles.slice(0, 300) }
       }
+      if (endpoint === '/pulls/1546') {
+        return { state: 'open', base: { sha: base }, head: { sha: merge } }
+      }
       const page = Number(new URLSearchParams(endpoint.split('?')[1]).get('page'))
       const start = (page - 1) * 100
       return pullFiles.slice(start, start + 100)
@@ -67,10 +70,12 @@ describe('PR preflight', () => {
     expect(files).toContain('packages/old-name/package.json')
     expect(get.mock.calls.map(([endpoint]) => endpoint)).toEqual([
       `/compare/${base}...${merge}?per_page=100`,
+      '/pulls/1546',
       '/pulls/1546/files?per_page=100&page=1',
       '/pulls/1546/files?per_page=100&page=2',
       '/pulls/1546/files?per_page=100&page=3',
       '/pulls/1546/files?per_page=100&page=4',
+      '/pulls/1546',
     ])
   })
 
@@ -87,10 +92,12 @@ describe('PR preflight', () => {
     const prFiles = Array.from({ length: 100 }, (_, index) => ({ filename: `page-${index}.md` }))
     const get = vi.fn(async endpoint => endpoint.startsWith('/compare/')
       ? { base_commit: { sha: base }, files: compareFiles }
-      : prFiles)
+      : endpoint === '/pulls/1546'
+        ? { state: 'open', base: { sha: base }, head: { sha: merge } }
+        : prFiles)
 
     await expect(readChangedFiles(base, merge, get, 1546)).rejects.toThrow('reached the 3000-file API limit')
-    expect(get).toHaveBeenCalledTimes(31)
+    expect(get).toHaveBeenCalledTimes(32)
   })
 
   it('keeps protected refreshes strict when the pinned target moves', async () => {

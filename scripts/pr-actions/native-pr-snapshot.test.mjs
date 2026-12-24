@@ -15,7 +15,7 @@ const profiles = {
 }
 
 function fixture() {
-  const pull = { number: 42, state: 'open', merge_commit_sha: advanced, head: { sha: head, ref: 'topic', repo: { id: 2, full_name: 'contributor/project' } }, base: { sha: advanced, ref: 'main', repo: { id: 1, full_name: repository } } }
+  const pull = { number: 42, state: 'open', merge_commit_sha: driver, head: { sha: head, ref: 'topic', repo: { id: 2, full_name: 'contributor/project' } }, base: { sha: base, ref: 'main', repo: { id: 1, full_name: repository } } }
   const run = { id: 123, run_attempt: 1, event: 'pull_request', path: '.github/workflows/ci-pr.yml', head_sha: head, head_branch: 'topic', repository: pull.base.repo, head_repository: pull.head.repo, pull_requests: [structuredClone(pull)], referenced_workflows: [{ path: `${repository}/.github/workflows/validate-ci.yml@${driver}`, sha: driver, ref: 'refs/pull/42/merge' }] }
   const state = { pull, run, merge: { sha: driver, parents: [{ sha: base }, { sha: head }] }, comparison: { base_commit: { sha: base }, files: [{ filename: 'packages/compiler/index.ts', status: 'modified' }] } }
   const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, draft: false, id: 'snapshot-contract', pullRequests: [99], baseBranch: 'main', profiles: ['compiler'] }))
@@ -32,6 +32,11 @@ function fixture() {
     }
     if (endpoint === `/compare/${base}...${head}?per_page=100`) {
       return structuredClone(state.comparison)
+    }
+    if (endpoint.startsWith('/pulls/42/files?')) {
+      const page = Number(new URLSearchParams(endpoint.split('?')[1]).get('page'))
+      const files = state.pullFiles ?? state.comparison.files
+      return structuredClone(files.slice((page - 1) * 100, page * 100))
     }
     if (endpoint === `/contents/.github/verification-workload.json?ref=${driver}`) {
       return structuredClone(blob)
@@ -118,12 +123,66 @@ describe('approved native PR snapshot', () => {
     await expect(resolveNativePrContext(options, get)).rejects.toThrow('snapshot merge parent identity')
   })
 
-  it.each([299, 300])('preserves complete checks at the immutable comparison cap: %s files', async (count) => {
+  it.each([299, 300])('uses a complete file list at the immutable comparison boundary: %s files', async (count) => {
     const { options, get, state } = fixture()
     state.comparison.files = Array.from({ length: count }, (_, index) => ({ filename: `README.locale-${index}.md`, status: 'modified' }))
     const context = await resolveNativePrContext(options, get)
-    expect(context.documentationOnly).toBe(count < 300)
-    expect(context.selections).toEqual(count < 300 ? { compiler: false, website: false } : { compiler: true, website: true })
+    expect(context.documentationOnly).toBe(true)
+    expect(context.selections).toEqual({ compiler: false, website: false })
+  })
+
+  it('uses all pages of a large PR diff for path selection and macOS routing', async () => {
+    const { options, get, state } = fixture()
+    options.macosPaths = ['pnpm-lock.yaml']
+    state.comparison.files = Array.from({ length: 300 }, (_, index) => ({ filename: `apps/demo/${index}.ts`, status: 'removed' }))
+    state.pullFiles = Array.from({ length: 945 }, (_, index) => ({ filename: `apps/demo/${index}.ts`, status: 'removed' }))
+    state.pullFiles[937] = { filename: 'pnpm-lock.yaml', status: 'modified' }
+    state.pullFiles[938] = { filename: 'packages/compiler/new.ts', status: 'modified' }
+    const calls = []
+    const trackingGet = async (endpoint) => {
+      calls.push(endpoint)
+      return get(endpoint)
+    }
+
+    const context = await resolveNativePrContext(options, trackingGet)
+
+    expect(context.documentationOnly).toBe(false)
+    expect(context.selections).toEqual({ compiler: true, website: false })
+    expect(context.macosRequired).toBe(true)
+    expect(calls.filter(endpoint => endpoint.startsWith('/pulls/42/files?'))).toHaveLength(10)
+  })
+
+  it('keeps the conservative checks when the PR base moves during file pagination', async () => {
+    const { options, get, state } = fixture()
+    options.macosPaths = ['packages/darwin/**']
+    state.comparison.files = Array.from({ length: 300 }, (_, index) => ({ filename: `apps/demo/${index}.ts`, status: 'modified' }))
+    state.pullFiles = Array.from({ length: 320 }, (_, index) => ({ filename: `apps/demo/${index}.ts`, status: 'modified' }))
+    const moving = async (endpoint) => {
+      const result = await get(endpoint)
+      if (endpoint.endsWith('/files?per_page=100&page=1')) {
+        state.pull.base.sha = advanced
+      }
+      return result
+    }
+
+    const context = await resolveNativePrContext(options, moving)
+
+    expect(context.documentationOnly).toBe(false)
+    expect(context.selections).toEqual({ compiler: true, website: true })
+    expect(context.macosRequired).toBe(true)
+  })
+
+  it('keeps all checks selected when the paginated PR files API reaches its 3000-file cap', async () => {
+    const { options, get, state } = fixture()
+    options.macosPaths = ['packages/darwin/**']
+    state.comparison.files = Array.from({ length: 300 }, (_, index) => ({ filename: `apps/demo/${index}.ts`, status: 'removed' }))
+    state.pullFiles = Array.from({ length: 3000 }, (_, index) => ({ filename: `apps/demo/${index}.ts`, status: 'removed' }))
+
+    const context = await resolveNativePrContext(options, get)
+
+    expect(context.documentationOnly).toBe(false)
+    expect(context.selections).toEqual({ compiler: true, website: true })
+    expect(context.macosRequired).toBe(true)
   })
 
   it('does not omit an unknown old path when rename metadata is incomplete', async () => {

@@ -76,22 +76,18 @@ jobs:
     name: macOS platform checks
     needs: plan
     if: ${{ github.event_name != 'merge_group' && !fromJSON(needs.plan.outputs.pr_context).documentationOnly && fromJSON(needs.plan.outputs.pr_context).macosRequired == true && fromJSON(needs.plan.outputs.pr_context).preflightStatus == 'READY' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: ./.github/actions/setup-node
-        with:
-          node-version: lts-1
-      - name: Wait for the required macOS lane
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          SOURCE_RUN_ID: ${{ github.run_id }}
-          SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
-        run: node .github/scripts/macos-pr-ci.mjs wait
+    uses: ./.github/workflows/reusable-node-command.yml
+    with:
+      pr_context: ${{ needs.plan.outputs.pr_context }}
+      pr_profile: ci
+      runs_on: macos-15
+      node_version: lts
+      timeout_minutes: 25
+      build_command: pnpm build:ci:macos
+      main_command: node --version
+      timing_artifact_name: timing-macos-pr-build-smoke
+      cache: pnpm
+    secrets: inherit
   ci:
     name: CI
     needs: plan
