@@ -146,6 +146,8 @@ export interface RuntimeState {
       emittedSource: Map<string, string>
       /** 仅 analyze 启用，保留转为 asset 的 chunk 模块来源。 */
       analysisChunks?: Map<string, OutputChunk>
+      /** 仅分析时记录原生异步入口，不向打包器注入同步依赖。 */
+      analysisNativeImports?: Map<string, string[]>
       wevuInternalRuntimeFileName?: string
       wevuInternalRuntimeFileNames?: Map<string, string>
     }

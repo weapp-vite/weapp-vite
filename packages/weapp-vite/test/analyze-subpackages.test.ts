@@ -49,6 +49,11 @@ describe('analyzeSubpackages', () => {
       expect(packageIds.some(id => id.startsWith('virtual:'))).toBe(false)
 
       const packageA = result.packages.find(pkg => pkg.id === 'packageA')
+      expect(result.packages.flatMap(pkg => pkg.files.map(file => file.file))
+        .filter(file => file.endsWith('rolldown-runtime.js')).sort()).toEqual([
+        'packageA/rolldown-runtime.js',
+        'packageB/rolldown-runtime.js',
+      ])
       expect(packageA?.files.some(file => file.file === 'packageA/weapp-shared/common.js')).toBe(true)
       expect(packageA?.files.some(file => file.file === 'packageA/pages/foo.js')).toBe(true)
 

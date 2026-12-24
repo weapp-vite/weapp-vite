@@ -53,6 +53,8 @@ export interface PackageFileEntry {
   isEntry?: boolean
   imports?: string[]
   dynamicImports?: string[]
+  /** 原生异步调用的最终产物路径，相对于输出目录。 */
+  nativeAsyncImports?: string[]
   modules?: ModuleInFile[]
   source?: string
   sourceType?: ModuleSourceType

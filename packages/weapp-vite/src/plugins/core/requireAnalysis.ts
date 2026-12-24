@@ -6,13 +6,15 @@ import { Buffer } from 'node:buffer'
 import MagicString from 'magic-string'
 import path from 'pathe'
 import logger from '../../logger'
+import { bindNativeAsyncOutput, replaceNativeAsyncDependencies, resetNativeAsyncDependencies } from '../../moduleGraph/nativeAsync'
 import { resolveSubPackagePrefix } from '../../runtime/chunkStrategy/collector'
+import { invalidateSharedChunkNames } from '../../runtime/chunkStrategy/state'
 import { applyOutputChunkTransform } from '../../utils/outputChunk'
 import { normalizeEncodedSourceMapLike } from '../../utils/sourcemap'
 import { collectRequireTokens } from '../utils/ast'
 import { resolveRelativeOutputFileNameWithExtension } from '../utils/outputFileName'
 import { validateBundleComponentPlaceholders } from './componentPlaceholderValidation'
-import { createRequireAsyncTargetMarker, rewriteRequireAsyncChunkPaths } from './requireAsyncTarget'
+import { collectRequireAsyncChunkTargets, createRequireAsyncTargetMarker, rewriteRequireAsyncChunkPaths } from './requireAsyncTarget'
 
 export { rewriteRequireAsyncChunkPaths } from './requireAsyncTarget'
 
@@ -108,7 +110,7 @@ function resolveRequireAnalysisLang(id: string, moduleType?: string) {
  * 改写以 `OutputAsset` 形式发射的复制/本地化 JS 资产中的 `require.async` 路径标记，
  * 并在存在对应 `.map` 资产时同步组合源码映射。
  */
-function rewriteRequireAsyncAsset(bundle: OutputBundle, asset: OutputAsset) {
+function rewriteRequireAsyncAsset(bundle: OutputBundle, asset: OutputAsset, analysis?: Map<string, string[]>) {
   const isStringSource = typeof asset.source === 'string'
   const source = typeof asset.source === 'string'
     ? asset.source
@@ -141,6 +143,7 @@ function rewriteRequireAsyncAsset(bundle: OutputBundle, asset: OutputAsset) {
     return
   }
 
+  analysis?.set(asset.fileName, [...collectRequireAsyncChunkTargets(source)].sort())
   asset.source = isStringSource ? stagedChunk.code : Buffer.from(stagedChunk.code, 'utf8')
   if (mapAsset?.type === 'asset' && stagedChunk.map) {
     const serializedMap = JSON.stringify(stagedChunk.map)
@@ -218,6 +221,8 @@ export function createRequireAnalysisPlugin(state: CorePluginState): Plugin {
   const { configService, scanService } = ctx
   const resolveDynamicImports = () => configService.weappViteConfig?.chunks?.dynamicImports ?? 'preserve'
   let warnedInlineFallback = false
+  let removedTargets: Set<string> | undefined
+  let addedTarget = false
 
   return {
     name: 'weapp-vite:post',
@@ -228,7 +233,10 @@ export function createRequireAnalysisPlugin(state: CorePluginState): Plugin {
       sequential: true,
       handler() {
         // classic 快照复用插件闭包；发射身份只属于当前原生构建，必须先于入口预加载重置。
+        removedTargets = configService.isDev && requireAsyncEmittedChunks.size ? new Set(requireAsyncEmittedChunks) : undefined
+        addedTarget = false
         requireAsyncEmittedChunks.clear()
+        resetNativeAsyncDependencies(state)
         const dynamicImports = resolveDynamicImports()
         if (dynamicImports === 'inline' && state.buildTarget === 'app' && !warnedInlineFallback) {
           warnedInlineFallback = true
@@ -358,8 +366,17 @@ export function createRequireAnalysisPlugin(state: CorePluginState): Plugin {
       },
     },
 
+    buildEnd() {
+      // 入口集合变化会同时改变传递依赖的包归属；普通增量仍复用稳定名称。
+      if (addedTarget || removedTargets?.size) {
+        invalidateSharedChunkNames()
+      }
+      removedTargets = undefined
+    },
+
     generateBundle(_options, bundle) {
       const outputBundle = bundle as OutputBundle
+      const analysis = ctx.runtimeState?.build?.output?.analysisNativeImports
       for (const output of Object.values(outputBundle)) {
         if (output?.type === 'chunk') {
           const chunk = output as OutputChunk
@@ -368,10 +385,11 @@ export function createRequireAnalysisPlugin(state: CorePluginState): Plugin {
             continue
           }
 
+          analysis?.set(chunk.fileName, [...collectRequireAsyncChunkTargets(chunk.code)].sort())
           applyOutputChunkTransform(chunk, rewritten.code, rewritten.map)
         }
         else if (output?.type === 'asset' && output.fileName.endsWith('.js')) {
-          rewriteRequireAsyncAsset(outputBundle, output as OutputAsset)
+          rewriteRequireAsyncAsset(outputBundle, output as OutputAsset, analysis)
         }
       }
 
@@ -395,10 +413,12 @@ export function createRequireAnalysisPlugin(state: CorePluginState): Plugin {
 
     async moduleParsed(moduleInfo) {
       const dependencies = moduleInfo.meta.requireAsyncDependencies as ResolvedAsyncDependency[]
-      if (!Array.isArray(dependencies)) {
+      if (!Array.isArray(dependencies) || !dependencies.length) {
         return
       }
 
+      // 发射按目标去重，依赖按调用方登记；多个分包可异步访问同一入口。
+      replaceNativeAsyncDependencies(state, moduleInfo.id, dependencies.map(dependency => dependency.id))
       for (const dependency of dependencies) {
         if (requireAsyncEmittedChunks.has(dependency.id)) {
           continue
@@ -406,16 +426,21 @@ export function createRequireAnalysisPlugin(state: CorePluginState): Plugin {
 
         requireAsyncEmittedChunks.add(dependency.id)
         try {
-          await this.load({ id: dependency.id })
+          const target = await this.load({ id: dependency.id })
           this.emitFile({
             type: 'chunk',
             id: dependency.id,
             fileName: dependency.fileName,
             preserveSignature: 'exports-only',
           })
+          bindNativeAsyncOutput(state, dependency.id, target.meta, dependency.fileName)
+          if (configService.isDev && !removedTargets?.delete(dependency.id)) {
+            addedTarget = true
+          }
         }
         catch (error) {
           requireAsyncEmittedChunks.delete(dependency.id)
+          replaceNativeAsyncDependencies(state, moduleInfo.id, [])
           throw error
         }
       }

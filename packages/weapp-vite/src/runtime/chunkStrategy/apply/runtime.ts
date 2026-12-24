@@ -4,6 +4,7 @@ import { Buffer } from 'node:buffer'
 import { posix as path } from 'pathe'
 import { ensureUniqueFileName, updateImporters } from '../bundle'
 import { resolveSubPackagePrefix } from '../collector'
+import { collectChunkImportSpecifiers } from '../importSpecifiers'
 import { cloneSourceLike } from '../sourcemap'
 
 const ROLLDOWN_RUNTIME_FILE_NAME = 'rolldown-runtime.js'
@@ -22,6 +23,7 @@ export interface ApplyRuntimeChunkLocalizationOptions {
   onEmitChunk?: (fileName: string, chunk: OutputChunk) => void
   subPackageRoots: Iterable<string>
   forceRoots?: Iterable<string>
+  pruneUnusedMainRuntime?: boolean
   runtimeFileName?: string
   onDuplicate?: (payload: RuntimeChunkDuplicatePayload) => void
 }
@@ -115,10 +117,53 @@ export function applyRuntimeChunkLocalization(
   }
 
   updateImporters(bundle, importerToRuntime, runtimeLookupKeys)
+  if (
+    options.pruneUnusedMainRuntime
+    && runtimeOutput.type === 'chunk'
+    && runtimeOutput.fileName === ROLLDOWN_RUNTIME_FILE_NAME
+    && !runtimeOutput.map && !bundle[`${ROLLDOWN_RUNTIME_FILE_NAME}.map`]
+    && !runtimeOutput.isEntry && !runtimeOutput.isDynamicEntry
+    && runtimeOutput.moduleIds.length === 1 && runtimeOutput.moduleIds[0] === '\0rolldown/runtime.js'
+    && !hasRootRuntimeReference(bundle, runtimeOutput)
+  ) {
+    delete bundle[ROLLDOWN_RUNTIME_FILE_NAME]
+  }
   options.onDuplicate?.({
     runtimeFileName,
     duplicates,
   })
+}
+
+// 本地化后按实际路径检查；同名的分包 runtime 不属于主包引用。
+function hasRootRuntimeReference(bundle: OutputBundle, runtime: OutputChunk) {
+  for (const output of Object.values(bundle)) {
+    if (output === runtime) {
+      continue
+    }
+    if (output.type === 'chunk') {
+      const chunk = output as OutputChunk & { referencedFiles?: string[], implicitlyLoadedBefore?: string[] }
+      if (chunk.imports.includes(runtime.fileName) || chunk.dynamicImports.includes(runtime.fileName)
+        || chunk.referencedFiles?.includes(runtime.fileName) || chunk.implicitlyLoadedBefore?.includes(runtime.fileName)) {
+        return true
+      }
+    }
+    else if (!output.fileName.endsWith('.js')) {
+      continue
+    }
+    const code = output.type === 'chunk' ? output.code : output.source
+    if (typeof code !== 'string') {
+      return true
+    }
+    if (!code.includes(runtime.fileName) && !code.includes('\\')) {
+      continue
+    }
+    for (const { value } of collectChunkImportSpecifiers(code)) {
+      if (path.resolve('/', path.dirname(output.fileName), value) === `/${runtime.fileName}`) {
+        return true
+      }
+    }
+  }
+  return false
 }
 
 export function chunkReferencesRuntime(

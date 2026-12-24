@@ -70,8 +70,7 @@ function collectIndependentSources(ctx: CompilerContext, root: string) {
       }
       for (const original of item.originalFileNames ?? []) {
         const source = normalizePath(path.resolve(root, original))
-        // 独立构建已消费的来源不再由主构建静态复制，包含公共源码目录中的图片。
-        // 否则只有独立分包引用的公共图片会额外落一份到主包，违背按使用范围输出。
+        // 主构建只在仍有原路径引用时保留静态副本，不能把独立包的消费视为独占。
         sources.add(source)
         if (source.startsWith(`${sourceRoot}/`)) {
           continue
@@ -90,7 +89,7 @@ function collectIndependentSources(ctx: CompilerContext, root: string) {
   return { sources, outputNames }
 }
 
-/** 交接独立构建消费的全部来源，避免主构建再静态复制这些资源。 */
+/** 交接独立构建的来源与输出名，供主构建判断是否仍需要原路径。 */
 export function collectIndependentLocalAssets(ctx: CompilerContext, root: string) {
   return withRealpathScope(() => collectIndependentSources(ctx, root))
 }

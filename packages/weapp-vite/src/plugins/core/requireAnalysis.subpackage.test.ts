@@ -3,6 +3,7 @@ import os from 'node:os'
 import { fs } from '@weapp-core/shared/fs'
 import path from 'pathe'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { analyzeSubpackages } from '@/analyze/subpackages'
 import { createCompilerContext } from '@/createContext'
 import logger from '@/logger'
 
@@ -132,6 +133,16 @@ async function run() {
       expect(pageCode).not.toContain('__weapp_vite_require_async_target__')
       expect(pageCode).not.toContain('../../subpackages/pkgA/vue-promise.ts')
       expect(pageCode).not.toContain('../../subpackages/pkgA/mts-promise.ts')
+      const report = await analyzeSubpackages(ctx)
+      const main = report.packages.find(pkg => pkg.type === 'main')
+      const page = main?.files.find(file => file.file === 'pages/index/index.js')
+      expect(page?.nativeAsyncImports).toEqual([
+        'subpackages/pkgA/mts-native.js',
+        'subpackages/pkgA/mts-promise.js',
+        'subpackages/pkgA/vue-cb.js',
+        'subpackages/pkgA/vue-native.js',
+        'subpackages/pkgA/vue-promise.js',
+      ])
       // 独立分包目标不得被 native 模式改写为 require.async
       expect(pageCode).not.toContain('require.async("../../subpackages/indep/indep-target.js")')
       // 计算属性 require[async] 不得被误判为 require.async 标记
@@ -225,6 +236,12 @@ Page({ onLoad() { loadDirect(); loadNative() } })
       expect(files).toContain('packages/subB/weapp-shared/common.js.map')
       const mapA = JSON.parse(await fs.readFile(path.join(distDir, 'subA/weapp-shared/common.js.map'), 'utf8'))
       expect(mapA.version).toBe(3)
+      const report = await analyzeSubpackages(ctx)
+      for (const file of ['subA/weapp-shared/common.js', 'packages/subB/weapp-shared/common.js']) {
+        const copy = report.packages.flatMap(pkg => pkg.files).find(item => item.file === file)
+        expect(copy?.nativeAsyncImports).toEqual(['subC/lazy-direct.js', 'subC/lazy-native.js'])
+        expect(copy?.imports ?? []).not.toContain('subC/lazy-native.js')
+      }
       expect(typeof mapA.mappings).toBe('string')
       expect(mapA.mappings.length).toBeGreaterThan(0)
     }
