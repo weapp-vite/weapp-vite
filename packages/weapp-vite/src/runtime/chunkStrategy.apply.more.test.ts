@@ -83,6 +83,36 @@ describe('chunkStrategy apply helpers more branches', () => {
     expect(bundle[name]).toBe(runtime)
   })
 
+  it('复用主入口已依赖的运行时，独立包与已改写的分包仍自包含', () => {
+    const name = 'rolldown-runtime.js'
+    const runtime = createChunk(name, 'exports.helper = 1')
+    runtime.isEntry = false
+    runtime.moduleIds = ['\0rolldown/runtime.js']
+    const bundle: OutputBundle = {
+      [name]: runtime,
+      'app.js': createChunk('app.js', `require("./${name}")`, [name]),
+    }
+    const roots = ['a', 'b', 'standalone', 'copied']
+    for (const root of roots) {
+      bundle[`${root}/page.js`] = createChunk(`${root}/page.js`, `require("../${name}")`, [name])
+    }
+    const emitted: Array<{ fileName: string, source: string }> = []
+    applyRuntimeChunkLocalization.call(createPluginContext(emitted), bundle, {
+      subPackageRoots: roots,
+      independentRoots: new Map([['standalone', true]]),
+      forceRoots: ['copied'],
+      pruneUnusedMainRuntime: true,
+    })
+    expect(emitted.map(file => file.fileName)).toEqual([`standalone/${name}`, `copied/${name}`])
+    expect(bundle[name]).toBe(runtime)
+    for (const root of roots) {
+      const page = bundle[`${root}/page.js`] as OutputChunk
+      const local = root === 'standalone' || root === 'copied'
+      expect(page.imports).toEqual([local ? `${root}/${name}` : name])
+      expect(page.code).toContain(local ? `./${name}` : `../${name}`)
+    }
+  })
+
   it('skips shared chunk analysis for main-package-only hmr bundles', () => {
     expect(shouldAnalyzeSharedChunkBundle([
       ['pages/home/index.js', createChunk('pages/home/index.js', 'Page({})')],
