@@ -8,13 +8,13 @@ PR CI 先在 GitHub-hosted runner 上冻结并审核目标。普通 PR 和 merge
 
 Fork PR 和其他作者的 PR 只派发 GitHub-hosted `macos-15` lane。Intel `darwin-x64` 原生插件检查继续使用 `macos-15-intel`。本机 macOS 27 ARM64 负责 `darwin-arm64` 和选中 PR profile 中的 macOS 检查。
 
-默认分支上的 schedule 和没有 PR 输入的手动任务使用稳定标签 `wv-macos-vm-ci`。宿主只接受仓库默认分支的 `schedule` 与 `workflow_dispatch` run，并且只为策略列出的 workflow 创建 JIT runner。手动指向 PR 的验证维持 hosted macOS 路径。
+默认分支上的 schedule 和没有 PR 输入的手动任务使用稳定标签 `wv-macos-vm-ci`。正式 Release 的 `main` push 仅将 `darwin-arm64` 原生构建路由到同一 runner 组，其他平台继续使用各自的 GitHub-hosted runner。宿主仅为策略列出的 workflow 与事件创建 JIT runner，Release 的 push 入口限定在 `main`。手动指向 PR 的验证维持 hosted macOS 路径。
 
 macOS PR worker 会按所选 profile 生成一个共享 workspace build artifact。产物绑定冻结 checkout SHA、Node 主版本、macOS runner 身份、锁文件和文件校验值。质量、E2E 与 Vite host consumer 检查继续运行原测试和汇总门禁，并在恢复构建产物时验证身份。共享构建命令遵循当前 profile 的构建范围。Consumer tarball 计划和打包仍由 consumer job 生成，native addon correctness 保持独立检查。
 
 ## Runner group
 
-组织 runner group 名为 `weapp-vite-macos-ci`，策略见 [macOS runner policy](../.github/macos-runners.json)。group 只选择 `weapp-vite/weapp-vite`，并限制到策略中的 PR worker、默认分支入口和 reusable workflow。runner 不加入组织默认 group。
+组织 runner group 名为 `weapp-vite-macos-ci`，策略见 [macOS runner policy](../.github/macos-runners.json)。group 只选择 `weapp-vite/weapp-vite`，并限制到策略中的 PR worker、默认分支入口、Release workflow 和 reusable workflow。runner 不加入组织默认 group。修改策略后需要通过维护者凭据运行 `configure-macos-runner-group.mjs --apply`，使 GitHub 的 workflow allowlist 与仓库策略一致，宿主会在策略不同步时拒绝启动 VM。
 
 先预览，再应用并记录 group ID：
 

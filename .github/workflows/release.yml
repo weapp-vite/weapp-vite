@@ -116,7 +116,9 @@ jobs:
     name: Build native addon (${{ matrix.id }})
     needs: native-publication-gate
     if: ${{ needs.native-publication-gate.result == 'success' && needs.native-publication-gate.outputs.build == 'true' }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.id == 'darwin-arm64' && github.event_name == 'push' && github.ref == 'refs/heads/main' && fromJSON('{"group":"weapp-vite-macos-ci","labels":"wv-macos-vm-ci"}') || matrix.runner }}
+    permissions:
+      contents: read
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -227,7 +229,6 @@ jobs:
           node-version: lts-1
           install-dependencies: 'false'
           freeze-toolchain: 'false'
-          registry-url: 'https://registry.npmjs.org'
 
       - name: Validate release recovery inputs
         run: node .github/scripts/release-recovery-inputs.mjs

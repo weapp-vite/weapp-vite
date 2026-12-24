@@ -11,7 +11,7 @@ import { MACOS_VM_MAIN_LABEL, selectCiPlatforms } from '../../.github/scripts/ci
 import { exportCiToolchain, readCiToolchain } from '../../.github/scripts/ci-toolchain.mjs'
 import { contextArtifact, controllerTitle, controllerWaitOutcome, createApi, MACOS_LANE_TIMEOUT_MINUTES, paginatedItems, parseWorkerTitle, shouldDispatchMacosWorker, sourceRunEndedBeforeMacosDispatch, verifyControllerLineage, verifyDefaultRun, verifySource, verifyWorker, workerOutcome, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
 import { assertMacosRunnerGroup, macosRunnerPolicy, macosRunnerSettings } from '../ci/macos-runner-policy.mjs'
-import { assignedVmRunnerJob, cancelRunAfterVmExit, orderVmJobCandidates, releaseVmOwner, vmCloneArguments, vmJobCandidate, vmLabelHasActiveOwner, vmReadinessCheckCommand, vmRunArguments, vmRunnerPath } from '../ci/macos-vm-host.mjs'
+import { assignedVmRunnerJob, cancelRunAfterVmExit, mainWorkflowEvents, orderVmJobCandidates, releaseVmOwner, vmCloneArguments, vmJobCandidate, vmLabelHasActiveOwner, vmReadinessCheckCommand, vmRunArguments, vmRunnerPath } from '../ci/macos-vm-host.mjs'
 
 const execute = promisify(execFile)
 const sha = value => value.repeat(40)
@@ -371,6 +371,16 @@ describe('macOS routing and runner boundary', () => {
     expect(vmJobCandidate(mainJob, { ...main, event: 'pull_request' })).toBe(false)
     expect(vmJobCandidate(mainJob, { ...main, head_branch: 'feature' })).toBe(false)
     expect(vmJobCandidate(mainJob, { ...main, path: '.github/workflows/release.yml' })).toBe(false)
+    const releasePush = { ...main, path: '.github/workflows/release.yml', event: 'push' }
+    expect(macosRunnerPolicy.pushWorkflows).toEqual(['release.yml'])
+    expect(mainWorkflowEvents()).toEqual(['workflow_dispatch', 'schedule', 'push'])
+    expect(mainWorkflowEvents({ pushWorkflows: [] })).toEqual(['workflow_dispatch', 'schedule'])
+    expect(macosRunnerPolicy.workflows).toContain('ci-pr-macos-worker.yml')
+    expect(macosRunnerSettings.selected_workflows).toContain(`${repository}/.github/workflows/release.yml@refs/heads/main`)
+    expect(vmJobCandidate(mainJob, releasePush)).toBe(true)
+    expect(vmJobCandidate(mainJob, { ...releasePush, head_branch: 'alpha' })).toBe(false)
+    expect(vmJobCandidate(mainJob, { ...releasePush, event: 'workflow_dispatch' })).toBe(false)
+    expect(vmJobCandidate(mainJob, { ...releasePush, path: '.github/workflows/ci.yml' })).toBe(false)
     const args = vmRunArguments('wv-ci-456-test', { en0: [{ family: 'IPv4', address: '203.0.113.5' }] })
     expect(args).toEqual(['run', 'wv-ci-456-test', '--no-graphics', '--no-audio', '--no-usb-accessories', '--no-clipboard', '--net-softnet', '--net-softnet-block=0.0.0.0/8,127.0.0.0/8,169.254.0.0/16,100.64.0.0/10,224.0.0.0/4,203.0.113.5/32'])
     expect(() => vmRunArguments('personal-vm')).toThrow()

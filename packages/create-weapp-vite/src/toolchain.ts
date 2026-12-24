@@ -31,9 +31,15 @@ const VITE_PLUS_VITEST_PACKAGES = [
   '@vitest/ui',
   '@vitest/utils',
 ] as const
-const VITE_PLUS_VITEST_OVERRIDES = Object.fromEntries(
-  VITE_PLUS_VITEST_PACKAGES.map(packageName => [packageName, VITE_PLUS_VITEST_VERSION]),
-)
+const VITE_PLUS_OVERRIDES = {
+  vite: VITE_PLUS_CORE,
+  ...Object.fromEntries(VITE_PLUS_VITEST_PACKAGES.map(packageName => [packageName, VITE_PLUS_VITEST_VERSION])),
+}
+// 仅 pnpm 工作区支持 :peer 选择器，不能写入 npm 的 package.json overrides。
+const VITE_PLUS_PEER_OVERRIDES = {
+  'vite:peer': VITE_PLUS_CORE_VERSION,
+  '@vitest/browser-playwright:peer': VITE_PLUS_VITEST_VERSION,
+}
 
 /** 工具链与业务模板正交，非法选择必须在复制模板前失败。 */
 export function validateToolchain(value: unknown): asserts value is Toolchain {
@@ -60,13 +66,11 @@ export async function validateToolchainWorkspace(root: string, toolchain: Toolch
       throw new Error(`Vite+ 项目所属工作区须先配置 overrides.${packageName}: ${VITE_PLUS_VITEST_VERSION}，以保证测试包与 vp test 使用同一 runner。`)
     }
   }
-  const vitePeers = document.getIn(['peerDependencyRules', 'allowedVersions', 'vite'])
-  if (typeof vitePeers !== 'string' || !satisfies(VITE_PLUS_CORE_VERSION, vitePeers)) {
-    throw new Error(`Vite+ 项目所属工作区须先配置 peerDependencyRules.allowedVersions.vite: ${VITE_PLUS_CORE_VERSION}，以声明 core alias 的工具链版本兼容并保留严格 peer 检查。`)
-  }
-  const browserPeers = document.getIn(['peerDependencyRules', 'allowedVersions', '@vitest/browser-playwright'])
-  if (typeof browserPeers !== 'string' || !satisfies(VITE_PLUS_VITEST_VERSION, browserPeers)) {
-    throw new Error(`Vite+ 项目所属工作区须先配置 peerDependencyRules.allowedVersions.@vitest/browser-playwright: ${VITE_PLUS_VITEST_VERSION}，以声明 Vitest patch 版本兼容并保留严格 peer 检查。`)
+  for (const [selector, version] of Object.entries(VITE_PLUS_PEER_OVERRIDES)) {
+    const range = document.getIn(['overrides', selector])
+    if (typeof range !== 'string' || !satisfies(version, range)) {
+      throw new Error(`Vite+ 项目所属工作区须先配置 overrides.${selector}，版本范围须包含 ${version}。`)
+    }
   }
 }
 
@@ -111,19 +115,16 @@ export async function applyToolchain(root: string, pkg: PackageJson, toolchain: 
   }
   pkg.devDependencies['vite-plus'] = VITE_PLUS_VERSION
   pkg.devDependencies.vite = VITE_PLUS_CORE
-  pkg.overrides = { ...pkg.overrides, vite: VITE_PLUS_CORE, ...VITE_PLUS_VITEST_OVERRIDES }
+  pkg.overrides = { ...pkg.overrides, ...VITE_PLUS_OVERRIDES }
   pkg.engines.node = '^24.22.1 || >=26.12.1'
   const workspace = await findPnpmWorkspaceRoot(root)
   if (workspace && path.resolve(workspace) === path.resolve(root)) {
     const fileName = path.join(workspace, 'pnpm-workspace.yaml')
     const document = parseDocument(await fs.readFile(fileName, 'utf8'))
-    document.setIn(['overrides', 'vite'], VITE_PLUS_CORE)
-    for (const [packageName, version] of Object.entries(VITE_PLUS_VITEST_OVERRIDES)) {
-      document.setIn(['overrides', packageName], version)
+    const overrides = { ...VITE_PLUS_OVERRIDES, ...VITE_PLUS_PEER_OVERRIDES }
+    for (const [selector, version] of Object.entries(overrides)) {
+      document.setIn(['overrides', selector], version)
     }
-    // core 使用独立版本号，声明 alias 版本兼容，其他依赖仍保持严格 peer 检查。
-    document.setIn(['peerDependencyRules', 'allowedVersions', 'vite'], VITE_PLUS_CORE_VERSION)
-    document.setIn(['peerDependencyRules', 'allowedVersions', '@vitest/browser-playwright'], VITE_PLUS_VITEST_VERSION)
     await fs.writeFile(fileName, document.toString({ singleQuote: true }))
   }
 }

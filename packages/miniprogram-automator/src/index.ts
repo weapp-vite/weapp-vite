@@ -21,6 +21,6 @@ export { acquireAutomatorPortLease } from './launcher/portLease'
 export type { AutomatorPortLease } from './launcher/portLease'
 export * from './operation'
 export * from './platform'
-export type { ConsoleLogOptions, ConsoleLogSource, ConsoleRemoteObject, StructuredConsoleEntry } from './structuredConsole'
+export type { ConsoleLogOptions, ConsoleRemoteObject, StructuredConsoleEntry } from './structuredConsole'
 
 export * from './util'

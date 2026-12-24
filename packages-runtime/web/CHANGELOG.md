@@ -1,5 +1,36 @@
 # @weapp-vite/web
 
+## 2.4.0
+
+### Minor Changes
+
+- feat(web): 支持 Web 运行时自定义短路由（`customRoutes`）与旧路径重定向（`redirects`）
+
+  - 在 `runtime.routing` 新增 `customRoutes`（支持 `string | string[]` 多别名与构建期函数 `(pages) => Record<string, string | string[]>`）及 `redirects` 配置，自动归一化前导与末尾 `/`，业务层 `page.route`、`getCurrentPages()` 与导航 API 保持原始 `pageId` 无感兼容。
+  - 支持旧路径/多跳链式重定向、query 透传合并（入参优先）、防循环与最大跳数保护，以及通过 `replaceState` 将入站别名和重定向地址栏规范化为主路径。
+  - 对多页路径冲突、指向未注册页面、与未自定义页面默认路径碰撞、循环重定向和超跳数场景接入 `runtime.warnings` 告警。
+
+### Patch Changes
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, @wot-ui/ui, ai, axios, lru-cache, magic-string, oxc-parser, shiki, ts-morph。命名 catalog 变更键：无。
+
+- fix(constants): 同步公开事件阶段常量的依赖版本
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @weapp-vite/ast：dependencies.@oxc-project/types
+  - @weapp-vite/ast-native：devDependencies.@napi-rs/cli
+  - create-weapp-vite：dependencies.@inquirer/prompts、devDependencies.oxfmt
+  - weapp-vite：dependencies.@vercel/detect-agent
+
+- Updated dependencies:
+  - @weapp-core/constants@0.6.7
+  - @weapp-core/shared@3.6.3
+  - @weapp-vite/wxml@0.0.9
+  - rolldown-require@2.1.11
+  - wevu@7.16.0
+
 ## 2.3.2
 
 ### Patch Changes

@@ -34,6 +34,7 @@ interface ReleaseWorkflow {
       'needs'?: string
       'if'?: string
       'runs-on'?: string
+      'permissions'?: Record<string, string>
       'strategy'?: { matrix?: { include?: Array<{ id?: string, runner?: string }> } }
       'steps'?: WorkflowStep[]
     }
@@ -110,7 +111,8 @@ it('keeps the repoctl-managed release workflow aligned with the current contract
   assert.equal(job?.['runs-on'], 'ubuntu-latest')
   assert.deepEqual(job?.needs, ['native-publication-gate', 'native-addon-build'])
   assert.equal(nativeBuild?.needs, 'native-publication-gate')
-  assert.equal(nativeBuild?.['runs-on'], githubExpression('matrix.runner'))
+  assert.equal(nativeBuild?.['runs-on'], githubExpression(`matrix.id == 'darwin-arm64' && github.event_name == 'push' && github.ref == 'refs/heads/main' && fromJSON('{"group":"weapp-vite-macos-ci","labels":"wv-macos-vm-ci"}') || matrix.runner`))
+  assert.deepEqual(nativeBuild?.permissions, { contents: 'read' })
   assert.equal(nativeBuild?.if, githubExpression('needs.native-publication-gate.result == \'success\' && needs.native-publication-gate.outputs.build == \'true\''))
   const ciToolchain = JSON.parse(await fs.readFile(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.github/ci-toolchain.json'), 'utf8')) as {
     nativeAddon: { targets: Array<{ id: string, runner: string }> }
@@ -135,7 +137,14 @@ it('keeps the repoctl-managed release workflow aligned with the current contract
   assert.equal(pnpmSetupStep.with?.['node-version'], 'lts-1')
   assert.equal(pnpmSetupStep.with?.['install-dependencies'], 'false')
   assert.equal(pnpmSetupStep.with?.['freeze-toolchain'], 'false')
-  assert.equal(pnpmSetupStep.with?.['registry-url'], 'https://registry.npmjs.org')
+  assert.equal(pnpmSetupStep.with?.['registry-url'], undefined)
+  assert.equal(job?.permissions?.['id-token'], 'write')
+  assert.equal(workflow.env?.NPM_CONFIG_PROVENANCE, true)
+  assert.equal(workflow.env?.NODE_AUTH_TOKEN, undefined)
+  assert.equal(job?.env?.NODE_AUTH_TOKEN, undefined)
+  for (const step of steps) {
+    assert.equal(step.env?.NODE_AUTH_TOKEN, undefined)
+  }
   const githubToken = githubExpression('github.token')
   assert.equal(workflow.env?.LEFTHOOK, 0)
   assert.equal(workflow.env?.HUSKY, undefined)

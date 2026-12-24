@@ -242,15 +242,19 @@ describe('deferred job declaration', () => {
 })
 
 describe('native PR verdict CLI', () => {
-  it('keeps stale-base evidence as a neutral terminal result', async () => {
+  it('fails stale-base snapshots with a clear revalidation message', async () => {
     const { context } = fixture()
     context.preflightStatus = 'STALE_BASE'
-    const result = await execute(process.execPath, [script], {
+    const failure = await execute(process.execPath, [script], {
       env: { ...process.env, PR_FROZEN_CONTEXT: JSON.stringify(context), PR_NEEDS_JSON: '{}' },
+    }).catch(error => error)
+    expect(failure).toMatchObject({
+      code: 1,
+      stdout: '',
+      stderr: expect.stringContaining(`PR snapshot requires revalidation because frozen base ${context.baseSha} is stale.`),
     })
-    expect(result.stderr).toBe('')
-    expect(result.stdout).toContain('PR snapshot evidence retained')
-    expect(result.stdout).toContain(`frozen base ${context.baseSha}`)
+    expect(failure.stderr).toContain('Selected checks were skipped, so this is not a test failure.')
+    expect(failure.stderr).toContain('Create a fresh snapshot against current main or use the merge queue.')
   })
 
   it.each([false, true])('runs the real entry for documentationOnly=%s', async (documentationOnly) => {
