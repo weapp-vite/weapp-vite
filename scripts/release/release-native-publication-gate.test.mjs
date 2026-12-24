@@ -1,8 +1,10 @@
 import { spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { Worker } from 'node:worker_threads'
 import { afterEach, expect, it, vi } from 'vitest'
 import { stringify } from 'yaml'
 import { resolveNativePublicationGate } from '../../.github/scripts/release-native-publication-gate.mjs'
@@ -18,7 +20,7 @@ afterEach(async () => {
   fixtures.clear()
 })
 
-async function createFixture({ pending, branch = 'main' } = {}) {
+async function createFixture({ pending, branch = 'main', versionRegistry } = {}) {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'release-native-gate-')))
   fixtures.add(root)
   const version = branch === 'beta' ? '0.4.0-beta.0' : '0.4.0'
@@ -32,6 +34,7 @@ async function createFixture({ pending, branch = 'main' } = {}) {
   await write('.gitignore', 'node_modules/\n')
   await write('pnpm-workspace.yaml', stringify({
     packages: ['packages/*'],
+    ...(versionRegistry ? { registries: { 'default': versionRegistry, '@weapp-vite': versionRegistry } } : {}),
     versioning: {
       fixed: [nativeNames],
       changelog: { storage: 'repository' },
@@ -163,12 +166,22 @@ it('builds all targets only when an exact native platform candidate is absent', 
   await expect(fixture.run()).resolves.toMatchObject({ required: false, build: false })
 })
 
-it('uses pnpm fixed-group propagation from a wrapper intent and queries the future prerelease versions', async () => {
-  const fixture = await createFixture({ pending: wrapper, branch: 'beta' })
+it('uses pnpm fixed-group propagation from a wrapper intent and queries the future prerelease versions', async ({ onTestFinished }) => {
+  const worker = new Worker(new URL('./versionRegistryWorker.mjs', import.meta.url), {
+    workerData: { names: nativeNames, version: '0.4.0-beta.0' },
+  })
+  onTestFinished(async () => {
+    await worker.terminate()
+  })
+  const [versionRegistry] = await once(worker, 'message')
+  const lookups = new Set()
+  worker.on('message', name => lookups.add(name))
+  const fixture = await createFixture({ pending: wrapper, branch: 'beta', versionRegistry })
   fixture.registry(() => new Response('', { status: 404 }))
   await expect(fixture.run()).resolves.toMatchObject({ required: true, build: true })
   expect(fixture.queries).toHaveLength(6)
   expect(fixture.queries.every(pkg => pkg.version === '0.4.0-beta.1')).toBe(true)
+  await expect.poll(() => lookups).toEqual(new Set(nativeNames))
   fixture.registry(pkg => Response.json(pkg))
   await expect(fixture.run()).resolves.toMatchObject({ required: false, build: false })
   expect(JSON.parse(await readFile(path.join(fixture.root, 'packages/ast-native/package.json'), 'utf8')).version).toBe(fixture.version)
