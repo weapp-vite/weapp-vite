@@ -82,6 +82,12 @@ export function consumeSharedChunkDiagnostics(fileName: string) {
   return undefined
 }
 
+/** 异步入口拓扑改变时，丢弃依赖旧消费者集合的分块名称。 */
+export function invalidateSharedChunkNames() {
+  sharedChunkNameCache.clear()
+  resetEffectivePrefixCache()
+}
+
 export function getCachedSharedChunkName(moduleId: string) {
   if (!sharedChunkNameCache.has(moduleId)) {
     return undefined

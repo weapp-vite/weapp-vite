@@ -60,6 +60,29 @@ function createPluginContext(emitted: Array<{ fileName: string, source: string }
 }
 
 describe('chunkStrategy apply helpers more branches', () => {
+  it.each([
+    ['app.js', 'require("./rolldown-runtime.js")'],
+    ['pages/main.js', 'import("../rolldown-runtime.js")'],
+    ['sub/other.js', 'require("/rolldown-runtime.js")'],
+  ])('保留本地化后仍被 %s 引用的主包运行时', (file, code) => {
+    const name = 'rolldown-runtime.js'
+    const runtime = createChunk(name, 'exports.helper = 1')
+    runtime.isEntry = false
+    runtime.moduleIds = ['\0rolldown/runtime.js']
+    const bundle: OutputBundle = {
+      [name]: runtime,
+      [file]: createChunk(file, code),
+      'sub/page.js': createChunk('sub/page.js', `require("../${name}")`, [name]),
+    }
+    const emitted: Array<{ fileName: string, source: string }> = []
+    applyRuntimeChunkLocalization.call(createPluginContext(emitted), bundle, {
+      subPackageRoots: ['sub'],
+      pruneUnusedMainRuntime: true,
+    })
+    expect(emitted).toContainEqual({ fileName: `sub/${name}`, source: runtime.code })
+    expect(bundle[name]).toBe(runtime)
+  })
+
   it('skips shared chunk analysis for main-package-only hmr bundles', () => {
     expect(shouldAnalyzeSharedChunkBundle([
       ['pages/home/index.js', createChunk('pages/home/index.js', 'Page({})')],

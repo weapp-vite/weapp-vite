@@ -1,4 +1,5 @@
 export interface BuildModuleInfo {
+  meta?: object
   dynamicImporters?: readonly string[]
   exports?: readonly string[]
   importers?: readonly string[]

@@ -360,7 +360,7 @@ export default defineConfig({
 - Web、支付宝、抖音等非微信构建。
 
 > [!NOTE]
-> 跨分包 `import()` 被改写为 `require.async()` 后，Rolldown 模块图中不再保留对应的动态边，`sharedStrategy: 'hoist'` 与 `'duplicate'` 的消费者分析暂时无法计入这类动态引用。如果共享模块的落位依赖该动态消费方，请先使用 `preserve`，或确保静态引用已覆盖实际消费范围。
+跨分包 `import()` 转成 `require.async()` 后，构建器仍跟踪调用方和目标入口。`hoist` 和 `duplicate` 按异步入口实际输出的包判断其同步依赖的归属，不会仅因主包发起异步调用就把目标当成主包同步依赖。`wv analyze --json` 的 `packages[].files[].nativeAsyncImports` 列出该产物直接引用的原生异步目标（相对于输出目录），与 `imports`、`dynamicImports` 分开记录。
 
 ### `inline`
 

@@ -1,4 +1,5 @@
 import type { BuildModuleInfo } from '../../moduleGraph/types'
+import { nativeAsyncOutput } from '../../moduleGraph/nativeAsync'
 import { parseLogicalEntryId, parseSidecarModuleId, parseSidecarSourceRequest } from '../../moduleGraph/protocol'
 
 /**
@@ -134,7 +135,13 @@ function collectEffectivePrefixes(
   let prefix: string | undefined
   let importerParents: readonly string[]
 
-  if (options.resolveImporterRoot) {
+  const asyncOutput = options.includeDynamicImporters && nativeAsyncOutput(moduleInfo?.meta)
+  if (asyncOutput) {
+    // 异步目标是固定路径的真实入口，其同步依赖必须在该入口可访问的包内。
+    prefix = resolveSubPackagePrefix(asyncOutput, subPackageRoots)
+    importerParents = []
+  }
+  else if (options.resolveImporterRoot) {
     prefix = options.resolveImporterRoot(importer, relativeId, moduleInfo, options)
     importerParents = collectModuleImporters(moduleInfo)
   }

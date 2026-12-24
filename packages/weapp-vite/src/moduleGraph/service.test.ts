@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { replaceNativeAsyncDependencies } from './nativeAsync'
 import {
   createLogicalEntryId,
   createSidecarModuleId,
@@ -98,6 +99,40 @@ describe('ModuleGraphService', () => {
     const jsxDependency = '/project/src/shared/view.tsx'
     service.replaceEntryDependencies(pageId, 'jsx', [jsxDependency])
     expect(service.collectAffectedEntries(jsxDependency)).toEqual(new Set([pageId]))
+  })
+
+  it('follows scoped native async cycles and drops removed edges across watch builds', () => {
+    const service = createModuleGraphService()
+    const scope = {}
+    const page = '/project/src/pages/home.ts'
+    const other = '/project/src/pages/other.ts'
+    const bridge = '/project/src/shared/bridge.ts'
+    const lazy = '/project/src/pkg/lazy.ts'
+    const leaf = '/project/src/pkg/leaf.ts'
+    const dependency = '/project/src/pkg/util.ts'
+    const context = (owner: string) => ({
+      getModuleIds: () => [bridge, dependency],
+      getModuleInfo: (id: string) => {
+        if (id === bridge) {
+          return { importers: [createLogicalEntryId(owner, 'page')] }
+        }
+        return id === dependency ? { dynamicImporters: [leaf] } : null
+      },
+    })
+    service.bindBuildContext(scope, context(page))
+    service.bindBuildContext({}, context(other))
+    replaceNativeAsyncDependencies(scope, bridge, [lazy])
+    replaceNativeAsyncDependencies(scope, lazy, [leaf])
+    replaceNativeAsyncDependencies(scope, leaf, [lazy])
+
+    expect(service.collectAffectedEntries(dependency)).toEqual(new Set([page]))
+    service.bindBuildContext(scope, context(page))
+    expect(service.collectAffectedEntries(leaf)).toEqual(new Set([page]))
+    replaceNativeAsyncDependencies(scope, lazy, [])
+    expect(service.collectAffectedEntries(dependency)).toEqual(new Set())
+    expect(service.collectAffectedEntries(lazy)).toEqual(new Set([page]))
+    service.unbindBuildContext(scope)
+    expect(service.collectAffectedEntries(lazy)).toEqual(new Set())
   })
 
   it('keeps build graphs isolated by scope while plugin contexts change', () => {

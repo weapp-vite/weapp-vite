@@ -9,6 +9,7 @@ import type {
 import { createDebugger } from '../debugger'
 import { createBuildRealpathCache, withRealpathScope } from '../utils/realpathScope'
 import { normalizeFsResolvedId } from '../utils/resolvedId'
+import { getNativeAsyncImporters } from './nativeAsync'
 import { isLogicalEntryId, parseLogicalEntryId, parseSidecarModuleId, parseSidecarSourceRequest } from './protocol'
 import { collectBuildStartIds, collectDevStartNodes, hasBuildModule, hasDevModule, normalizeSourceId } from './traversal'
 
@@ -133,18 +134,24 @@ export function createModuleGraphService(): ModuleGraphService {
   }
 
   const collectFromBuildGraph = (file: string, affected: Set<string>) => {
-    for (const buildContext of buildContexts.values()) {
+    for (const [scope, buildContext] of buildContexts) {
       if (typeof buildContext.getModuleInfo !== 'function') {
         continue
       }
-      const queue = [...collectBuildStartIds(buildContext, file)]
-      const visited = new Set<string>()
-      for (let index = 0; index < queue.length; index += 1) {
-        const id = queue[index]!
-        if (visited.has(id)) {
-          continue
+      const queued = collectBuildStartIds(buildContext, file)
+      const enqueue = (importers?: Iterable<string>) => {
+        if (importers) {
+          for (const importer of importers) {
+            queued.add(importer)
+          }
         }
-        visited.add(id)
+      }
+      // 原生异步目标可能不在打包器模块列表里；直接从反向索引补齐起点。
+      if (!queued.has(file)) {
+        enqueue(getNativeAsyncImporters(scope, file))
+      }
+      // Set 迭代会访问新增项，同时按 scope 去重并截断环。
+      for (const id of queued) {
         const logicalEntry = parseLogicalEntryId(id)
         if (logicalEntry) {
           affected.add(normalizeSourceId(logicalEntry.sourceId))
@@ -161,11 +168,9 @@ export function createModuleGraphService(): ModuleGraphService {
           affected.add(normalizeSourceId(sidecarSource.ownerId))
         }
         const info = buildContext.getModuleInfo(id)
-        for (const importer of [...(info?.importers ?? []), ...(info?.dynamicImporters ?? [])]) {
-          if (!visited.has(importer)) {
-            queue.push(importer)
-          }
-        }
+        enqueue(info?.importers)
+        enqueue(info?.dynamicImporters)
+        enqueue(getNativeAsyncImporters(scope, id))
       }
     }
   }

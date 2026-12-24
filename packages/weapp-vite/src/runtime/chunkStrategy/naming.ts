@@ -2,6 +2,7 @@ import type { SharedChunkMode, SharedChunkStrategy } from '../../types'
 import type { ChunkingContextLike, ImporterRootResolver } from './collector'
 import { removeExtensionDeep } from '@weapp-core/shared'
 import { posix as path } from 'pathe'
+import { nativeAsyncOutput } from '../../moduleGraph/nativeAsync'
 import { normalizeRelativePath } from '../../utils/path'
 import { assertModuleScopedToRoot, collectModuleImporters, resolveSubPackagePrefix, summarizeImportPrefixes } from './collector'
 import { SHARED_CHUNK_VIRTUAL_PREFIX } from './constants'
@@ -171,6 +172,8 @@ export function resolveSharedChunkName(options: ResolveSharedChunkNameOptions): 
     return sharedName
   }
 
+  // 异步调用方只决定可达性；实际加载共享代码的是按 fileName 发射的目标入口。
+  const asyncOutput = nativeAsyncOutput(moduleInfo?.meta)
   const vendor = strategy === 'hoist' && isVendor?.(id)
   const takeImporters = getTakeImporters(id)
   if (takeImporters?.size) {
@@ -207,9 +210,6 @@ export function resolveSharedChunkName(options: ResolveSharedChunkNameOptions): 
       return undefined
     }
 
-    // TODO(dynamicImports): `dynamicImports: 'native'` 在 transform 阶段就把跨分包 `import()` 改写为
-    // `require.async`，Rolldown 图中不存在对应动态边，hoist 与 duplicate 都无法把这类消费方计入判定，
-    // 待该模式单独支持。
     const { summary } = summarizeImportPrefixes({
       ctx,
       importers: moduleInfo?.importers ?? [],
@@ -219,6 +219,9 @@ export function resolveSharedChunkName(options: ResolveSharedChunkNameOptions): 
       subPackageRoots: subPackageRootList,
       resolveImporterRoot: options.resolveHoistRoot ?? createHoistRootResolver(options),
     })
+    if (asyncOutput) {
+      summary[resolveSubPackagePrefix(asyncOutput, subPackageRootList)] = 1
+    }
     const roots = Object.keys(summary)
     const bucket = vendor ? 'vendors' : 'common'
     const sharedName = roots.length === 1 && roots[0] ? path.join(roots[0], bucket) : bucket
@@ -241,6 +244,9 @@ export function resolveSharedChunkName(options: ResolveSharedChunkNameOptions): 
     forceDuplicateTester,
   })
 
+  if (asyncOutput) {
+    summary[resolveSubPackagePrefix(asyncOutput, subPackageRootList)] = 1
+  }
   const keys = Object.keys(summary)
   if (keys.length === 0) {
     setCachedSharedChunkName(id, undefined)

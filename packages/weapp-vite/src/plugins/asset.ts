@@ -21,6 +21,7 @@ import { normalizeEncodedSourceMapLike } from '../utils/sourcemap'
 import { pruneOwnedAssetFiles } from './asset/prune'
 import { excludeLinkedAssetCopies } from './asset/sourceIdentity'
 import { createAssetSourcePlan } from './asset/sources'
+import { appendStaticConsumers } from './asset/staticConsumers'
 import { collectIndependentLocalAssets } from './outputFinalizer/independent'
 import { emitAlipayGenericPlaceholderAssetsByBase, resolveWeappScopedSlotGenericPlaceholderBase } from './vue/transform/bundle/platform'
 import { injectNativeScopedSlotHostPropertiesInJs } from './vue/transform/injectNativeScopedSlotHostProperties'
@@ -440,10 +441,18 @@ function createAssetCollector(state: AssetPluginState): [Plugin, Plugin] {
             rewrittenSources.add(source)
           }
         }
+        const shared = independent?.sources.size ? new Map<string, string>() : undefined
         const candidates = independent?.sources.size || rewrittenSources.size
           ? deferredFiles.filter((file) => {
               const source = normalizePath(file)
-              return !independent?.sources.has(source) && !rewrittenSources.has(source)
+              if (shared && independent?.sources.has(source)) {
+                const name = configService.relativeOutputPath(file)
+                if (!bundle[name] && !independent.outputNames.has(name)) {
+                  shared.set(name, file)
+                }
+                return false
+              }
+              return !rewrittenSources.has(source)
             })
           : deferredFiles
         const pending = resolvePendingAssetFiles(
@@ -453,6 +462,9 @@ function createAssetCollector(state: AssetPluginState): [Plugin, Plugin] {
           state.resolvedConfig?.root,
           state.resolvedConfig?.resolve.preserveSymlinks,
         )
+        if (shared?.size && independent) {
+          appendStaticConsumers(pending, bundle as OutputBundle, independent.outputNames, shared, code => this.parse(code))
+        }
         await emitAssets(ctx, this, bundle as Record<string, any>, pending, 8)
         nextOwnedFiles = new Set([...earlyFiles, ...pending].map(file => configService.relativeOutputPath(file)))
         releasedFiles = [...committedOwnedFiles].filter(file => !nextOwnedFiles.has(file))

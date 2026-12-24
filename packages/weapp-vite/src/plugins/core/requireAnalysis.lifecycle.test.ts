@@ -9,9 +9,12 @@ it('deduplicates concurrent async discovery and rolls back failed emission withi
     requireAsyncEmittedChunks: emitted,
   } as unknown as CorePluginState)
   const moduleParsed = plugin.moduleParsed as (this: unknown, info: unknown) => Promise<void>
-  const info = { meta: { requireAsyncDependencies: [{ id: 'feature.ts', fileName: 'feature.js' }] } }
+  const info = { id: 'app.ts', meta: { requireAsyncDependencies: [{ id: 'feature.ts', fileName: 'feature.js' }] } }
   const gate = Promise.withResolvers<void>()
-  const load = vi.fn(async () => await gate.promise)
+  const load = vi.fn(async () => {
+    await gate.promise
+    return { meta: {} }
+  })
   const failure = new Error('native emission failed')
   const emitFile = vi.fn().mockImplementationOnce(() => {
     throw failure

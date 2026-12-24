@@ -1,6 +1,6 @@
 import type { RolldownWatcher } from 'rolldown'
 import type { InlineConfig } from 'vite'
-import { access, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { access, cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { build, createServer } from 'vite'
@@ -57,6 +57,59 @@ it('builds an independent target from the loaded host config without evaluating 
   expect(await read('standalone/pages/home/index.wxml')).toContain('independent template')
   expect(await read('standalone/pages/home/index.js')).toContain('independent original')
   expect(await read('pages/home/index.wxml')).toContain('main page')
+}, 30_000)
+
+async function sharedAssets() {
+  const host = await fixture()
+  host.config.build = { ...host.config.build, assetsDir: '[subpackage]/assets', assetsInlineLimit: 0 }
+  await host.edit('shared.png', 'shared bytes')
+  await host.edit('private.png', 'private bytes')
+  await host.edit('standalone/pages/home/index.wxml', '<image src="/shared.png"/><image src="/private.png"/>')
+  const images = async () => (await readdir(path.join(host.root, 'dist'), { recursive: true }))
+    .filter(file => file.endsWith('.png'))
+    .map(file => file.replaceAll('\\', '/'))
+    .sort()
+  return { ...host, images }
+}
+
+it('keeps the original tab icon alongside independent assets without copying child-only sources', async () => {
+  const { config, edit, read, images } = await sharedAssets()
+  await edit('app.json', JSON.stringify({
+    pages: ['pages/home/index'],
+    tabBar: { list: [{ pagePath: 'pages/home/index', text: 'Home', iconPath: 'shared.png' }] },
+    subPackages: [{ root: 'standalone', pages: ['pages/home/index'], independent: true }],
+  }))
+  await build(config)
+  expect(await read('shared.png')).toBe('shared bytes')
+  expect(await images()).toEqual(['shared.png', expect.stringMatching(/^standalone\/assets\/private-/), expect.stringMatching(/^standalone\/assets\/shared-/)])
+}, 30_000)
+
+it('adds and releases original paths as main consumers switch between static and bundled references', async () => {
+  const { config, edit, read, images } = await sharedAssets()
+  const watcher = await build({ ...config, build: { ...config.build, emptyOutDir: false, watch: { chokidar: { usePolling: true, interval: 50 } } } }) as RolldownWatcher
+  const page = 'pages/home/index'
+  try {
+    await expect.poll(() => read('standalone/pages/home/index.wxml'), { timeout: 10_000 }).toContain('/standalone/assets/shared-')
+    const options = { timeout: 10_000 }
+    const child = await images()
+    expect(child).toEqual([expect.stringMatching(/^standalone\/assets\/private-/), expect.stringMatching(/^standalone\/assets\/shared-/)])
+    await edit(`${page}.ts`, 'Page({ data: { icon: "/shared.png" } })')
+    await expect.poll(() => read('shared.png'), options).toBe('shared bytes')
+    await edit(`${page}.ts`, 'Page({ data: { icon: "removed" } })')
+    await expect.poll(images, options).toEqual(child)
+    await edit(`${page}.wxml`, '<video poster="../../shared.png?version=2"/>')
+    await expect.poll(() => read('shared.png'), options).toBe('shared bytes')
+    await edit(`${page}.ts`, 'import icon from "../../shared.png"; Page({ data: { icon } })')
+    await expect.poll(images, options).toEqual([expect.stringMatching(/^assets\/shared-/), 'shared.png', ...child])
+    await edit(`${page}.wxml`, '<view>no poster</view>')
+    await expect.poll(images, options).toEqual([expect.stringMatching(/^assets\/shared-/), ...child])
+    await edit(`${page}.ts`, 'Page({})')
+    await expect.poll(images, options).toEqual(child)
+    await expect(Promise.all(child.map(read))).resolves.toEqual(['private bytes', 'shared bytes'])
+  }
+  finally {
+    await watcher.close()
+  }
 }, 30_000)
 
 it('applies host user transforms to the isolated child without installing another weapp session', async () => {

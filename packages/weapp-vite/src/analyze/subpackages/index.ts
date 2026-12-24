@@ -142,12 +142,26 @@ export async function analyzeSubpackages(
   ctx: CompilerContext,
   options?: AnalyzeSubpackagesOptions,
 ): Promise<AnalyzeSubpackagesResult> {
-  const previous = ctx.runtimeState.build.output.analysisChunks
-  ctx.runtimeState.build.output.analysisChunks = new Map()
+  const output = ctx.runtimeState.build.output
+  const { analysisChunks, analysisNativeImports } = output
+  output.analysisChunks = new Map()
+  output.analysisNativeImports = new Map()
   try {
-    return await analyzeBuild(ctx, options)
+    const result = await analyzeBuild(ctx, options)
+    if (output.analysisNativeImports.size) {
+      for (const pkg of result.packages) {
+        for (const file of pkg.files) {
+          const targets = output.analysisNativeImports.get(file.file)
+          if (targets) {
+            file.nativeAsyncImports = targets
+          }
+        }
+      }
+    }
+    return result
   }
   finally {
-    ctx.runtimeState.build.output.analysisChunks = previous
+    output.analysisChunks = analysisChunks
+    output.analysisNativeImports = analysisNativeImports
   }
 }
