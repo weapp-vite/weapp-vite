@@ -7,7 +7,7 @@
 | `vite@8.4.5` | 修正内置 Chokidar 对不存在路径重复发送 ready 的计数 | 工作区官方 Vite 的开发、构建及产品契约；不修改 Vite+ 的独立内置引擎 |
 
 工作区的 pnpm 补丁登记不会随 npm 依赖安装自动传播；已打入发布产物的修改代码会交付给消费者。
-当前使用 `repoctl@6.7.1`、官方 Vite `8.4.5` 和 Rolldown `1.5.1`。repoctl 已原生按 prepared candidate package 过滤未消费 intents，因此不再需要 monorepo 恢复补丁。Vite 保留上述 ready 补丁，Rolldown 没有补丁。Vite+ `1.11.1` 使用独立的
+当前使用 `repoctl@6.7.3`、官方 Vite `8.4.5` 和 Rolldown `1.5.1`。repoctl 已原生按 prepared candidate package 过滤未消费 intents，因此不再需要 monorepo 恢复补丁。Vite 保留上述 ready 补丁，Rolldown 没有补丁。Vite+ `1.11.1` 使用独立的
 `@voidzero-dev/vite-plus-core@8.4.4001` 和 Vitest `5.1.2`；内置引擎与工作区依赖仍须分别核对实际解析入口和版本。
 
 ## 发布重试与恢复
@@ -18,7 +18,7 @@
 通过实际安装产物和真实 pnpm 写入验证两条路径，随 `pnpm test:release` 执行。升级上游后确认
 两条路径均已覆盖，才能删除补丁。当前上游 6.6.1 已覆盖该行为，补丁已移除；回归继续验证实际安装产物。
 
-仓库固定使用 `repoctl@6.7.1`，发布重试、工作区根包识别和发布说明过滤均由上游正式实现负责。
+仓库固定使用 `repoctl@6.7.3`，发布重试、工作区根包识别和发布说明过滤均由上游正式实现负责。
 `@icebreakers/monorepo@6.1.0` 的上游实现包含发布说明分类修正：明确的 Conventional 摘要类型
 优先于整理提交类型及正文关键词，并保留正文中的依赖版本描述；原生 Dependencies 条目仍归维护。
 同一分类规则用于 Release PR、正式发布和发布说明修复，避免合并 intent 后功能、修复和性能被改归维护。

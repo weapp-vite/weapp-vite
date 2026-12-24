@@ -44,7 +44,7 @@ gh workflow run release.yml --ref main -f mode=publish -f source-sha=<错误输�
 
 仅当本轮恢复仍需上传 native 平台版本时，恢复运行才下载六个平台产物。未指定 `native-run-id` 时使用本轮 `native-addon-build` 产物，指定时复用已验证的历史产物。若平台版本均已发布，或恢复候选集没有 native 平台包，则跳过构建、下载、恢复和注入。repoctl 的 stable source recovery 会重新检出原始版本提交，而 `.node` 文件受 `.gitignore` 忽略，Git checkout 不会保留这些构建产物。每个平台在构建后写入来源提交、目标平台、包版本和二进制 SHA-256 回执。Release upload 在执行 repoctl 上传阶段前，会按当前 run/attempt 定位隔离恢复 checkout，验证回执、冻结来源、release receipt、六个 native package 版本和非空二进制，再将文件复制进去。任一来源、版本、目标或文件校验不匹配都会在开始上传前失败，已发布包仍由 repoctl checkpoint 和 registry 对账跳过。
 
-repoctl `6.7.1` 已原生按 prepared candidate package 过滤未消费 intents，本仓库移除了此前为此行为维护的 `@icebreakers/monorepo` 补丁。发布恢复继续通过本仓库的公开行为回归验证。
+repoctl `6.7.3` 已原生按 prepared candidate package 过滤未消费 intents，并修复了检查点文件未变化时的并发分支冲突重试。本仓库移除了此前为此行为维护的 `@icebreakers/monorepo` 补丁。发布恢复继续通过本仓库的公开行为回归验证。
 
 2026-12-21 的 [Release 运行 50753317772](https://github.com/weapp-vite/weapp-vite/actions/runs/50753317772) 在 `verify` 阶段遇到该保护。native addon 构建成功，`repoctl-ci-progress.json` 显示 action 为 `prepare`，`publish` 为 false；失败运行没有进入 release upload。待恢复批次是 `@wevu/echarts@0.1.0`，来源为 `61b864059f8dd17ebda42e5e4251eb2ca0ad5177`。该来源只准备了 ECharts 版本，同时保留了其他包的 46 份待处理 changeset。[恢复运行 50771838539](https://github.com/weapp-vite/weapp-vite/actions/runs/50771838539) 证明旧版 source-recovery 会因这些无关 intent 拒绝运行。后续临时补丁曾按 prepared package 检查待处理 intent；repoctl `6.7.1` 已原生包含此规则，工作区补丁已移除，其余 changeset 仍保留原样。
 
