@@ -1,4 +1,4 @@
-import type { InlineConfig, Plugin, ViteDevServer } from 'vite'
+import type { InlineConfig, Plugin, ResolvedConfig, ViteDevServer } from 'vite'
 import type { DevServerCloseRecord } from './server'
 import { existsSync, unwatchFile, watchFile } from 'node:fs'
 import path from 'node:path'
@@ -7,6 +7,21 @@ import { addHostWatchTargets } from '../runtime/watch/nativeWatch'
 import { deduplicateCleanupErrors } from '../runtime/watcher/cleanupErrors'
 import { getDevServerCloseRecord } from './server'
 import { getDevShutdownScope } from './shutdown'
+
+/** Vite 8.4.6 运行时仍保留的内部插件补丁参数，供宿主生命周期 gate 在 hook 缓存创建前接入。 */
+type ResolveConfigWithPluginPatcher = (
+  inlineConfig: InlineConfig,
+  command: 'build' | 'serve',
+  defaultMode?: string,
+  defaultNodeEnv?: string,
+  isPreview?: boolean,
+  patchConfig?: (config: ResolvedConfig) => void,
+  patchPlugins?: (resolvedPlugins: Plugin[]) => void,
+) => Promise<ResolvedConfig>
+
+// Vite 的运行时签名仍提供内部 patchPlugins 参数，但 8.4.6 的生成声明按 @internal 将其省略。
+// 将依赖边界集中在此处，并由真实 server 生命周期测试覆盖，避免调用点散落未知参数。
+const resolveConfigWithPluginPatcher = resolveConfig as ResolveConfigWithPluginPatcher
 
 interface OwnedGeneration {
   record: DevServerCloseRecord
@@ -21,7 +36,7 @@ function throwCleanupErrors(errors: unknown[]) {
 }
 
 async function resolveOwnedConfig(config: InlineConfig, gatePlugin: Plugin) {
-  return await resolveConfig(config, 'serve', undefined, undefined, undefined, undefined, (plugins) => {
+  return await resolveConfigWithPluginPatcher(config, 'serve', undefined, undefined, undefined, undefined, (plugins) => {
     // 在 Vite 创建 hook 排序缓存前插入，首次启动与每次原生重启使用同一规则。
     plugins.unshift(gatePlugin)
   })
