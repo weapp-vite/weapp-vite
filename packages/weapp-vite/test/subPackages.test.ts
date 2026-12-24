@@ -96,8 +96,9 @@ describe.skipIf(CI.isCI)('subPackages', { concurrent: false }, () => {
         expect(exports.formatTime(new Date())).toBeUndefined()
         return { ...exports, formatTime }
       })
-      // 编译器显式保留主包 runtime，即使本例只有分包消费者；其文件名由源码常量约定。
-      runtime.assertDependencyGraph([...publicEntries, ROLLDOWN_RUNTIME_FILE_NAME])
+      // 只有分包消费者时，运行时应落在实际使用它的分包中，主包不保留冗余副本。
+      expect(await fs.exists(path.resolve(distDir, ROLLDOWN_RUNTIME_FILE_NAME))).toBe(false)
+      runtime.assertDependencyGraph(publicEntries)
       runtime.load('packageB/pages/banana.js')
       expect(runtime.component).toHaveBeenCalledTimes(1)
       expect(formatTime).toHaveBeenCalledTimes(1)

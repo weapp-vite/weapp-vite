@@ -18,6 +18,10 @@ async function assertBundleRuntime(outputs: Array<{ file: string, content: strin
   const page = vi.fn<(definition: FixtureDefinition) => void>()
   const component = vi.fn<(definition: FixtureDefinition) => void>()
   const log = vi.fn()
+  // VM 中的模块命名空间带有独立的类型标记，只比较调用参数和可枚举导出。
+  const observedLogCalls = () => log.mock.calls.map(args => args.map(value =>
+    value !== null && typeof value === 'object' ? { ...value } : value,
+  ))
   const context = vm.createContext({
     App: app,
     Page: page,
@@ -60,7 +64,7 @@ async function assertBundleRuntime(outputs: Array<{ file: string, content: strin
   const pageDefinition = page.mock.calls[0]![0]
   expect(pageDefinition.onLoad).toBeTypeOf('function')
   await pageDefinition.onLoad!()
-  expect(log).toHaveBeenLastCalledWith('part', 'other', { async: 'async', default: 1 }, { async2: 'async2', default: 2 })
+  expect(observedLogCalls().at(-1)).toEqual(['part', 'other', { async: 'async', default: 1 }, { async2: 'async2', default: 2 }])
 
   component.mockClear()
   load('custom-tab-bar/index.js')
@@ -69,7 +73,7 @@ async function assertBundleRuntime(outputs: Array<{ file: string, content: strin
   expect(tabBar.lifetimes?.attached).toBeTypeOf('function')
   log.mockClear()
   await tabBar.lifetimes!.attached!()
-  expect(log.mock.calls).toEqual([[{ other: 'other' }], [{ async: 'async', default: 1 }]])
+  expect(observedLogCalls()).toEqual([[{ other: 'other' }], [{ async: 'async', default: 1 }]])
 
   component.mockClear()
   load('components/Navbar/Navbar.js')
@@ -77,7 +81,7 @@ async function assertBundleRuntime(outputs: Array<{ file: string, content: strin
   const navbar = component.mock.calls[0]![0]
   expect(navbar.lifetimes?.attached).toBeTypeOf('function')
   await navbar.lifetimes!.attached!()
-  expect(log).toHaveBeenLastCalledWith({ async: 'async', default: 1 })
+  expect(observedLogCalls().at(-1)).toEqual([{ async: 'async', default: 1 }])
 
   for (const file of ['app-bar/index.js', 'components/Test/index.js', 'pages/index/vue.js', 'pages/index/vue-setup.js']) {
     component.mockClear()

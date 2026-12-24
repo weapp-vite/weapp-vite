@@ -1,6 +1,8 @@
 import type * as RolldownExperimental from 'rolldown/experimental'
 import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
+import { createRequire, findPackageJSON } from 'node:module'
+import path from 'node:path'
+import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 
 interface PackageIdentity {
@@ -25,9 +27,25 @@ function readIdentity(file: string): PackageIdentity {
   return { name: value.name, version: value.version }
 }
 
+/** vp dev 进入内置 Vite CLI 后，插件自己的 vite 依赖可能仍指向另一套引擎。 */
+function resolveCliHost() {
+  const entry = process.argv[1]
+  if (!entry || path.basename(entry) !== 'vite.js' || path.basename(path.dirname(entry)) !== 'bin') {
+    return
+  }
+  const manifest = findPackageJSON(pathToFileURL(entry))
+  if (manifest) {
+    const { name } = readIdentity(manifest)
+    if (name === 'vite' || name === '@voidzero-dev/vite-plus-core') {
+      return manifest
+    }
+  }
+}
+
 /** classic 写出只依赖基础构建入口，不能要求覆盖安装的旧宿主同时导出实验接口。 */
-function resolveHostPackage(importer: string | URL = import.meta.url) {
-  const packagePath = createRequire(importer).resolve('vite/package.json')
+function resolveHostPackage(importer?: string | URL) {
+  const packagePath = (importer === undefined ? resolveCliHost() : undefined)
+    ?? createRequire(importer ?? import.meta.url).resolve('vite/package.json')
   const identity = readIdentity(packagePath)
   const plus = identity.name === '@voidzero-dev/vite-plus-core'
   if (!plus && identity.name !== 'vite') {

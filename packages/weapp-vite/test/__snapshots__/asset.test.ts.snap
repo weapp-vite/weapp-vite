@@ -68,7 +68,6 @@ exports[`asset > scanFiles 1`] = `
   "pages/index/index.json",
   "pages/index/index.wxml",
   "pages/index/index.wxss",
-  "rolldown-runtime.js",
   "sitemap.json",
   "theme.json",
 ]
