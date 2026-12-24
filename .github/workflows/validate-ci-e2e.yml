@@ -241,7 +241,7 @@ jobs:
     name: Shared Compiler Hosts (${{ matrix.os }} / Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})
     strategy:
       fail-fast: false
-      max-parallel: ${{ matrix.os == fromJSON(inputs.pr_context).ciToolchain.runners.macos && fromJSON(inputs.pr_context).ciToolchain.parallel.macos || fromJSON(inputs.pr_context).ciToolchain.parallel.default }}
+      max-parallel: ${{ fromJSON(inputs.pr_context).ciToolchain.parallel.macos }}
       matrix:
         os: ${{ fromJSON(inputs.pr_context).ciToolchain.matrices.os }}
     uses: ./.github/workflows/reusable-node-command.yml
@@ -460,7 +460,7 @@ jobs:
     if: ${{ !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full') }}
     strategy:
       fail-fast: false
-      max-parallel: ${{ matrix.os == fromJSON(inputs.pr_context).ciToolchain.runners.macos && fromJSON(inputs.pr_context).ciToolchain.parallel.macos || fromJSON(inputs.pr_context).ciToolchain.parallel.default }}
+      max-parallel: ${{ fromJSON(inputs.pr_context).ciToolchain.parallel.macos }}
       matrix:
         include: ${{ fromJSON(inputs.pr_context).ciToolchain.matrices.miniapp }}
     uses: ./.github/workflows/reusable-miniapp-platform.yml

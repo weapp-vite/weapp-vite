@@ -53,22 +53,22 @@ function evaluateJobCondition(job: WorkflowJob, { eventName, context }: { eventN
 }
 
 describe('bounded HMR workflow diagnosis', () => {
-  it('limits mainline quality and E2E macOS matrices to the configured two-job queue', async () => {
+  it('limits mixed-platform quality and E2E matrices to the macOS queue budget', async () => {
     const toolchain = JSON.parse(await readFile(new URL('../../.github/ci-toolchain.json', import.meta.url), 'utf8')) as {
       parallel: { default: number, macos: number }
     }
     expect(toolchain.parallel.macos).toBe(2)
-    const macosParallel = expression('matrix.os == fromJSON(inputs.pr_context).ciToolchain.runners.macos && fromJSON(inputs.pr_context).ciToolchain.parallel.macos || fromJSON(inputs.pr_context).ciToolchain.parallel.default')
+    const matrixParallel = expression('fromJSON(inputs.pr_context).ciToolchain.parallel.macos')
     const runnerParallel = expression('inputs.runs_on == fromJSON(inputs.pr_context).ciToolchain.runners.macos && fromJSON(inputs.pr_context).ciToolchain.parallel.macos || fromJSON(inputs.pr_context).ciToolchain.parallel.default')
     const quality = readWorkflowFixture('validate-ci.yml') as { jobs: Record<string, WorkflowJob> }
     const qualityPlatform = readWorkflowFixture('reusable-quality-platform.yml') as { jobs: Record<string, WorkflowJob> }
     const e2e = readWorkflowFixture('validate-ci-e2e.yml') as { jobs: Record<string, WorkflowJob> }
     const miniappPlatform = readWorkflowFixture('reusable-miniapp-platform.yml') as { jobs: Record<string, WorkflowJob> }
 
-    expect(quality.jobs.build?.strategy?.['max-parallel']).toBe(macosParallel)
+    expect(quality.jobs.build?.strategy?.['max-parallel']).toBe(matrixParallel)
     expect(qualityPlatform.jobs.coverage?.strategy?.['max-parallel']).toBe(runnerParallel)
-    expect(e2e.jobs['miniapp-platform']?.strategy?.['max-parallel']).toBe(macosParallel)
-    expect(e2e.jobs['shared-compiler-hosts']?.strategy?.['max-parallel']).toBe(macosParallel)
+    expect(e2e.jobs['miniapp-platform']?.strategy?.['max-parallel']).toBe(matrixParallel)
+    expect(e2e.jobs['shared-compiler-hosts']?.strategy?.['max-parallel']).toBe(matrixParallel)
     expect(miniappPlatform.jobs.miniapp?.strategy?.['max-parallel']).toBe(runnerParallel)
   })
 

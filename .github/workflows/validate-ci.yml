@@ -23,7 +23,7 @@ jobs:
     name: Build and Test (${{ matrix.os }} / Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
-      max-parallel: ${{ matrix.os == fromJSON(inputs.pr_context).ciToolchain.runners.macos && fromJSON(inputs.pr_context).ciToolchain.parallel.macos || fromJSON(inputs.pr_context).ciToolchain.parallel.default }}
+      max-parallel: ${{ fromJSON(inputs.pr_context).ciToolchain.parallel.macos }}
       matrix:
         include: ${{ fromJSON(inputs.pr_context).ciToolchain.matrices.quality }}
     uses: ./.github/workflows/reusable-quality-platform.yml
