@@ -40,7 +40,7 @@ describe('scaffold toolchain selection', () => {
 
   it('pins Vite+ core consistently for direct and transitive consumers', async () => {
     const { root, pkg } = await generate(TemplateName.default, 'vite-plus')
-    const workspace = parse(await fs.readFile(path.join(root, 'pnpm-workspace.yaml'), 'utf8')) as { overrides: Record<string, string>, allowBuilds: Record<string, boolean>, peerDependencyRules: { allowedVersions: Record<string, string> } }
+    const workspace = parse(await fs.readFile(path.join(root, 'pnpm-workspace.yaml'), 'utf8')) as { overrides: Record<string, string>, allowBuilds: Record<string, boolean> }
     expect(pkg.scripts?.dev).toBe('vp dev')
     expect(pkg.scripts?.build).toBe('vp build')
     const version = pkg.devDependencies?.['vite-plus']
@@ -56,10 +56,11 @@ describe('scaffold toolchain selection', () => {
     expect(pkg.overrides?.['@vitest/browser']).toBe('5.1.2')
     expect(pkg.overrides?.['@vitest/browser-playwright']).toBe('5.1.2')
     expect(pkg.overrides?.['@vitest/mocker']).toBe('5.1.2')
-    expect(workspace.peerDependencyRules.allowedVersions).toEqual({
-      'vite': '8.4.4000',
-      '@vitest/browser-playwright': '5.1.2',
-    })
+    expect(workspace).not.toHaveProperty('peerDependencyRules')
+    expect(workspace.overrides['vite:peer']).toBe('8.4.4000')
+    expect(workspace.overrides['@vitest/browser-playwright:peer']).toBe('5.1.2')
+    expect(pkg.overrides).not.toHaveProperty('vite:peer')
+    expect(pkg.overrides).not.toHaveProperty('@vitest/browser-playwright:peer')
     expect(workspace.allowBuilds.rolldown).toBe(true)
     expect(pkg.engines?.node).toBe('^24.22.1 || >=26.12.1')
     expect(await fs.readFile(path.join(root, 'vite.config.ts'), 'utf8')).toContain('from \'vite-plus\'')
@@ -129,17 +130,19 @@ describe('scaffold toolchain selection', () => {
     ].join('\n')
     const vitestPackagesConfigured = `${runnerConfigured}${vitestOverrides}\n`
     await fs.writeFile(workspaceFile, vitestPackagesConfigured)
-    await expect(createProject(target, TemplateName.default, { toolchain: 'vite-plus' })).rejects.toThrow('peerDependencyRules.allowedVersions.vite')
+    await expect(createProject(target, TemplateName.default, { toolchain: 'vite-plus' })).rejects.toThrow('overrides.vite:peer')
     expect(await fs.pathExists(target)).toBe(false)
-    const peerPolicy = 'peerDependencyRules:\n  allowedVersions:\n    vite: '
-    await fs.writeFile(workspaceFile, `${vitestPackagesConfigured}${peerPolicy}^7.0.0\n`)
-    await expect(createProject(target, TemplateName.default, { toolchain: 'vite-plus' })).rejects.toThrow('peerDependencyRules.allowedVersions.vite')
+    await fs.writeFile(workspaceFile, `${vitestPackagesConfigured}  'vite:peer': ^7.0.0\n`)
+    await expect(createProject(target, TemplateName.default, { toolchain: 'vite-plus' })).rejects.toThrow('overrides.vite:peer')
     expect(await fs.pathExists(target)).toBe(false)
-    const vitePeerConfigured = `${vitestPackagesConfigured}${peerPolicy}8.4.4000 || ^8.0.0\n`
+    const vitePeerConfigured = `${vitestPackagesConfigured}  'vite:peer': 8.4.4000 || ^8.0.0\n`
     await fs.writeFile(workspaceFile, vitePeerConfigured)
-    await expect(createProject(target, TemplateName.default, { toolchain: 'vite-plus' })).rejects.toThrow('peerDependencyRules.allowedVersions.@vitest/browser-playwright')
+    await expect(createProject(target, TemplateName.default, { toolchain: 'vite-plus' })).rejects.toThrow('overrides.@vitest/browser-playwright:peer')
     expect(await fs.pathExists(target)).toBe(false)
-    const configured = `${vitePeerConfigured.trimEnd()}\n    '@vitest/browser-playwright': 5.1.2\n`
+    await fs.writeFile(workspaceFile, `${vitePeerConfigured}  '@vitest/browser-playwright:peer': 5.1.1\n`)
+    await expect(createProject(target, TemplateName.default, { toolchain: 'vite-plus' })).rejects.toThrow('overrides.@vitest/browser-playwright:peer')
+    expect(await fs.pathExists(target)).toBe(false)
+    const configured = `${vitePeerConfigured}  '@vitest/browser-playwright:peer': ^5.1.0\n`
     await fs.writeFile(workspaceFile, configured)
     await createProject(target, TemplateName.default, { toolchain: 'vite-plus' })
     expect(await fs.readFile(workspaceFile, 'utf8')).toBe(configured)

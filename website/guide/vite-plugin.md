@@ -44,7 +44,9 @@ vite dev
 
 **用脚手架新建独立项目时**，运行 `pnpm create weapp-vite my-app wevu --toolchain=vite-plus`。脚手架会自动写入 `package.json` 和 `pnpm-workspace.yaml` 的 `overrides`，并接入 `@weapp-vite/oxlint` 与 `@weapp-vite/oxfmt`。生成后可直接安装依赖。
 
-**往已有 pnpm workspace 添加成员时**，先在工作区外用同一版本的脚手架和 `--toolchain=vite-plus` 生成一个独立项目。以生成项目的 `pnpm-workspace.yaml` 为准，把 Vite+ 相关的 `overrides` 和 `peerDependencyRules.allowedVersions` 条目按需合并到已有工作区的根配置，保留其他设置。脚手架会在复制模板前校验根配置。
+**往已有 pnpm workspace 添加成员时**，先在工作区外用同一版本的脚手架和 `--toolchain=vite-plus` 生成一个独立项目。把生成的 `pnpm-workspace.yaml` 中与 Vite+ 相关的 `overrides` 合并到工作区根配置，保留其他设置。脚手架会在复制模板前校验根配置，不会改写上级工作区。
+
+如果之前使用 `peerDependencyRules.allowedVersions`，将其中的 `vite` 和 `@vitest/browser-playwright` 迁移到 `overrides` 下的 `vite:peer` 和 `@vitest/browser-playwright:peer`。两个范围分别要包含生成项目指定的 Vite+ core 和 Vitest 版本。保留普通的 `vite` 别名和测试包版本覆盖，`:peer` 条目只写入 `pnpm-workspace.yaml`。
 
 **手动接入 Vite+ 时**，将 `defineConfig` 改为从 `vite-plus` 导入，然后使用 `vp build` / `vp dev`。参考脚手架生成的独立 Vite+ 项目，从 `package.json` 核对依赖版本和 `engines.node`，并按包管理器合并生成的 npm 或 pnpm 配置。Vite override 让 weapp-vite 解析到与宿主配套的 core，Vitest override 让项目里的测试依赖与 `vp test` 使用同一版本。
 
