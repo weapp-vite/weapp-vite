@@ -1,5 +1,67 @@
 # create-weapp-vite
 
+## 3.10.0
+
+### Minor Changes
+
+- feat(wevu): 优化 computed 派生通知并清理嵌套 effect
+
+  为 `computed()` 增加可选的 `equals` 比较器。配置比较器后，依赖变化会先重新计算结果，仅在结果变化时通知消费者；Options API 的 computed 绑定默认使用 `Object.is`，减少无效组件刷新和 `setData` 调度。
+
+  在 effect 执行期间创建的嵌套 effect 现在归属当前父 effect。父 effect 重跑或停止时，上一轮创建的嵌套 effect 会被清理，避免动态分支留下残余订阅。
+
+### Patch Changes
+
+- chore(create-weapp-vite): 新项目使用最新版 ESLint 和 Stylelint 配置。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, @wot-ui/ui, ai, axios, lru-cache, magic-string, oxc-parser, shiki, ts-morph。命名 catalog 变更键：无。
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @weapp-vite/ast：dependencies.@oxc-project/types
+  - @weapp-vite/ast-native：devDependencies.@napi-rs/cli
+  - create-weapp-vite：dependencies.@inquirer/prompts、devDependencies.oxfmt
+  - weapp-vite：dependencies.@vercel/detect-agent
+
+- fix(watch): 修复轮询 watcher 启动后首次保存可能丢失的问题
+
+  宿主 watcher 返回前等待轮询采样、事件节流和写入稳定窗口结束，避免高负载环境下紧随启动的首次保存被吞掉。
+
+- fix(weapp-vite): 按最近安装包边界解析 wevu 运行时路径，避免把其他包误判为 wevu。
+
+  同步提升 `create-weapp-vite` 补丁版本，使脚手架发行版本与此修复保持一致。
+
+- fix(mcp): 补全工具注解、输出契约、截图图像块与资源错误协议
+
+  - 为 `@weapp-vite/mcp` 与 `weapp-ide-cli` 注册的全部 MCP 工具补全 `annotations`（`readOnlyHint` / `destructiveHint` / `idempotentHint` / `openWorldHint`）与宽松 `outputSchema`
+  - 任意 `wx`、页面及组件方法调用和项目验收命令声明外部访问能力，截图及对比工具声明覆盖已有输出文件的风险
+  - `weapp_devtools_capture` 返回标准 `image` 内容块与元数据文本摘要，同时保留原有 `structuredContent.result` 兼容结构
+  - `source-template` 资源模板读取失败时改为抛出标准 MCP 协议错误，不再返回普通错误文本
+  - `wv mcp init claude-code` 命令型配置显式补齐 `type: "stdio"`
+  - 修复 Stable 2.02.2612010 搭配基础库 3.18.3 时组件方法调用丢失实例上下文的问题
+
+- fix(react): 静态 tap 按捕获和冒泡阶段分别转发
+
+  静态 WXML 为 tap 捕获和冒泡绑定分别调用阶段转发入口，React root 只派发对应阶段，避免原生组件捕获回调和祖先冒泡回调各自重复分发完整路径。capture-only 与 direct bubble 事件继续分别可达。旧页面实例缺少阶段入口时由静态 root 自动补装，保留已有同名方法。
+
+- fix(weapp-vite): 修复分包异步分析边界、复制共享块路径重写与 componentPlaceholder 校验
+
+  - `@weapp-vite/ast`：`getRequireAsyncLiteralToken` 忽略计算属性 `require[async]`，避免将其误改写为内部异步目标标记。
+  - `@wevu/compiler`：编译 Vue SFC 配置时同步将 `componentPlaceholder` 键名及已声明自定义占位组件名对齐为 kebab-case，与规范化后的 `usingComponents` 保持一致。
+  - `weapp-vite`：
+    - 扩展 `requireAnalysis` 模块过滤至 `.vue` SFC 及 `.mts`/`.cts`/`.mjs`/`.cjs`/`.tsx`/`.jsx`（并跳过虚拟模块与非脚本子请求），防止跨分包异步代码在 `.vue`/`.mts` 中漏转或泄漏至主包；
+    - 支持改写 `sharedStrategy: 'duplicate'` 复制/本地化生成的 `.js` `OutputAsset` 中的 `require.async` 目标标记并同步组合 `.map` 源码映射，同时让 classic HMR 局部发布保留此类异步目标依赖；
+    - 在 `weapp` 平台输出最终 JSON 时新增非阻断 `componentPlaceholder` 静态校验警告，并收紧 `wv analyze` 的占位覆盖判定口径。
+
+- fix(release): 同步脚手架发布版本与 `weapp-vite`、`wevu` 的本次补丁发布，保持生成项目依赖范围一致。
+
+- Updated dependencies:
+  - @weapp-core/init@6.1.11
+  - @weapp-core/logger@3.2.11
+  - @weapp-core/shared@3.6.3
+  - @weapp-vite/language-service@0.1.12
+
 ## 3.9.1
 
 ### Patch Changes

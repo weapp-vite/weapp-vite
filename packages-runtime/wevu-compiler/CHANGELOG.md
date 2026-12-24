@@ -1,5 +1,39 @@
 # @wevu/compiler
 
+## 7.16.0
+
+### Patch Changes
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, @wot-ui/ui, ai, axios, lru-cache, magic-string, oxc-parser, shiki, ts-morph。命名 catalog 变更键：无。
+
+- fix(constants): 同步公开事件阶段常量的依赖版本
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @weapp-vite/ast：dependencies.@oxc-project/types
+  - @weapp-vite/ast-native：devDependencies.@napi-rs/cli
+  - create-weapp-vite：dependencies.@inquirer/prompts、devDependencies.oxfmt
+  - weapp-vite：dependencies.@vercel/detect-agent
+
+- feat(compiler): 为显式启用微信 Skyline 的页面提示 navigator 直接包含 view 或 button 的风险
+
+- fix(weapp-vite): 修复分包异步分析边界、复制共享块路径重写与 componentPlaceholder 校验
+
+  - `@weapp-vite/ast`：`getRequireAsyncLiteralToken` 忽略计算属性 `require[async]`，避免将其误改写为内部异步目标标记。
+  - `@wevu/compiler`：编译 Vue SFC 配置时同步将 `componentPlaceholder` 键名及已声明自定义占位组件名对齐为 kebab-case，与规范化后的 `usingComponents` 保持一致。
+  - `weapp-vite`：
+    - 扩展 `requireAnalysis` 模块过滤至 `.vue` SFC 及 `.mts`/`.cts`/`.mjs`/`.cjs`/`.tsx`/`.jsx`（并跳过虚拟模块与非脚本子请求），防止跨分包异步代码在 `.vue`/`.mts` 中漏转或泄漏至主包；
+    - 支持改写 `sharedStrategy: 'duplicate'` 复制/本地化生成的 `.js` `OutputAsset` 中的 `require.async` 目标标记并同步组合 `.map` 源码映射，同时让 classic HMR 局部发布保留此类异步目标依赖；
+    - 在 `weapp` 平台输出最终 JSON 时新增非阻断 `componentPlaceholder` 静态校验警告，并收紧 `wv analyze` 的占位覆盖判定口径。
+
+- Updated dependencies:
+  - @weapp-core/constants@0.6.7
+  - @weapp-core/shared@3.6.3
+  - @weapp-vite/ast@7.16.0
+  - @weapp-vite/wxml@0.0.9
+  - rolldown-require@2.1.11
+
 ## 7.15.0
 
 ### Patch Changes
