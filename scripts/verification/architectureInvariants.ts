@@ -43,13 +43,20 @@ function toPosixRelative(root: string, absolutePath: string): string {
   return path.relative(root, absolutePath).split(path.sep).join('/')
 }
 
+function isEnoentError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ENOENT'
+}
+
 async function walkFiles(dir: string, predicate: (entryName: string) => boolean): Promise<string[]> {
   let entries
   try {
     entries = await readdir(dir, { withFileTypes: true })
   }
-  catch {
-    return []
+  catch (error) {
+    if (isEnoentError(error)) {
+      return []
+    }
+    throw error
   }
 
   const results: string[] = []
@@ -84,7 +91,10 @@ async function checkNativeManifestCoverage(root: string): Promise<ArchitectureIn
   try {
     rawManifest = await readFile(manifestPath, 'utf8')
   }
-  catch {
+  catch (error) {
+    if (!isEnoentError(error)) {
+      throw error
+    }
     if (diskTestFiles.length > 0) {
       return [{
         rule: 'native-manifest-coverage',
@@ -131,21 +141,41 @@ async function checkTlaModelRegistration(root: string): Promise<ArchitectureInva
     walkFiles(path.join(root, 'packages-runtime'), name => name.endsWith('.tla.ts')),
   ])).flat()
 
-  let reviewedRaw: string
-  let semanticsRaw: string
-  try {
-    ;[reviewedRaw, semanticsRaw] = await Promise.all([
-      readFile(path.join(root, reviewedRel), 'utf8'),
-      readFile(path.join(root, semanticsRel), 'utf8'),
-    ])
+  async function readOptionalRegistry(relPath: string): Promise<string | null> {
+    try {
+      return await readFile(path.join(root, relPath), 'utf8')
+    }
+    catch (error) {
+      if (isEnoentError(error)) {
+        return null
+      }
+      throw error
+    }
   }
-  catch {
-    if (modelFiles.length > 0) {
-      return [{
-        rule: 'tla-model-registration',
-        file: reviewedRel,
-        message: `检测到 ${modelFiles.length} 个 TLA 模型，但缺少 ${reviewedRel} 或 ${semanticsRel}`,
-      }]
+
+  const [reviewedRaw, semanticsRaw] = await Promise.all([
+    readOptionalRegistry(reviewedRel),
+    readOptionalRegistry(semanticsRel),
+  ])
+
+  if (reviewedRaw === null || semanticsRaw === null) {
+    if (modelFiles.length > 0 || reviewedRaw !== null || semanticsRaw !== null) {
+      const missing: ArchitectureInvariantViolation[] = []
+      if (reviewedRaw === null) {
+        missing.push({
+          rule: 'tla-model-registration',
+          file: reviewedRel,
+          message: `缺少 TLA 审查清单 ${reviewedRel}`,
+        })
+      }
+      if (semanticsRaw === null) {
+        missing.push({
+          rule: 'tla-model-registration',
+          file: semanticsRel,
+          message: `缺少 TLA 语义基线 ${semanticsRel}`,
+        })
+      }
+      return missing
     }
     return []
   }
