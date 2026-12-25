@@ -246,7 +246,9 @@ describe('macOS routing and runner boundary', () => {
   it('treats a completed source run before dispatch as a clean no-op', () => {
     expect(sourceRunEndedBeforeMacosDispatch({ status: 'completed', run_attempt: 1 }, 1)).toBe(true)
     expect(sourceRunEndedBeforeMacosDispatch({ status: 'in_progress', run_attempt: 1 }, 1)).toBe(false)
-    expect(() => sourceRunEndedBeforeMacosDispatch({ status: 'completed', run_attempt: 2 }, 1)).toThrow('Source run attempt changed before macOS dispatch')
+    expect(sourceRunEndedBeforeMacosDispatch({ status: 'in_progress', run_attempt: 2 }, 1)).toBe(true)
+    expect(() => sourceRunEndedBeforeMacosDispatch({ status: 'completed', run_attempt: 1 }, 2)).toThrow('Invalid source run attempt')
+    expect(() => sourceRunEndedBeforeMacosDispatch({ status: 'completed' }, 1)).toThrow('Invalid source run attempt')
   })
 
   it('requires the single selected lane to complete successfully', () => {
@@ -475,8 +477,16 @@ describe('macOS routing and runner boundary', () => {
   })
 })
 
-it.each(['sonofmagic', 'external-contributor'])('dispatches one GitHub-hosted ARM64 lane for %s through the real controller CLI', async (author) => {
-  const { get, context } = fixture(author)
+it.each([
+  ['sonofmagic', false],
+  ['external-contributor', false],
+  ['sonofmagic', true],
+])('dispatches only required workers through the controller CLI for %s (direct smoke: %s)', async (author, inline) => {
+  const { get, context, state } = fixture(author)
+  if (inline) {
+    context.macosExecution = 'direct-smoke'
+    state.source.pull_requests = [{ ...state.pull, head: { ...state.pull.head, sha: sha('f') } }]
+  }
   const directory = await mkdtemp(path.join(tmpdir(), 'macos-controller-test-'))
   const dispatched = []
   const cancelled = []
@@ -534,9 +544,11 @@ it.each(['sonofmagic', 'external-contributor'])('dispatches one GitHub-hosted AR
       env: { ...process.env, GITHUB_REPOSITORY: repository, GITHUB_TOKEN: 'test', GITHUB_API_URL: baseUrl, GITHUB_RUN_ID: '789', GITHUB_EVENT_PATH: event, GITHUB_STEP_SUMMARY: path.join(directory, 'summary.md') },
       timeout: 10_000,
     })
-    expect(dispatched).toEqual(['hosted'])
+    expect(dispatched).toEqual(inline ? [] : ['hosted'])
     expect(cancelled).toEqual([])
-    expect(await readFile(path.join(directory, 'summary.md'), 'utf8')).toContain('[hosted]')
+    if (!inline) {
+      expect(await readFile(path.join(directory, 'summary.md'), 'utf8')).toContain('[hosted]')
+    }
   }
   finally {
     await new Promise(resolve => server.close(resolve))

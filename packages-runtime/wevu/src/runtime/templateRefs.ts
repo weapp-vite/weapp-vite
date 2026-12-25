@@ -231,9 +231,17 @@ function runTemplateRefBatch(batch: TemplateRefBatch) {
       return
     }
 
+    // Web 的节点查询可直接取得 DOM，其他宿主仍通过矩形查询判断节点是否存在。
+    const webHost = (target as { $el?: { addEventListener?: unknown } }).$el
+    const webNodes = typeof webHost?.addEventListener === 'function'
     for (const binding of nodeBindings) {
       const nodesRef = binding.inFor ? query.selectAll(binding.selector) : query.select(binding.selector)
-      nodesRef.boundingClientRect()
+      if (webNodes && typeof nodesRef.node === 'function') {
+        nodesRef.node()
+      }
+      else {
+        nodesRef.boundingClientRect()
+      }
     }
 
     query.exec((res) => {

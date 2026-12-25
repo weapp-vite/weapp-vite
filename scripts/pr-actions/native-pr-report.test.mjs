@@ -180,6 +180,25 @@ describe('native PR completion reporting', () => {
     expect(state.writes).toHaveLength(0)
   })
 
+  it('does not mix retained context with a later failed-jobs rerun', async () => {
+    const { state, options } = fixture()
+    options.request.mockResolvedValueOnce(structuredClone(options.run))
+    options.run.run_attempt = 3
+    expect(await publishNativePrReport(options)).toEqual({ published: false, reason: 'stale-attempt' })
+    expect(state.writes).toHaveLength(0)
+    expect(options.request).toHaveBeenCalledExactlyOnceWith('/actions/runs/123/attempts/1')
+    expect(options.readArtifact).not.toHaveBeenCalled()
+  })
+
+  it.each([{ runAttempt: 4 }, { runAttempt: 0 }, { runId: '456' }, { headSha: 'f'.repeat(40) }])('rejects invalid rerun context %j', async (change) => {
+    const { state, options } = fixture()
+    options.request.mockResolvedValueOnce(structuredClone(options.run))
+    options.run.run_attempt = 3
+    Object.assign(options.context, change)
+    await expect(publishNativePrReport(options)).rejects.toThrow()
+    expect(state.writes).toHaveLength(0)
+  })
+
   it('does not publish an unassociated fork artifact even when all live evidence matches', async () => {
     const { state, options } = fixture()
     options.run.pull_requests = []

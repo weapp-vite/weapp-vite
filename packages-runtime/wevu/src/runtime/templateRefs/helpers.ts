@@ -292,6 +292,7 @@ function createTemplateRefWrapper(
   target: InternalRuntimeState,
   selector: string,
   options: { multiple: boolean, index?: number },
+  result?: unknown,
 ) {
   const wrapper = {
     selector,
@@ -307,6 +308,10 @@ function createTemplateRefWrapper(
     node: (cb?: (value: any) => void) => {
       return runQuery(target, selector, options, ref => ref.node(), cb)
     },
+  }
+  const node = (result as { node?: { addEventListener?: unknown } } | null)?.node
+  if (typeof node?.addEventListener === 'function') {
+    Object.defineProperty(wrapper, '$el', { value: node })
   }
   return markNoSetData(wrapper)
 }
@@ -358,11 +363,11 @@ export function buildTemplateRefValue(
 ) {
   if (binding.inFor) {
     const items = Array.isArray(result) ? result : []
-    const wrappers = items.map((_, index) => createTemplateRefWrapper(target, binding.selector, { multiple: true, index }))
+    const wrappers = items.map((item, index) => createTemplateRefWrapper(target, binding.selector, { multiple: true, index }, item))
     return markNoSetData(wrappers)
   }
   if (!result) {
     return null
   }
-  return createTemplateRefWrapper(target, binding.selector, { multiple: false })
+  return createTemplateRefWrapper(target, binding.selector, { multiple: false }, result)
 }

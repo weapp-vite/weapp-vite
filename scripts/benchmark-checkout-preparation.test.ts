@@ -95,6 +95,8 @@ it('prepares transitive runtime workspace imports used by the driver without bui
     execa('pnpm', [...command.args.slice(0, -2), 'list', '--depth', '-1', '--json'], { cwd }),
     execa('pnpm', ['-r', 'list', '--depth', '-1', '--json'], { cwd }),
     collectRuntimeImports([
+      '../e2e/scripts/run-e2e-commands.ts',
+      './e2eNativeTools/build.ts',
       './benchmark-templates-hmr.ts',
       './compare-templates-performance.ts',
       './performanceGate/full.ts',

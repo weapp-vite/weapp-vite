@@ -58,8 +58,8 @@ export function controllerWaitOutcome(runs, id, attempt) {
 
 /** 源运行在派发 macOS 前结束时，控制器无需继续竞速，但仍要核对运行尝试。 */
 export function sourceRunEndedBeforeMacosDispatch(source, attempt) {
-  assert(source.run_attempt === attempt, 'Source run attempt changed before macOS dispatch')
-  return source.status === 'completed'
+  assert(Number.isSafeInteger(source.run_attempt) && source.run_attempt >= attempt, 'Invalid source run attempt before macOS dispatch')
+  return source.run_attempt > attempt || source.status === 'completed'
 }
 
 /** API 的默认分支和运行身份决定权限，artifact 与输入都不能替代服务端事实。 */
@@ -291,10 +291,11 @@ async function main() {
   }
   assert(context && Number(context.runAttempt) === attempt, 'Missing approved PR context')
   assert(String(context.runId) === id, 'PR context source mismatch')
-  const verified = await verifySource(context, api, { reviewers })
+  // 内联 smoke 由源工作流负责。无需派发时不追查可能已被新提交替换的 PR 关联。
   if (!shouldDispatchMacosWorker(context)) {
     return
   }
+  const verified = await verifySource(context, api, { reviewers })
   const lane = 'hosted'
   try {
     await api(`/actions/workflows/${WORKER_WORKFLOW}/dispatches`, 'POST', { ref: verified.repo.default_branch, inputs: { 'source-run-id': id, 'source-run-attempt': String(attempt), lane, 'controller-run-id': env.GITHUB_RUN_ID } })

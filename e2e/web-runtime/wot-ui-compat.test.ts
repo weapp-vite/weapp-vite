@@ -17,6 +17,36 @@ defineComponentLibraryWebSuite({
   suiteName: 'Wot UI 2.5.0 Web 全组件兼容',
   updateBaselinesEnv: 'WOT_UI_UPDATE_BASELINES',
   async verifyRendered(page, scenario) {
+    if (scenario.component === 'wd-password-input') {
+      const host = page.locator('#e2e-component')
+      const input = host.locator('weapp-input input')
+      expect(await input.count()).toBe(0)
+      await host.evaluate((element) => {
+        Reflect.set(element, 'nativeInput', true)
+      })
+      try {
+        await input.waitFor({ state: 'attached', timeout: 5000 })
+        expect(await input.evaluate((element) => {
+          const clipboardData = new DataTransfer()
+          clipboardData.setData('text/plain', '５a6')
+          const paste = new ClipboardEvent('paste', { clipboardData, bubbles: true, composed: true, cancelable: true })
+          element.dispatchEvent(paste)
+          return { handled: paste.defaultPrevented, value: (element as HTMLInputElement).value }
+        })).toEqual({ handled: true, value: '123456' })
+        await input.evaluate((element) => {
+          const field = element as HTMLInputElement
+          field.value = '1234'
+          field.dispatchEvent(new InputEvent('input', { bubbles: true }))
+        })
+      }
+      finally {
+        await host.evaluate((element) => {
+          Reflect.set(element, 'nativeInput', false)
+        })
+        await input.waitFor({ state: 'detached', timeout: 5000 })
+      }
+      return
+    }
     if (scenario.component !== 'wd-qr-code') {
       return
     }

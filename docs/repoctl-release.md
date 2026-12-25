@@ -46,6 +46,10 @@ gh workflow run release.yml --ref main -f mode=publish -f source-sha=<错误输�
 
 repoctl `6.7.3` 已原生按 prepared candidate package 过滤未消费 intents，并修复了检查点文件未变化时的并发分支冲突重试。本仓库移除了此前为此行为维护的 `@icebreakers/monorepo` 补丁。发布恢复继续通过本仓库的公开行为回归验证。
 
+[Release 51512812433](https://github.com/weapp-vite/weapp-vite/actions/runs/51512812433) 在 finalize 写入 checkpoint 时收到 HTTP 409。51 个版本已经在 npm 可见，远端仅登记了 27 条 metadata。后续主线发布因此被未完成批次保护拦截。遇到此类冲突应同时核对远端与进度 artifact，不能根据已发布的包数判断整个批次完成。
+
+核对 registry、provenance、标签和发布产物后，[恢复运行 51713663877](https://github.com/weapp-vite/weapp-vite/actions/runs/51713663877) 以原始来源 `5d739b8bc9e92a738a01ba51d8ce4a64e9c8b076` 恢复，实际上传 0 个包，确认 51 个版本。远端 checkpoint、51 条 metadata 和 Marketplace 均已完成，completion record 为 `6c2862f8a403a2928248d55b1ab36b409f426bdc9f0e22078781e0eda9975b0d`。核实该记录的来源、checkpoint key 和全部包版本后才启动[下一次自动发布](https://github.com/weapp-vite/weapp-vite/actions/runs/51717984662)。
+
 2026-12-21 的 [Release 运行 50753317772](https://github.com/weapp-vite/weapp-vite/actions/runs/50753317772) 在 `verify` 阶段遇到该保护。native addon 构建成功，`repoctl-ci-progress.json` 显示 action 为 `prepare`，`publish` 为 false；失败运行没有进入 release upload。待恢复批次是 `@wevu/echarts@0.1.0`，来源为 `61b864059f8dd17ebda42e5e4251eb2ca0ad5177`。该来源只准备了 ECharts 版本，同时保留了其他包的 46 份待处理 changeset。[恢复运行 50771838539](https://github.com/weapp-vite/weapp-vite/actions/runs/50771838539) 证明旧版 source-recovery 会因这些无关 intent 拒绝运行。后续临时补丁曾按 prepared package 检查待处理 intent；repoctl `6.7.1` 已原生包含此规则，工作区补丁已移除，其余 changeset 仍保留原样。
 
 npmmirror 已从 `afterPublish` 移出。只有 finalize 生成真实 completion record 后，独立 `mirror` job 才下载本次 run 的 `pnpm-publish-summary.json`，通过 `REPO_RELEASE_PUBLISH_SUMMARY` 同步精确包版本。发布摘要 artifact 使用 `npm-publish-progress-<run>` 的稳定名称，重跑 failed jobs 时仍能复用 release job 首次成功上传的摘要。repoctl 的镜像同步有两个 worker，但 `--timeout` 是整个批次共享的截止时间；当前批次约 53 个包需要更长的总预算，因此固定为 900 秒，step 上限为 16 分钟，job 上限为 20 分钟。镜像失败保留逐包警告、task ID 和重试命令，job 失败也不阻塞发布记账、npm 队列或文档部署。需要重试时下载该运行的 `npm-publish-progress-<run>` artifact，再执行：
