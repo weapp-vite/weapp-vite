@@ -365,14 +365,12 @@ async function selectProjectsForRunMode(projects: ProjectCandidate[]) {
     const changedFiles = await readChangedFiles()
     const projectIds = resolveChangedProjectIds(changedFiles, workspaceHmrScope)
     const selected = projects.filter(project => projectIds.has(project.id))
-    if (selected.length) {
-      process.stdout.write(`[workspace-hmr] changed projects: ${selected.map(project => project.id).join(', ')}\n`)
-      return { projects: selected, hasRelevantChanges: true }
-    }
-    if (shouldFallbackToSmokeForChangedFiles(changedFiles)) {
-      const smokeProjects = selectSmokeProjects(projects, workspaceHmrScope)
-      process.stdout.write(`[workspace-hmr] no changed runnable projects detected; falling back to ${workspaceHmrScope} smoke: ${smokeProjects.map(project => project.id).join(', ') || '<none>'}\n`)
-      return { projects: smokeProjects, hasRelevantChanges: true }
+    if (selected.length || shouldFallbackToSmokeForChangedFiles(changedFiles)) {
+      const targets = selected.length ? selected : selectSmokeProjects(projects, workspaceHmrScope)
+      const audited = includeWorkspaceHmrStyleRegression(targets, projects, changedFiles)
+      const reason = selected.length ? 'changed projects' : `no changed runnable projects detected; falling back to ${workspaceHmrScope} smoke`
+      process.stdout.write(`[workspace-hmr] ${reason}: ${audited.map(project => project.id).join(', ') || '<none>'}\n`)
+      return { projects: audited, hasRelevantChanges: true }
     }
     const hasRelevantChanges = resolveChangedProjectIds(changedFiles, 'workspace').size > 0
     if (!hasRelevantChanges && !projectFilter) {
@@ -381,6 +379,14 @@ async function selectProjectsForRunMode(projects: ProjectCandidate[]) {
     return { projects: [], hasRelevantChanges }
   }
   return { projects, hasRelevantChanges: true }
+}
+
+// 大型组件库能暴露共享样式图的重复遍历。仅从当前范围已发现的项目中追加，保留原有场景和阈值。
+export function includeWorkspaceHmrStyleRegression<T extends { id: string }>(selected: T[], projects: T[], changedFiles: string[]) {
+  const affectsStyles = changedFiles.some(file => !isWorkspaceHmrIgnoredChange(file)
+    && /^packages\/weapp-vite\/src\/plugins\/(?:css(?:\.ts$|\/)|tailwindcss\/vueStyle\.ts$)/.test(file))
+  const fixture = affectsStyles && projects.find(project => project.id === 'e2e-apps/uview-plus-compat')
+  return fixture && !selected.some(project => project.id === fixture.id) ? [...selected, fixture] : selected
 }
 
 export function shouldFallbackToSmokeForChangedFiles(changedFiles: string[]) {

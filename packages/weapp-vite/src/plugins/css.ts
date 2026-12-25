@@ -45,7 +45,7 @@ import {
 } from './css/shared/sharedStyles'
 import { replaceSharedStyleDependencies } from './css/shared/sourceDependencies'
 import { groupStyleSidecars } from './css/sidecarGrouping'
-import { collectRenderedStyleSources } from './css/styleOwnership'
+import { collectRenderedStyleSources, createRenderedStyleSourceCollector } from './css/styleOwnership'
 import {
   findManagedTailwindcssEntryMarker,
 } from './tailwindcssMarker'
@@ -1016,6 +1016,7 @@ async function generateBundleSharedCss(
     modulePath: string
     sources: Set<string>
   }>()
+  const collectSources = createRenderedStyleSourceCollector(this)
   for (const prepared of preparedOwnerStyles) {
     let group = ownerStyleGroups.get(prepared.normalizedFileName)
     if (!group) {
@@ -1028,7 +1029,7 @@ async function generateBundleSharedCss(
       ownerStyleGroups.set(prepared.normalizedFileName, group)
     }
     group.fragments.push(prepared.processedCss)
-    for (const source of collectRenderedStyleSources(this, prepared.modulePath)) {
+    for (const source of collectSources(prepared.modulePath)) {
       group.sources.add(compilerSourceId(source))
     }
   }

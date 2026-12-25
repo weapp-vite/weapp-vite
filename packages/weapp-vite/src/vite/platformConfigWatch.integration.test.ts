@@ -1,9 +1,10 @@
+import { Buffer } from 'node:buffer'
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createServer } from 'vite'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it } from 'vitest'
 import { weapp } from './index'
 
 let root: string
@@ -37,7 +38,7 @@ async function writeFixture(files: Record<string, string>) {
 }
 
 function start(outDir: string, envDir: string | false) {
-  const publishedApp = vi.fn()
+  const publications: Map<string, string>[] = []
   return createServer({
     root,
     configFile: false,
@@ -58,43 +59,54 @@ function start(outDir: string, envDir: string | false) {
       name: 'observe-platform-app-publication',
       writeBundle: {
         order: 'post',
+        sequential: true,
         handler(_output, bundle) {
-          if (Object.hasOwn(bundle, 'app.json')) {
-            publishedApp()
+          if (!Object.hasOwn(bundle, 'app.json')) {
+            return
           }
+          const assets = new Map<string, string>()
+          for (const item of Object.values(bundle)) {
+            if (item.type === 'asset' && item.fileName.startsWith('workbench/branding/')) {
+              assets.set(item.fileName, Buffer.from(item.source).toString('utf8'))
+            }
+          }
+          publications.push(assets)
         },
       },
     }],
-  }).then(host => ({ host, publishedApp }))
+  }).then(host => ({ host, publications }))
 }
 
 it('returns to idle after a full native snapshot synchronizes assets beside watched source', async () => {
   await writeFixture({ 'config/weapp/branding/logo.png': 'platform logo' })
   const syncRoot = path.join(root, 'src/workbench')
-  const { host, publishedApp } = await start('src/workbench/code', false)
+  const { host, publications } = await start('src/workbench/code', false)
   server = host
   const logo = path.join(syncRoot, 'branding/logo.png')
   const copiedLogo = path.join(syncRoot, 'code/workbench/branding/logo.png')
   expect(await readFile(logo, 'utf8')).toBe('platform logo')
   const neighbor = path.join(syncRoot, 'branding/source.png')
-  await writeFile(neighbor, 'new real source asset')
-  await expect.poll(() => readFile(path.join(syncRoot, 'code/workbench/branding/source.png'), 'utf8')).toBe('new real source asset')
-  await vi.waitFor(() => expect(publishedApp).toHaveBeenCalledTimes(2))
+  // 平台目录和构建目录都在监听范围内。先确认当前编辑进入完整发布，再独立核对落盘结果。
+  async function writeAndVerifyAsset(file: string, content: string) {
+    const asset = `workbench/branding/${path.basename(file)}`
+    const before = publications.length
+    await writeFile(file, content)
+    await expect.poll(() => publications.slice(before).some(snapshot => snapshot.get(asset) === content), {
+      timeout: 5_000,
+      message: `Missing full publication of ${asset} after edit`,
+    }).toBe(true)
+    expect(await readFile(path.join(syncRoot, 'code', asset), 'utf8')).toBe(content)
+  }
+  await writeAndVerifyAsset(neighbor, 'new real source asset')
   // 覆盖轮询、资产合批和输出回流窗口，确认本轮发布后没有自触发的快照。
   await delay(500)
-  expect(publishedApp).toHaveBeenCalledTimes(2)
+  expect(publications).toHaveLength(2)
   await expect(stat(copiedLogo)).rejects.toMatchObject({ code: 'ENOENT' })
 
   await rm(path.join(root, 'config/weapp/branding/logo.png'))
-  await writeFile(neighbor, 'force another full snapshot')
-  await expect.poll(() => stat(logo).then(() => true, (error: NodeJS.ErrnoException) => {
-    if (error.code !== 'ENOENT') {
-      throw error
-    }
-    return false
-  })).toBe(false)
-  await writeFile(logo, 'real source after the generated output is retired')
-  await expect.poll(() => readFile(copiedLogo, 'utf8')).toBe('real source after the generated output is retired')
+  await writeAndVerifyAsset(neighbor, 'force another full snapshot')
+  await expect(stat(logo)).rejects.toMatchObject({ code: 'ENOENT' })
+  await writeAndVerifyAsset(logo, 'real source after the generated output is retired')
 }, 20_000)
 
 it('excludes the preceding command’s platform output from the first asset scan of a new command', async () => {
