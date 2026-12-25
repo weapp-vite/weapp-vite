@@ -6,6 +6,7 @@ import type {
   SelectorQueryTask,
   SelectorTargetDescriptor,
 } from './selectorQueryTypes'
+import { WEVU_TEMPLATE_REF_CLASS_PREFIX } from '@weapp-core/constants'
 import { resolveComponentPublicInstanceTarget } from '../component/publicInstance'
 import { readRuntimeDataset } from '../dataset'
 import { resolveNativeComponentNode } from '../nativeComponents/nodeRegistry'
@@ -122,7 +123,8 @@ function resolveQueryTargets(scope: unknown, target: SelectorTargetDescriptor): 
     return node ? [node] : []
   }
   const scopedTargets = query(root)
-  if (scopedTargets.length > 0) {
+  // 编译器在每个组件内独立编号。条件节点未渲染时不能命中父组件的同名 ref。
+  if (scopedTargets.length > 0 || target.selector.startsWith(`.${WEVU_TEMPLATE_REF_CLASS_PREFIX}`)) {
     return scopedTargets
   }
 

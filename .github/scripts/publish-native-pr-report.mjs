@@ -6,7 +6,7 @@ import { needsSmoke, policy, statusContext } from '../../scripts/performanceGate
 import { request as githubRequest, pages } from '../../scripts/performanceGate/github.mjs'
 import { publishComment } from '../../scripts/performanceGate/publish.mjs'
 import { verifySmoke } from '../../scripts/performanceGate/smokeReport.mjs'
-import { verifyNativePrContext } from './native-pr-identity.mjs'
+import { validateNativeContextShape, validateNativeRunIdentity, verifyNativePrContext } from './native-pr-identity.mjs'
 import { isNativePrRun, nativeRefreshPinsFromRun, validateNativeRefreshRun } from './native-pr-refresh.mjs'
 import { renderFailureComment, renderSuccessComment, upsertComment, validateArtifact } from './upsert-runtime-size-comment.mjs'
 
@@ -68,6 +68,16 @@ export async function publishNativePrReport({ repository, run, context, jobs, re
   validateNativeReportRun(run, repository)
   if (!hasApprovedContext(jobs)) {
     return { published: false, reason: 'unapproved-run' }
+  }
+  // 仅重跑失败任务时，成功的冻结任务仍保留前一次的产物。不能跨轮拼接报告。
+  if (context?.event === 'pull_request' && context.repository === repository && Number(context.runAttempt) < run.run_attempt) {
+    validateNativeContextShape(context)
+    const original = await request(`/actions/runs/${run.id}/attempts/${Number(context.runAttempt)}`)
+    validateNativeRunIdentity(context, original, repository, true)
+    if (original.head_sha !== run.head_sha || original.head_branch !== run.head_branch || original.head_repository?.id !== run.head_repository?.id) {
+      throw new Error('Untrusted native PR rerun identity')
+    }
+    return { published: false, reason: 'stale-attempt' }
   }
   const identity = await verifyNativePrContext(context, run, repository, request)
   if (!identity.valid) {

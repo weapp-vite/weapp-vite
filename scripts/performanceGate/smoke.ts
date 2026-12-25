@@ -5,14 +5,29 @@ import path from 'node:path'
 import process from 'node:process'
 import { collectSide } from './batch'
 import { collectorStop } from './collectorStop'
-import { policy, shards, smokeMetrics } from './contract.mjs'
+import { policy, shards, smokeMetrics, smokeSamplingContract } from './contract.mjs'
 import { discoverManifest } from './manifest'
 import { runCollector } from './process'
 import { verifySmoke } from './smokeReport.mjs'
 
 const output = path.resolve(process.env.TEMPLATES_PERF_REPORT_DIR!)
 await mkdir(output, { recursive: true })
-const report = { schemaVersion: 2, purpose: 'smoke', prNumber: Number(process.env.PERFORMANCE_PR_NUMBER), headSha: process.env.PERFORMANCE_HEAD_SHA, driverSha: process.env.PERFORMANCE_HEAD_SHA, baselineSha: policy.baselineSha, samplingContract: policy.samplingContract, executionPlan: { headOnly: true, metrics: shards.flatMap(smokeMetrics), confirmation: [] }, status: 'incomplete', fullAcceptance: 'not-run', stages: [] as Array<{ shard: string, values: AuditSample[] }>, errors: [] as string[], stop: undefined as CollectorStop | undefined }
+const report = {
+  schemaVersion: 2,
+  purpose: 'smoke',
+  prNumber: Number(process.env.PERFORMANCE_PR_NUMBER),
+  headSha: process.env.PERFORMANCE_HEAD_SHA,
+  driverSha: process.env.PERFORMANCE_HEAD_SHA,
+  baselineSha: policy.baselineSha,
+  samplingContract: smokeSamplingContract,
+  collectorContract: policy.samplingContract,
+  executionPlan: { headOnly: true, metrics: shards.flatMap(smokeMetrics), confirmation: [] },
+  status: 'incomplete',
+  fullAcceptance: 'not-run',
+  stages: [] as Array<{ shard: string, values: AuditSample[] }>,
+  errors: [] as string[],
+  stop: undefined as CollectorStop | undefined,
+}
 const checkpoint = () => writeFile(path.join(output, 'smoke.json'), JSON.stringify(report))
 try {
   await runCollector(process.execPath, ['--import', 'tsx', 'scripts/performanceGate/prepare.ts'], {

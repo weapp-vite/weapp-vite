@@ -9,7 +9,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
 })
 
-async function fixture(options: { legacy?: boolean, stale?: boolean, cancelled?: AbortController } = {}) {
+async function fixture(options: { legacy?: boolean, stale?: boolean, cancelled?: AbortController, graph?: string } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'audit-pull-'))
   roots.push(root)
   const control = { buildId: 'build', token: 'token', url: 'http://localhost/control' }
@@ -42,7 +42,7 @@ async function fixture(options: { legacy?: boolean, stale?: boolean, cancelled?:
       expect(query.get('u')).toBeTruthy()
       expect(query.has('e')).toBe(false)
       expect(query.has('f')).toBe(false)
-      await writeFile(update, `globalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__.receivePayload(${JSON.stringify({ buildId: options.stale ? 'retired' : control.buildId, sessionId: 'audit-session', query: body.query })}, () => { throw new Error('Do not execute patch factories'); });`)
+      await writeFile(update, `globalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__.receivePayload(${JSON.stringify({ buildId: options.stale ? 'retired' : control.buildId, sessionId: 'audit-session', query: body.query })}, () => { ${options.graph ?? ''} throw new Error('Do not execute patch factories'); });`)
       options.cancelled?.abort(new Error('collection cancelled'))
       result = { type: 'payload-published' }
     }
@@ -91,6 +91,21 @@ describe('stateful artifact pull consumption', () => {
     await expect(client.poll(1_000)).rejects.toThrow('another request')
     expect(client.acknowledgedVersion).toBe(0)
     expect(requests.map(body => body.action)).toEqual(['register', 'poll', 'pull'])
+  })
+
+  it('rejects non-static graph arguments inside the payload before reporting execution', async () => {
+    const { client, requests } = await fixture({ graph: '__rolldown_payload__.registerGraph({ ids: getIds() });' })
+    await expect(client.poll(1_000)).rejects.toThrow('Cannot inspect emitted HMR registerGraph metadata')
+    expect(requests.map(body => body.action)).toEqual(['register', 'poll', 'pull'])
+    expect(client.acknowledgedVersion).toBe(0)
+  })
+
+  it('ignores graph text in strings and accepts static graphs inside the same payload', async () => {
+    const { client, requests } = await fixture({
+      graph: `const text = "a.registerGraph({ ids: getIds() })"; __rolldown_payload__.registerGraph({ ids: ['page.js'], nums: [1], localCount: 1, edges: [[]], epoch: 17 });`,
+    })
+    await client.poll(1_000)
+    expect(requests.map(body => body.action)).toEqual(['register', 'poll', 'pull', 'payload-executed', 'release'])
   })
 
   it('preserves cancellation without advancing or confirming late publication', async () => {

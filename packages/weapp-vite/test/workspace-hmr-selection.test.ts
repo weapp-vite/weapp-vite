@@ -5,6 +5,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   collectWorkspaceHmrTopSlowScenarios,
+  includeWorkspaceHmrStyleRegression,
   isAuditableScriptEntry,
   readWorkspaceHmrPollingMode,
   readWorkspaceHmrScope,
@@ -287,6 +288,19 @@ describe('workspace HMR changed-file selection', () => {
       'templates/weapp-vite-template',
       'e2e-apps/base',
     ])
+  })
+
+  it('adds the component library to style graph changes while respecting discovery and existing targets', () => {
+    const base = { id: 'e2e-apps/base' }
+    const library = { id: 'e2e-apps/uview-plus-compat' }
+    const projects = [base, library]
+    const changes = ['packages/weapp-vite/src/plugins/css/styleOwnership.ts']
+    expect(includeWorkspaceHmrStyleRegression([base], projects, changes)).toEqual(projects)
+    expect(includeWorkspaceHmrStyleRegression(projects, projects, changes)).toEqual(projects)
+    expect(includeWorkspaceHmrStyleRegression([base], [base], changes)).toEqual([base])
+    expect(includeWorkspaceHmrStyleRegression([base], projects, ['packages/weapp-vite/src/plugins/css/styleOwnership.test.ts'])).toEqual([base])
+    expect(includeWorkspaceHmrStyleRegression([base], projects, ['packages/weapp-vite/src/plugins/css.ts'])).toEqual(projects)
+    expect(includeWorkspaceHmrStyleRegression([base], projects, ['packages/weapp-vite/src/plugins/tailwindcss/vueStyle.ts'])).toEqual(projects)
   })
 
   it('skips smoke fallback for test-only changes without runnable project impact', () => {

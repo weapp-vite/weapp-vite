@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
+import { createBenchmarkRunnerPreparationCommand } from '../benchmark-checkout-preparation'
 import { expression, frozenWorkflowText, readWorkflowFixture } from '../workflowFixture.mjs'
 
 const root = path.resolve(import.meta.dirname, '../..')
@@ -93,7 +94,15 @@ describe('performance reporting workflows', () => {
     const buildIndex = steps.findIndex(step => step.name === 'Build trusted Windows E2E cleanup tool')
     const collectIndex = steps.findIndex(step => step.name === 'Collect paired shard')
     expect(installIndex).toBeGreaterThanOrEqual(0)
-    expect(buildIndex).toBeGreaterThan(installIndex)
+    const prepareIndex = steps.findIndex(step => step.name === 'Prepare trusted Windows driver dependencies')
+    const { command, args } = createBenchmarkRunnerPreparationCommand()
+    expect(prepareIndex).toBeGreaterThan(installIndex)
+    expect(steps[prepareIndex]).toMatchObject({
+      'if': 'runner.os == \'Windows\'',
+      'working-directory': 'driver',
+      'run': [command, ...args.slice(0, -1), 'run', 'build', '--no-dts'].join(' '),
+    })
+    expect(buildIndex).toBeGreaterThan(prepareIndex)
     expect(buildIndex).toBeLessThan(collectIndex)
     expect(steps[buildIndex]).toEqual({
       'name': 'Build trusted Windows E2E cleanup tool',

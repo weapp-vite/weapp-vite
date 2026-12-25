@@ -52,6 +52,36 @@ describe('runtime: template refs', () => {
     expect(() => useTemplateRef('   ')).toThrow('useTemplateRef() 需要传入有效的模板 ref 名称')
   })
 
+  it('binds each Web node ref to its own DOM target without exposing it in data', () => {
+    const nodes = [new EventTarget(), new EventTarget()]
+    const node = vi.fn()
+    const boundingClientRect = vi.fn()
+    const instance: any = {
+      $el: new EventTarget(),
+      [WEVU_READY_CALLED_KEY]: true,
+      __wevu: { state: {}, proxy: {} },
+      createSelectorQuery: () => ({
+        select: () => ({ node, boundingClientRect }),
+        selectAll: () => ({ node, boundingClientRect }),
+        exec: (done: (values: unknown[]) => void) => done([{ node: nodes[0] }, nodes.map(node => ({ node })), null]),
+      }),
+      __wevuTemplateRefs: [
+        { selector: '.one', name: 'one' },
+        { selector: '.many', name: 'many', inFor: true },
+        { selector: '.gone', name: 'gone' },
+      ],
+    }
+    updateTemplateRefs(instance)
+    const refs = instance.__wevu.state.$refs
+    expect(node).toHaveBeenCalledTimes(3)
+    expect(boundingClientRect).not.toHaveBeenCalled()
+    expect(refs.one.$el).toBe(nodes[0])
+    expect(refs.many[1].$el).toBe(nodes[1])
+    expect(refs.gone).toBeNull()
+    expect(Object.keys(refs.one)).not.toContain('$el')
+    expect(refs.one.boundingClientRect).toBeTypeOf('function')
+  })
+
   it('useTemplateRef caches refs and syncs with template updates', async () => {
     const resolver: QueryResolver = (selector) => {
       if (selector === '.single') {
@@ -85,6 +115,7 @@ describe('runtime: template refs', () => {
     const refs = instance.__wevu.state.$refs
     expect(refs.single).toBe(singleRef.value)
     expect(singleRef.value?.selector).toBe('.single')
+    expect(singleRef.value).not.toHaveProperty('$el')
     expect(Array.isArray(listRef.value)).toBe(true)
     expect((listRef.value as any[]).length).toBe(2)
     expect((listRef.value as any[])[0].selector).toBe('.list')

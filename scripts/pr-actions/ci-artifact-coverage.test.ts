@@ -90,6 +90,7 @@ describe('CI artifact coverage', () => {
     }
     const consumers = [
       ['miniapp-platform-build-gate', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-weapp-build'],
+      ['web-component-behavior-pr', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-weapp-build'],
       ['web-project-builds', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-weapp-build'],
       ['web-browser-smoke', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-weapp-build'],
       ['workspace-hmr-pr', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-weapp-build'],
@@ -107,6 +108,24 @@ describe('CI artifact coverage', () => {
       }
       expect(job.with?.build_command, jobName).toBeUndefined()
     }
+  })
+
+  it('runs both component libraries on ordinary PRs even when macOS only builds', async () => {
+    const { jobs } = await readWorkflow('validate-ci-e2e.yml')
+    const job = jobs['web-component-behavior-pr']
+    expect(job.if).toContain('fromJSON(inputs.pr_context).isPr')
+    expect(job.if).toContain('fromJSON(inputs.pr_context).platformLane == \'non-macos\'')
+    expect(job.if).toContain('(!inputs.hmr-diagnostic || inputs.hmr-diagnostic == \'full\')')
+    expect(job.with).toMatchObject({
+      runs_on: 'ubuntu-latest',
+      install_playwright: true,
+      playwright_browsers: 'chromium',
+    })
+    const behavior = '逐页完成移动与桌面行为断言'
+    expect(job.with?.main_command).toBe(`pnpm exec vitest run -c e2e/vitest.e2e.web.config.ts e2e/web-runtime/wot-ui-compat.test.ts e2e/web-runtime/uview-plus-compat.test.ts -t ${behavior}`)
+    const suite = await readFile(new URL('../../e2e/component-library/webSuite.ts', import.meta.url), 'utf8')
+    expect(suite).toContain(`it('${behavior}'`)
+    expect(jobs['web-e2e-baseline-full'].with?.main_command).toBe('pnpm e2e:web')
   })
 
   it('requires every artifact consumer to wait for a successful producer', async () => {

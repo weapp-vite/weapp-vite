@@ -17,7 +17,11 @@ export async function resolveVueStyleSource(
     // 文件删除与无效 SFC 的诊断仍由 Vue loader 负责。
     return
   }
-  const block = parse(source, { filename: request.filename }).descriptor.styles[request.index]
+  if (!source.includes('src')) {
+    return
+  }
+  // 只读取外部样式路径，源映射由实际编译步骤生成。
+  const block = parse(source, { filename: request.filename, sourceMap: false }).descriptor.styles[request.index]
   if (!block?.src) {
     return
   }

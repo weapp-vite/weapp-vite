@@ -60,6 +60,49 @@ it.each((['cleanup-unconfirmed', 'cancelled'] as const).flatMap(reason => (['pre
   }
 })
 
+it('keeps the head-only evidence readable by the base publisher when paired measurement changes', async () => {
+  vi.resetModules()
+  const root = await mkdtemp(path.join(os.tmpdir(), 'smoke-performance-contract-'))
+  const previousExitCode = process.exitCode
+  const headSha = 'a'.repeat(40)
+  try {
+    vi.stubEnv('TEMPLATES_PERF_REPORT_DIR', root)
+    vi.stubEnv('PERFORMANCE_HEAD_SHA', headSha)
+    vi.stubEnv('PERFORMANCE_PR_NUMBER', '7')
+    vi.stubEnv('GITHUB_STEP_SUMMARY', '')
+    mocks.launch.mockImplementation(async () => {
+      await writeFile(path.join(root, 'prepared.json'), JSON.stringify({ optimized: { commit: headSha } }))
+    })
+    mocks.manifest.mockResolvedValue({ templates: policy.templates })
+    mocks.side.mockImplementation(async (_checkout, shard: string) => ({
+      values: smokeMetrics(shard).map((id: string) => ({
+        id,
+        ms: 100,
+        output: { pageCount: 1, configDigest: 'a'.repeat(64), templateDigest: 'b'.repeat(64) },
+      })),
+      errors: [],
+    }))
+    await import('./smoke')
+    const report = JSON.parse(await readFile(path.join(root, 'smoke.json'), 'utf8'))
+    expect(report).toMatchObject({
+      samplingContract: 'paired-v5-runtime-profile',
+      collectorContract: policy.samplingContract,
+      purpose: 'smoke',
+      fullAcceptance: 'not-run',
+      status: 'passed',
+    })
+    expect(mocks.side).toHaveBeenCalledTimes(shards.length)
+    expect(() => verifySmoke(report, headSha)).not.toThrow()
+    expect(() => verifySmoke({ ...report, collectorContract: 'unknown' }, headSha)).toThrow('Invalid smoke')
+    expect(() => verifySmoke({ ...report, fullAcceptance: 'passed' }, headSha)).toThrow('Invalid smoke')
+    expect(() => verifySmoke({ ...report, stages: report.stages.slice(1) }, headSha)).toThrow('Invalid smoke')
+  }
+  finally {
+    process.exitCode = previousExitCode
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 it('does not publish otherwise complete smoke evidence after a collector stop', () => {
   const headSha = 'a'.repeat(40)
   const report = { schemaVersion: 2, purpose: 'smoke', headSha, driverSha: headSha, baselineSha: policy.baselineSha, samplingContract: policy.samplingContract, status: 'passed', fullAcceptance: 'not-run', errors: [], executionPlan: { headOnly: true, confirmation: [], metrics: shards.flatMap(smokeMetrics) }, stages: shards.map(shard => ({ shard, values: smokeMetrics(shard).map((id: string) => ({ id, ms: 100, output: { pageCount: 1, configDigest: 'a'.repeat(64), templateDigest: 'b'.repeat(64) } })) })) }

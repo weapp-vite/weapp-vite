@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { copyFile, lstat, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { copyFile, lstat, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -11,10 +10,6 @@ import { verifyNativeArtifactReceipt } from './nativeAddonPublication/artifactRe
 import { nativeTargets } from './nativeAddonPublication/targets.mjs'
 
 const repositoryRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
-
-function sha256(bytes) {
-  return createHash('sha256').update(bytes).digest('hex')
-}
 
 async function copyRegularFile(source, destination) {
   const stats = await lstat(source)
@@ -36,27 +31,25 @@ export async function prepareNativeArtifacts(sourceRoot, context, options) {
     const artifacts = []
     for (const target of nativeTargets) {
       const packageDirectory = path.join(sourceRoot, ...target.packageDirectory.split('/'))
-      const binaryPath = path.join(packageDirectory, target.binaryName)
       const verificationPackage = path.join(verificationRoot, ...target.packageDirectory.split('/'))
       for (const filename of ['package.json', target.binaryName, 'repoctl-native-artifact.json']) {
         await copyRegularFile(path.join(packageDirectory, filename), path.join(verificationPackage, filename))
       }
-      await verifyNativeArtifactReceipt({
+      const receipt = await verifyNativeArtifactReceipt({
         root: verificationRoot,
         targetId: target.id,
         sourceSha: options.sourceSha,
       })
-      artifacts.push({ target, binaryPath })
+      artifacts.push({ target, binaryPath: path.join(verificationPackage, target.binaryName), sha256: receipt.binary.sha256 })
     }
 
     const files = []
-    for (const { target, binaryPath } of artifacts) {
+    for (const { target, binaryPath, sha256 } of artifacts) {
       const relativePath = path.posix.join(target.packageDirectory, target.binaryName)
-      const bytes = await readFile(binaryPath)
       const destinationPath = path.join(context.directory, ...relativePath.split('/'))
       await mkdir(path.dirname(destinationPath), { recursive: true })
       await copyFile(binaryPath, destinationPath)
-      files.push({ path: relativePath, sha256: sha256(bytes) })
+      files.push({ path: relativePath, sha256 })
     }
     return {
       files,

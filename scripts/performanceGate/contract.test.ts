@@ -23,10 +23,11 @@ it('deduplicates a SHA independently of PR labels, driver SHA and previous verdi
 
 it.each([
   ['paired-v3-profile-capability', '8c2e268703caa99eeb0301ecd6488845a6f168b636fd8b64fc83493d1e6ef923'],
+  ['paired-v5-runtime-profile', '4e5dd000a08a77801039e90ae9ed9962d10d059213d8e03732340ac9d3350275'],
   ['paired-v4-template-consumption', '4b02ed9519e3969e8ff2644f400fef228c218d17a492bda85551068251774290'],
-])('preserves the registered %s identity independently of the runtime-profile contract', (contract, key) => {
+])('preserves the registered %s identity independently of the current contract', (contract, key) => {
   const target = { headSha: 'a'.repeat(40), baselineSha: policy.baselineSha }
-  expect(policy.samplingContract).toBe('paired-v5-runtime-profile')
+  expect(policy.samplingContract).toBe('paired-v6-artifact-inspection')
   expect(targetKey(target, contract)).toBe(key)
   expect(statusContext(target, contract)).toBe(`Performance Nightly / ${key.slice(0, 32)}`)
   expect(targetKey(target)).not.toBe(key)
@@ -59,7 +60,7 @@ it('accepts frozen historical smoke contracts without mixing them into full perf
     stages: shards.map(shard => ({ shard, values: smokeMetrics(shard).map((id: string) => ({ id, ms: 100, output: { pageCount: 1, configDigest: 'a'.repeat(64), templateDigest: 'b'.repeat(64) } })) })),
   }
   expect(() => verifySmoke(report, headSha)).not.toThrow()
-  for (const samplingContract of ['paired-v2-template-shards', 'paired-v3-profile-capability', 'paired-v4-template-consumption']) {
+  for (const samplingContract of ['paired-v2-template-shards', 'paired-v3-profile-capability', 'paired-v4-template-consumption', 'paired-v5-runtime-profile']) {
     expect(() => verifySmoke({ ...report, samplingContract }, headSha)).not.toThrow()
   }
   expect(() => verifySmoke({ ...report, samplingContract: 'untrusted-contract' }, headSha)).toThrow('conclusion')
