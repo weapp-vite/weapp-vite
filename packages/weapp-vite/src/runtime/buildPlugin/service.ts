@@ -1,4 +1,3 @@
-import type { Stats } from 'node:fs'
 import type PQueue from 'p-queue'
 import type {
   RolldownOutput,
@@ -9,8 +8,7 @@ import type { InlineConfig } from 'vite'
 import type { BuildTarget, CompilerContext, MutableCompilerContext } from '../../context'
 import type { DevModuleGraphChange, DevModuleGraphProvider } from '../../moduleGraph/devProvider'
 import type { PublicAssetOptions } from '../../plugins/asset/publicSources'
-import type { ChangeEvent, SubPackageMetaValue } from '../../types'
-import type { HmrProfileSourceEvent } from '../../utils/hmrProfile/provenance'
+import type { SubPackageMetaValue } from '../../types'
 import type { HmrRuntimeDecision } from '../hmrRuntime'
 import type { HmrOutputGeneration } from '../hmrRuntimeSession'
 import type { StatefulHmrProfileHandoff } from '../statefulHmr/profile'
@@ -20,7 +18,11 @@ import type { ClassicConfigWatcher } from './classicConfigWatcher'
 import type { DevBuildWatcherController } from './devBuildWatcher'
 import type { DevWatcherSession } from './devWatcherSession'
 import type { InitialBuildRouteEvidence } from './initialBuildChanges'
-import { removeExtensionDeep } from '@weapp-core/shared'
+import type {
+  DevWatcherCleanup,
+  SnapshotBuildBatch,
+  SnapshotBuildReason,
+} from './snapshotSidecarHelpers'
 import { fs } from '@weapp-core/shared/node'
 import path from 'pathe'
 import { build } from 'vite'
@@ -38,11 +40,9 @@ import { mayUseSubpackageAssetNames } from '../../plugins/subpackageOutput/templ
 import { invalidateFileCache } from '../../plugins/utils/cache'
 import {
   configSuffixes,
-  defaultIgnoredDirNames,
   isSidecarFile,
   watchedCssExts,
   watchedCssSuffixes,
-  watchedTemplateExts,
 } from '../../plugins/utils/invalidateEntry/shared'
 import { isLayoutSourcePath } from '../../plugins/utils/layoutSourcePath'
 import { readCompilerInput } from '../../plugins/utils/sourceSnapshot'
@@ -78,9 +78,7 @@ import { createFileWatcher } from '../watch/fileWatcher'
 import { createNativeWatchBridge } from '../watch/nativeWatch'
 import {
   assertDevOutputDirectory,
-  createDevConfigDependencyFiles,
   createDevConfigWatchFiles,
-  createDevEnvWatchFiles,
   createDevOutputMatcher,
   isDevConfigWatchFile,
 } from '../watch/options'
@@ -101,11 +99,23 @@ import { cleanOutputs, isOutputRootInsideOutDir, resetEmittedOutputCaches, shoul
 import { assertPluginProjectOutput, createPluginProjectSession, isPluginProjectClosing, runPluginProjectRestart, setPluginProjectBuildOptions } from './pluginProject'
 import { bindClassicSettlement } from './settlement'
 import { createSnapshotBuildConfig } from './snapshotConfig'
+import {
+  attachSidecarWatcherToWatcherClose,
+  closeWatcherEventResult,
+  collectStatefulHmrEntryIds,
+  containsFailure,
+  createSnapshotSidecarIgnoredMatcher,
+  createSnapshotSidecarWatchPatterns,
+  isStyleOnlyHmrUpdate,
+  resolveSnapshotSidecarDirtySummary,
+  shouldHandleSnapshotSidecarFile,
+  SNAPSHOT_BUILD_BATCH_DELAY_MS,
+} from './snapshotSidecarHelpers'
 import { refreshSnapshotSources } from './snapshotSources'
 import { observeClassicSourceChange } from './sourceObservation'
 import { beginClassicSourcePublication } from './sourcePublication'
 import { republishExistingAppAsset, republishExistingOutputScripts, resolveTouchAppWxssEnabled, touchExistingAppStyle, touchExistingOutputStyles } from './touchAppWxss'
-import { buildWithManagedViteWatch, closeViteWatchResult } from './viteWatch'
+import { buildWithManagedViteWatch } from './viteWatch'
 import { withVueStyleDependencySnapshot } from './vueStyleSnapshot'
 import { observeWorkerSources, ownsWorkerSource } from './workerPlan'
 import { checkWorkersOptions } from './workers'
@@ -121,159 +131,6 @@ export interface BuildService {
   buildIndependentBundle: (root: string, meta: SubPackageMetaValue) => Promise<RolldownOutput>
   getIndependentOutput: (root: string) => RolldownOutput | undefined
   invalidateIndependentOutput: (root: string) => void
-}
-
-/** 同一资源可能经局部释放和整体 drain 重复返回原错，聚合时只保留一次。 */
-function containsFailure(error: unknown, failure: unknown): boolean {
-  if (error === failure) {
-    return true
-  }
-  if (failure instanceof AggregateError) {
-    return failure.errors.every((item: unknown) => containsFailure(error, item))
-  }
-  return error instanceof AggregateError && error.errors.some((item: unknown) => containsFailure(item, failure))
-}
-
-function isStyleOnlyHmrUpdate(dirtyReasonSummary?: readonly string[]) {
-  if (!dirtyReasonSummary?.length) {
-    return false
-  }
-  return dirtyReasonSummary.every(reason => /^(?:style-sidecar|entry-style-only|css-importer|css-importer-fallback):/.test(reason))
-}
-
-interface SnapshotBuildReason {
-  bypassBuildWatchFilter?: boolean
-  verifyInitialInput?: boolean
-  verifyInitialSidecarCreation?: () => boolean
-  initialSidecarSource?: string
-  verifyInitialModuleOwner?: boolean
-  initialRoute?: InitialBuildRouteEvidence
-  routeDirectory?: boolean
-  sourceEvent?: HmrProfileSourceEvent
-  event?: ChangeEvent
-  file?: string
-  forceFullRescan?: boolean
-  independentOutput?: boolean
-  independentRoots?: string[]
-  independentMetadata?: boolean
-}
-
-interface SnapshotBuildBatch {
-  reasons: SnapshotBuildReason[]
-  startedAt: number
-}
-
-interface DevWatcherCleanup {
-  releaseSession: () => void
-}
-
-function collectStatefulHmrEntryIds(
-  initialEntryIds: Iterable<string>,
-): Set<string> {
-  // Only resolved logical entries are safe stateful-HMR patch boundaries.
-  // Modules discovered inside emitted chunks are dependencies and must not be
-  // promoted to entries, otherwise dependency changes bypass full rebuilds.
-  return new Set(Array.from(initialEntryIds, id => normalizeFsResolvedId(id)))
-}
-
-function resolveSnapshotSidecarDirtySummary(
-  filePath: string,
-  affectedEntries?: Iterable<string>,
-) {
-  const normalizedFile = normalizeFsResolvedId(filePath)
-  const configSuffix = configSuffixes.find(suffix => normalizedFile.endsWith(suffix))
-  if (configSuffix) {
-    return 'json-sidecar:1'
-  }
-  const ext = path.extname(normalizedFile)
-  if (ext && watchedCssExts.has(ext)) {
-    const styleBase = removeExtensionDeep(normalizedFile)
-    const isDirectStyleSidecar = affectedEntries
-      ? Array.from(affectedEntries).some((entryId) => {
-          return removeExtensionDeep(normalizeFsResolvedId(entryId)) === styleBase
-        })
-      : true
-    return isDirectStyleSidecar ? 'style-sidecar:1' : 'css-importer:1'
-  }
-  if (ext && watchedTemplateExts.has(ext)) {
-    return 'sidecar-direct:1'
-  }
-  return 'importer-graph:1'
-}
-
-type ActiveConfigService = NonNullable<MutableCompilerContext['configService']>
-const SNAPSHOT_BUILD_BATCH_DELAY_MS = 8
-
-function shouldHandleSnapshotSidecarFile(filePath: string, ctx: MutableCompilerContext) {
-  const configService = ctx.configService!
-  if (isSidecarFile(filePath, configService.platform)) {
-    return true
-  }
-  const normalizedFile = normalizeFsResolvedId(filePath)
-  const normalizedSrcRoot = normalizeFsResolvedId(configService.absoluteSrcRoot)
-  if (normalizedFile === normalizedSrcRoot || normalizedFile.startsWith(`${normalizedSrcRoot}/`)) {
-    return ctx.runtimeState.build.hmr.sharedChunkSourceModuleIds.has(normalizedFile)
-  }
-  return path.extname(filePath) !== ''
-}
-
-function createSnapshotSidecarWatchPatterns(
-  configService: ActiveConfigService,
-  buildWatchFilter: ReturnType<typeof createBuildWatchFilter>,
-  includeConfigDependencies = true,
-) {
-  return [...new Set([
-    // 监听器不展开 glob；目录监听才能覆盖尚未进入主依赖图的独立包 sidecar。
-    configService.absoluteSrcRoot,
-    ...(includeConfigDependencies ? createDevConfigDependencyFiles(configService) : []),
-    ...createDevEnvWatchFiles(configService).filter(file => !isPathInside(configService.absoluteSrcRoot, file)),
-    ...buildWatchFilter.targets,
-  ].map(pattern => path.normalize(pattern)))]
-}
-
-function createSnapshotSidecarIgnoredMatcher(
-  ctx: MutableCompilerContext,
-  buildWatchFilter: ReturnType<typeof createBuildWatchFilter>,
-) {
-  const configService = ctx.configService
-  if (!configService) {
-    return undefined
-  }
-  const ignoredRoots = new Set<string>()
-  const watchRoot = normalizeFsResolvedId(configService.absoluteSrcRoot)
-  for (const dirName of defaultIgnoredDirNames) {
-    ignoredRoots.add(normalizeFsResolvedId(path.join(configService.absoluteSrcRoot, dirName)))
-  }
-  ignoredRoots.add(normalizeFsResolvedId(configService.outDir))
-  if (configService.mpDistRoot) {
-    ignoredRoots.add(normalizeFsResolvedId(path.resolve(configService.cwd, configService.mpDistRoot)))
-  }
-  return (candidate: string, stats?: Stats) => {
-    const normalized = normalizeFsResolvedId(candidate)
-    if (buildWatchFilter.ignored(normalized, stats)) {
-      return true
-    }
-    if (normalized === watchRoot) {
-      return false
-    }
-    for (const ignored of ignoredRoots) {
-      if (normalized === ignored || normalized.startsWith(`${ignored}/`)) {
-        return true
-      }
-    }
-    return false
-  }
-}
-
-async function closeWatcherEventResult(event: Extract<RolldownWatcherEvent, { code: 'BUNDLE_END' | 'ERROR' }>) {
-  try {
-    if (typeof event.result?.close === 'function') {
-      await closeViteWatchResult(event.result)
-    }
-  }
-  catch (error) {
-    logger.warn('[weapp-vite] 关闭构建结果失败：', error)
-  }
 }
 
 export function createBuildService(ctx: MutableCompilerContext): BuildService {
@@ -346,51 +203,6 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
 
   const { configService, watcherService, npmService, scanService } = ctx
 
-  function attachSidecarWatcherToWatcherClose(options: {
-    watcher: RolldownWatcher
-    registeredWatcher: RolldownWatcher
-    watcherRoot: string
-    sidecarRoot: string
-    ownedSidecarWatcher: SidecarWatcher
-    waitForPendingSnapshotBuilds: () => Promise<unknown>
-    markClosed: () => void
-    releaseResources?: () => Promise<void>
-  }) {
-    const { watcher, watcherRoot, sidecarRoot, ownedSidecarWatcher, waitForPendingSnapshotBuilds, markClosed } = options
-    const originalClose = watcher.close.bind(watcher)
-    let closePromise: Promise<void> | undefined
-
-    watcher.close = () => {
-      if (!closePromise) {
-        closePromise = (async () => {
-          const errors: unknown[] = []
-          const release = async (close: () => void | Promise<unknown>) => {
-            try {
-              await close()
-            }
-            catch (error) {
-              errors.push(error)
-            }
-          }
-          await release(markClosed)
-          await release(waitForPendingSnapshotBuilds)
-          if (watcherService.sidecarWatcherMap.get(sidecarRoot) === ownedSidecarWatcher) {
-            watcherService.sidecarWatcherMap.delete(sidecarRoot)
-          }
-          await release(async () => await ownedSidecarWatcher.close())
-          if (watcherService.rollupWatcherMap.get(watcherRoot) === options.registeredWatcher) {
-            watcherService.rollupWatcherMap.delete(watcherRoot)
-          }
-          await release(originalClose)
-          await release(async () => await options.releaseResources?.())
-          if (errors.length) {
-            throw errors.length === 1 ? errors[0] : new AggregateError(errors, 'Development watcher cleanup failed')
-          }
-        })()
-      }
-      return closePromise
-    }
-  }
   const buildState = ctx.runtimeState.build
   const { queue } = buildState
   const requestedConfigRestartBuilds = new Set<BuildTarget>()
@@ -2280,7 +2092,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       else {
         assetWatcher = watchAssetSources(configService, assetOptions)
       }
-      attachSidecarWatcherToWatcherClose({
+      attachSidecarWatcherToWatcherClose(watcherService, {
         watcher,
         registeredWatcher,
         watcherRoot,
