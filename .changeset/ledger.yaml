@@ -84,6 +84,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@mpcore/core@0.0.21":
+  dir: mpcore/packages/core
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@mpcore/core@0.0.3":
   dir: mpcore/packages/core
   intents:
@@ -370,6 +375,11 @@
     - catalog-upgrade-20261223-140715
     - constants-dependents
     - dependency-upgrade-20261223-140714
+"@mpcore/simulator@1.4.2":
+  dir: mpcore/packages/simulator
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@mpcore/test@0.1.10":
   dir: mpcore/packages/test
   intents:
@@ -506,6 +516,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@mpcore/test@1.4.2":
+  dir: mpcore/packages/test
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@mpcore/vitest@0.1.3":
   dir: mpcore/packages/vitest
   intents:
@@ -648,6 +663,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@mpcore/vitest@2.0.4":
+  dir: mpcore/packages/vitest
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@mpcore/weapp-vite@0.1.10":
   dir: mpcore/packages/weapp-vite
   intents:
@@ -782,6 +802,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@mpcore/weapp-vite@1.2.4":
+  dir: mpcore/packages/weapp-vite
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-agent/cli@0.1.0":
   dir: packages/agent-cli
   intents:
@@ -825,6 +850,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-agent/cli@0.2.13":
+  dir: packages/agent-cli
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-agent/cli@0.2.2":
   dir: packages/agent-cli
   intents:
@@ -958,6 +988,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-core/api@0.4.12":
+  dir: "@weapp-core/api"
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-core/api@0.4.2":
   dir: "@weapp-core/api"
   intents:
@@ -1193,6 +1228,11 @@
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
     - react-native-tap-phases
+"@weapp-core/constants@0.6.8":
+  dir: "@weapp-core/constants"
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-core/init@6.0.16":
   dir: "@weapp-core/init"
   intents:
@@ -1269,6 +1309,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-core/init@6.1.12":
+  dir: "@weapp-core/init"
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-core/init@6.1.2":
   dir: "@weapp-core/init"
   intents:
@@ -1401,6 +1446,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-core/logger@3.2.12":
+  dir: "@weapp-core/logger"
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-core/logger@3.2.2":
   dir: "@weapp-core/logger"
   intents:
@@ -1542,6 +1592,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-core/schematics@6.3.12":
+  dir: "@weapp-core/schematics"
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-core/schematics@6.3.2":
   dir: "@weapp-core/schematics"
   intents:
@@ -1748,6 +1803,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-core/shared@3.6.4":
+  dir: "@weapp-core/shared"
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-core/types@1.1.0":
   dir: "@weapp-core/types"
   intents:
@@ -1818,6 +1878,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-core/types@1.2.12":
+  dir: "@weapp-core/types"
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-core/types@1.2.2":
   dir: "@weapp-core/types"
   intents:
@@ -1975,6 +2040,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/acceptance@0.3.4":
+  dir: packages/acceptance
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/ast-native-darwin-arm64@0.3.0":
   dir: packages/ast-native-darwin-arm64
   intents:
@@ -2009,6 +2079,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/ast-native-darwin-arm64@0.3.5":
+  dir: packages/ast-native-darwin-arm64
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/ast-native-darwin-x64@0.3.0":
   dir: packages/ast-native-darwin-x64
   intents:
@@ -2043,6 +2118,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/ast-native-darwin-x64@0.3.5":
+  dir: packages/ast-native-darwin-x64
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/ast-native-linux-arm64-gnu@0.3.0":
   dir: packages/ast-native-linux-arm64-gnu
   intents:
@@ -2077,6 +2157,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/ast-native-linux-arm64-gnu@0.3.5":
+  dir: packages/ast-native-linux-arm64-gnu
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/ast-native-linux-x64-gnu@0.3.0":
   dir: packages/ast-native-linux-x64-gnu
   intents:
@@ -2111,6 +2196,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/ast-native-linux-x64-gnu@0.3.5":
+  dir: packages/ast-native-linux-x64-gnu
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/ast-native-win32-arm64-msvc@0.3.0":
   dir: packages/ast-native-win32-arm64-msvc
   intents:
@@ -2145,6 +2235,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/ast-native-win32-arm64-msvc@0.3.5":
+  dir: packages/ast-native-win32-arm64-msvc
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/ast-native-win32-x64-msvc@0.3.0":
   dir: packages/ast-native-win32-x64-msvc
   intents:
@@ -2179,6 +2274,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/ast-native-win32-x64-msvc@0.3.5":
+  dir: packages/ast-native-win32-x64-msvc
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/ast-native@0.0.6":
   dir: packages/ast-native
   intents:
@@ -2334,6 +2434,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/ast-native@0.3.5":
+  dir: packages/ast-native
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/ast@6.20.5":
   dir: packages/ast
   intents:
@@ -2429,6 +2534,11 @@
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
     - subpackage-async-and-placeholder
+"@weapp-vite/ast@7.16.1":
+  dir: packages/ast
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/ast@7.2.0":
   dir: packages/ast
   intents:
@@ -2570,6 +2680,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/dashboard@7.16.1":
+  dir: packages/dashboard
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/dashboard@7.2.0":
   dir: packages/dashboard
   intents:
@@ -2700,6 +2815,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/devtools-runtime@0.7.12":
+  dir: packages/devtools-runtime
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/devtools-runtime@0.7.2":
   dir: packages/devtools-runtime
   intents:
@@ -2846,6 +2966,11 @@
     - bright-types-compare
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/eslint@0.3.12":
+  dir: packages/eslint
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/eslint@0.3.2":
   dir: packages/eslint
   intents:
@@ -2972,6 +3097,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/glass-easel-web-adapter@0.2.12":
+  dir: packages-runtime/glass-easel-web-adapter
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/glass-easel-web-adapter@0.2.2":
   dir: packages-runtime/glass-easel-web-adapter
   intents:
@@ -3075,6 +3205,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/hmr@0.3.12":
+  dir: packages/hmr
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/hmr@0.3.2":
   dir: packages/hmr
   intents:
@@ -3232,6 +3367,11 @@
     - catalog-upgrade-20261223-140715
     - constants-dependents
     - dependency-upgrade-20261223-140714
+"@weapp-vite/i18n@0.3.13":
+  dir: packages-runtime/i18n
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/i18n@0.3.2":
   dir: packages-runtime/i18n
   intents:
@@ -3327,6 +3467,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/language-service@0.1.13":
+  dir: packages/language-service
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/language-service@0.1.3":
   dir: packages/language-service
   intents:
@@ -3471,6 +3616,11 @@
     - constants-dependents
     - dependency-upgrade-20261223-140714
     - mcp-spec-compliance
+"@weapp-vite/mcp@2.2.13":
+  dir: packages/mcp
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/mcp@2.2.2":
   dir: packages/mcp
   intents:
@@ -3710,6 +3860,12 @@
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
     - mcp-spec-compliance
+"@weapp-vite/miniprogram-automator@1.6.1":
+  dir: packages/miniprogram-automator
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
+    - restore-automator-console-sources
 "@weapp-vite/oxfmt@0.1.0":
   dir: packages/oxfmt
   intents:
@@ -3746,6 +3902,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/oxfmt@0.1.13":
+  dir: packages/oxfmt
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/oxfmt@0.1.3":
   dir: packages/oxfmt
   intents:
@@ -3823,6 +3984,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/oxlint@0.1.13":
+  dir: packages/oxlint
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/oxlint@0.1.3":
   dir: packages/oxlint
   intents:
@@ -3937,6 +4103,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/qr@1.2.12":
+  dir: packages/qr
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/qr@1.2.2":
   dir: packages/qr
   intents:
@@ -4162,6 +4333,11 @@
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
     - react-native-tap-phases
+"@weapp-vite/react@0.6.4":
+  dir: packages-runtime/react
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/tailwindcss@0.2.0":
   dir: packages/tailwindcss
   intents:
@@ -4211,6 +4387,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/tailwindcss@1.1.12":
+  dir: packages/tailwindcss
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/tailwindcss@1.1.2":
   dir: packages/tailwindcss
   intents:
@@ -4282,6 +4463,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/upload@0.0.2":
+  dir: packages/upload
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/volar@2.1.10":
   dir: packages/volar
   intents:
@@ -4358,6 +4544,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@weapp-vite/volar@2.2.12":
+  dir: packages/volar
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/volar@2.2.2":
   dir: packages/volar
   intents:
@@ -4653,6 +4844,13 @@
     - constants-dependents
     - dependency-upgrade-20261223-140714
     - web-custom-routes
+"@weapp-vite/web@2.4.1":
+  dir: packages-runtime/web
+  intents:
+    - bright-elks-listen
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
+    - quiet-input-events
 "@weapp-vite/wxml@0.0.0":
   dir: packages/wxml
   intents:
@@ -4673,6 +4871,11 @@
     - catalog-upgrade-20261111-145530
     - dependency-upgrade-20261110-214327
     - dependency-upgrade-20261111-145505
+"@weapp-vite/wxml@0.0.10":
+  dir: packages/wxml
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@weapp-vite/wxml@0.0.2":
   dir: packages/wxml
   intents:
@@ -4845,6 +5048,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@wevu/api@0.4.12":
+  dir: packages-runtime/weapi
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@wevu/api@0.4.2":
   dir: packages-runtime/weapi
   intents:
@@ -5069,6 +5277,12 @@
     - dependency-upgrade-20261223-140714
     - skyline-navigator
     - subpackage-async-and-placeholder
+"@wevu/compiler@7.16.1":
+  dir: packages-runtime/wevu-compiler
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
+    - wechat-components-cc9047d2de027eda
 "@wevu/compiler@7.2.0":
   dir: packages-runtime/wevu-compiler
   intents:
@@ -5448,6 +5662,11 @@
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+"@wevu/query@0.1.14":
+  dir: packages-runtime/wevu-query
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@wevu/query@0.1.2":
   dir: packages-runtime/wevu-query
   intents:
@@ -5654,6 +5873,11 @@
     - catalog-upgrade-20261223-140715
     - constants-dependents
     - dependency-upgrade-20261223-140714
+"@wevu/test-utils@1.2.2":
+  dir: packages-runtime/wevu-test-utils
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 "@wevu/web-apis@1.2.35":
   dir: packages-runtime/web-apis
   intents:
@@ -5819,6 +6043,11 @@
     - catalog-upgrade-20261223-140715
     - constants-dependents
     - dependency-upgrade-20261223-140714
+"@wevu/web-apis@1.6.4":
+  dir: packages-runtime/web-apis
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 create-weapp-vite@2.8.0:
   dir: packages/create-weapp-vite
   intents:
@@ -6161,6 +6390,17 @@ create-weapp-vite@3.10.0:
     - react-native-tap-phases
     - subpackage-async-and-placeholder
     - tla-scaffold-release-link
+create-weapp-vite@3.10.1:
+  dir: packages/create-weapp-vite
+  intents:
+    - bright-elks-listen
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
+    - fix-vite-plus-pnpm-peers
+    - native-async-asset-ownership
+    - quiet-input-events
+    - stable-tailwind-engine
+    - vite-plus-hmr-host
 create-weapp-vite@3.2.0:
   dir: packages/create-weapp-vite
   intents:
@@ -6591,6 +6831,11 @@ rolldown-require@2.1.11:
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+rolldown-require@2.1.12:
+  dir: packages/rolldown-require
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 rolldown-require@2.1.2:
   dir: packages/rolldown-require
   intents:
@@ -6720,6 +6965,11 @@ vite-plugin-performance@2.1.11:
   intents:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
+vite-plugin-performance@2.1.12:
+  dir: packages/vite-plugin-performance
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 vite-plugin-performance@2.1.2:
   dir: packages/vite-plugin-performance
   intents:
@@ -6888,6 +7138,11 @@ weapp-ide-cli@6.4.11:
     - catalog-upgrade-20261223-140715
     - dependency-upgrade-20261223-140714
     - mcp-spec-compliance
+weapp-ide-cli@6.4.12:
+  dir: packages/weapp-ide-cli
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
 weapp-ide-cli@6.4.2:
   dir: packages/weapp-ide-cli
   intents:
@@ -7335,6 +7590,14 @@ weapp-vite@7.16.0:
     - react-native-tap-phases
     - remove-volar-language-service
     - subpackage-async-and-placeholder
+weapp-vite@7.16.1:
+  dir: packages/weapp-vite
+  intents:
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
+    - native-async-asset-ownership
+    - stable-tailwind-engine
+    - vite-plus-hmr-host
 weapp-vite@7.2.0:
   dir: packages/weapp-vite
   intents:
@@ -7788,6 +8051,13 @@ wevu@7.16.0:
     - feat-wevu-router-v5-upgrades
     - quiet-signals-compare
     - wevu-scheduler-async-reject-deferred
+wevu@7.16.1:
+  dir: packages-runtime/wevu
+  intents:
+    - bright-elks-listen
+    - catalog-upgrade-20261224-235934
+    - catalog-upgrade-20261225-115652
+    - quiet-input-events
 wevu@7.2.0:
   dir: packages-runtime/wevu
   intents:

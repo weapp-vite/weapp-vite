@@ -1,5 +1,21 @@
 # @weapp-vite/mcp
 
+## 2.2.13
+
+### Patch Changes
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, ai, diff, rolldown, stylelint, tailwind-variants, tsdown, vite, vite-plus, weapp-tailwindcss。命名 catalog 变更键：weapp-tailwindcss-fixed(weapp-tailwindcss)。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@devframes/agentic, @devframes/hub, @devframes/hub-ui, @devframes/json-render, devframe, vue-router。命名 catalog 变更键：无。
+
+- Updated dependencies:
+  - @weapp-core/constants@0.6.8
+  - @weapp-vite/acceptance@0.3.4
+  - @weapp-vite/devtools-runtime@0.7.12
+  - weapp-ide-cli@6.4.12
+
 ## 2.2.12
 
 ### Patch Changes
