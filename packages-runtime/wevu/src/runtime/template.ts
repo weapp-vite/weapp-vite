@@ -23,23 +23,26 @@ function appendStyle(base: string, part: string) {
 
 function stringifyStyle(value: Record<string, any>) {
   let res = ''
-  for (const key of Object.keys(value)) {
+  for (const key in value) {
+    if (!hasOwnProperty(value, key)) {
+      continue
+    }
     const raw = unref(value[key])
     if (raw == null) {
       continue
     }
-    const name = key.startsWith('--') ? key : hyphenate(key)
+    const name = key.charCodeAt(0) === 45 && key.charCodeAt(1) === 45 ? key : hyphenate(key)
     if (Array.isArray(raw)) {
-      for (const itemValue of raw) {
-        const item = unref(itemValue)
+      for (let i = 0; i < raw.length; i++) {
+        const item = unref(raw[i])
         if (item == null) {
           continue
         }
-        res = appendStyle(res, `${name}:${item}`)
+        res = res ? `${res};${name}:${item}` : `${name}:${item}`
       }
     }
     else {
-      res = appendStyle(res, `${name}:${raw}`)
+      res = res ? `${res};${name}:${raw}` : `${name}:${raw}`
     }
   }
   return res
@@ -79,21 +82,21 @@ export function normalizeClass(value: any): string {
     return unwrapped
   }
   if (Array.isArray(unwrapped)) {
-    for (const item of unwrapped) {
-      const normalized = normalizeClass(item)
+    for (let i = 0; i < unwrapped.length; i++) {
+      const normalized = normalizeClass(unwrapped[i])
       if (normalized) {
-        res += `${normalized} `
+        res = res ? `${res} ${normalized}` : normalized
       }
     }
-    return res.trim()
+    return res
   }
   if (typeof unwrapped === 'object') {
-    for (const key of Object.keys(unwrapped)) {
-      if (unref(unwrapped[key])) {
-        res += `${key} `
+    for (const key in unwrapped) {
+      if (hasOwnProperty(unwrapped, key) && unref(unwrapped[key])) {
+        res = res ? `${res} ${key}` : key
       }
     }
-    return res.trim()
+    return res
   }
   return res
 }
