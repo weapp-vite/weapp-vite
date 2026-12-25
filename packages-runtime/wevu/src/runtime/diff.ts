@@ -4,11 +4,11 @@ import { isNoSetData } from './noSetData'
 import { hasTrackableSetupBinding } from './setupTracking'
 
 function isPlainObject(value: unknown): value is Record<string, any> {
-  if (Object.prototype.toString.call(value) !== '[object Object]') {
+  if (typeof value !== 'object' || value === null) {
     return false
   }
   const proto = Object.getPrototypeOf(value)
-  return proto === null || proto === Object.prototype
+  return proto === Object.prototype || proto === null
 }
 
 export interface ToPlainOptions {
@@ -156,7 +156,7 @@ function toPlainInternal(
     visiting.add(raw)
     const nextDepth = depth - 1
     for (let index = 0; index < raw.length; index += 1) {
-      const childPath = currentPath ? `${currentPath}.${index}` : String(index)
+      const childPath = functionPathSet ? (currentPath ? `${currentPath}.${index}` : String(index)) : ''
       const next = toPlainInternal(raw[index], seen, visiting, cache, cacheEligibility, nextDepth, budget, includeFunctions, functionPathSet, childPath)
       arr[index] = next === undefined ? null : next
     }
@@ -175,7 +175,7 @@ function toPlainInternal(
     if (budget.keys <= 0) {
       break
     }
-    const childPath = currentPath ? `${currentPath}.${key}` : key
+    const childPath = functionPathSet ? (currentPath ? `${currentPath}.${key}` : key) : ''
     const next = toPlainInternal((raw as any)[key], seen, visiting, cache, cacheEligibility, nextDepth, budget, includeFunctions, functionPathSet, childPath)
     if (next !== undefined) {
       output[key] = next
