@@ -168,6 +168,9 @@ function extractFromPropsInterfaceMembers(
 
 export function extractComponentPropsFromDts(code: string): ComponentPropMap {
   let props: ComponentPropMap = new Map()
+  if (!code.includes('interface') && !code.includes('class')) {
+    return props
+  }
 
   const ast = parse(code, {
     ...BABEL_TS_MODULE_PARSER_OPTIONS,
@@ -233,6 +236,9 @@ export function extractComponentPropsFromDts(code: string): ComponentPropMap {
 
 export function extractInlinePropsTypeFromCode(code: string): ComponentPropMap {
   const props: ComponentPropMap = new Map()
+  if (!code.includes('defineProps')) {
+    return props
+  }
   const ast = parse(code, {
     ...BABEL_TS_MODULE_PARSER_OPTIONS,
     errorRecovery: true,
