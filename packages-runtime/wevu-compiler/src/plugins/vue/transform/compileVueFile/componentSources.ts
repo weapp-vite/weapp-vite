@@ -102,7 +102,11 @@ function extractStringPropertyFromObject(node: ObjectExpression, keyName: string
 }
 
 function extractStaticComponentMeta(scriptSetupContent: string): VueSfcStaticComponentMeta {
-  if (!scriptSetupContent.includes('defineOptions') && !scriptSetupContent.includes('defineComponentJson')) {
+  if (
+    !scriptSetupContent.includes('defineOptions')
+    && !scriptSetupContent.includes('defineComponentJson')
+    && !scriptSetupContent.includes('\\u')
+  ) {
     return {
       isMiniProgramComponent: false,
     }

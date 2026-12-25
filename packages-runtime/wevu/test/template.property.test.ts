@@ -104,4 +104,12 @@ describe('wevu runtime template helpers property-based invariants', () => {
       { seed: PBT_SEED, numRuns: PBT_RUNS },
     )
   })
+
+  it('preserves trailing semicolon deduplication and leading/trailing whitespace trimming contracts', () => {
+    expect(normalizeStyle({ color: 'red;', background: 'blue' })).toBe('color:red;background:blue')
+    expect(normalizeStyle({ color: ['red;', 'green'] })).toBe('color:red;color:green')
+    expect(normalizeClass(['  foo  '])).toBe('foo')
+    expect(normalizeClass({ ' foo ': true })).toBe('foo')
+    expect(normalizeClass(['   '])).toBe('')
+  })
 })

@@ -23,7 +23,7 @@ const ROUTER_FACTORY_METHODS = new Map<string, ReadonlySet<string>>([
   ['useRouter', ROUTER_METHODS],
 ])
 const TEMPLATE_NAVIGATOR_RE = /<navigator(?=\s|>)[^>]*?\surl\s*=\s*(["'])([^"'{}\s]+)\1/gi
-const MAY_CONTAIN_ROUTE_CALL_RE = /\b(?:navigateTo|redirectTo|reLaunch|switchTab|push|replace)\b|\\u/
+const MAY_CONTAIN_ROUTE_CALL_RE = /\b(?:navigateTo|redirectTo|reLaunch|switchTab|push|replace)\b|\\/
 
 function normalizePagePath(value: string) {
   return path.posix.normalize(value).replace(/^\/+/, '').replace(/^\.\//, '')

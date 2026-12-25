@@ -236,7 +236,7 @@ export function replaceImportMetaAccess(code: string, options: {
   try {
     const ext = options.extension.replace(/^\./, '').toLowerCase()
     const oxcFilename = ext === 'tsx' || ext === 'jsx' ? `inline.${ext}` : 'inline.ts'
-    const parsed = parseSync(oxcFilename, code)
+    const parsed = parseSync(oxcFilename, code, { preserveParens: false })
     if (parsed.errors.length === 0) {
       walk(parsed.program as any, {
         enter(node, parent) {
