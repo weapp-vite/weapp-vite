@@ -65,6 +65,8 @@ export function parseWxmlTokens({ source, platform, excludeComponent }: ScanOpti
   const isAlipayEventStyle = eventBindingStyle === 'alipay'
   const scriptTags = getCachedScriptTags(platform)
   const hasBackslash = source.includes('\\')
+  const hasAmpersand = source.includes('&')
+  const hasColon = source.includes(':')
   // 此消费入口也处理 SFC 生成的 XML，目标平台不决定源码转义层。
   let scanned = platformTemplateParser(platform, 'xml').scan(source)
   if (scanned.diagnostics.length > 0 && hasBackslash && scanned.diagnostics.some(item => item.severity === 'error') && hasBackslashEscapedQuote(source, 0, source.length)) {
@@ -150,7 +152,14 @@ export function parseWxmlTokens({ source, platform, excludeComponent }: ScanOpti
     if (item.kind === 'text') {
       const previous = index > 0 ? scannedTokens[index - 1] : undefined
       const start = previous?.kind === 'tag' && previous.closing ? Math.min(previous.end, previous.nameEnd + 1) : item.start
-      appendTextTokens(templateTokens, source, start, item.start, item.end)
+      if (!hasAmpersand) {
+        if (item.start < item.end) {
+          templateTokens.push({ start, end: item.end, value: source.slice(item.start, item.end) })
+        }
+      }
+      else {
+        appendTextTokens(templateTokens, source, start, item.start, item.end)
+      }
       continue
     }
     if (item.kind === 'cdata') {
@@ -190,7 +199,11 @@ export function parseWxmlTokens({ source, platform, excludeComponent }: ScanOpti
     }
     const script = scriptTags.has(name)
     const nativeScript = script ? getNativeScriptModuleByTag(name, platform) : undefined
-    const importAttrs = script ? getScriptModuleImportAttrs(name, platform) : getTemplateImportAttrs(name)
+    const importAttrs = script
+      ? getScriptModuleImportAttrs(name, platform)
+      : (name === 'import' || name === 'include')
+          ? getTemplateImportAttrs(name)
+          : undefined
     const tagAttrs = item.attributes
     const needAttrMaps = Boolean(script || nativeScript || importAttrs)
 
@@ -240,7 +253,11 @@ export function parseWxmlTokens({ source, platform, excludeComponent }: ScanOpti
       if (!hasLoop && (attrName === 'wx:for' || attrName === 'wx-for' || attrName === 'let:for')) {
         hasLoop = true
       }
-      const value = decodedValues ? decodedValues[i]! : decodeBuildAttribute(attribute)
+      const value = decodedValues
+        ? decodedValues[i]!
+        : hasAmpersand
+          ? decodeBuildAttribute(attribute)
+          : (attribute.value ?? '')
       const start = attribute.start
       const end = attribute.end
       if (attrName.charCodeAt(0) === 119 && attrName.charCodeAt(2) === 45) {
@@ -268,7 +285,7 @@ export function parseWxmlTokens({ source, platform, excludeComponent }: ScanOpti
           token.eventTokens.push({ start, end: attribute.nameEnd, value: event })
         }
       }
-      if (attrName.includes(':')) {
+      if (hasColon && attrName.includes(':')) {
         const directive = directiveName.exec(attrName)
         if (directive && directive[1] !== directivePrefix && supportedPrefixes.has(directive[1])) {
           token.directiveTokens!.push({ start, end: attribute.nameEnd, value: `${directivePrefix}:${directive[2]}` })
