@@ -129,4 +129,25 @@ describe('architectureInvariants', () => {
       ])
     })
   })
+
+  it('fails closed when native manifest or TLA registry files are missing alongside tests/models', async () => {
+    await withTempRepo(async (root) => {
+      await mkdir(path.join(root, 'packages/ast-native/test'), { recursive: true })
+      await mkdir(path.join(root, 'scripts/tla'), { recursive: true })
+      await writeFile(path.join(root, 'packages/ast-native/test/orphan.test.ts'), 'export {}\n')
+      await writeFile(path.join(root, 'scripts/tla/reviewed.json'), JSON.stringify({}))
+
+      const violations = await collectArchitectureInvariantViolations(root)
+      expect(violations).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          rule: 'native-manifest-coverage',
+          file: 'packages/ast-native/correctness.manifest.json',
+        }),
+        expect.objectContaining({
+          rule: 'tla-model-registration',
+          file: 'scripts/tla/semantics.json',
+        }),
+      ]))
+    })
+  })
 })
