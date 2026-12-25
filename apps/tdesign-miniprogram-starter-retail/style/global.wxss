@@ -460,9 +460,7 @@ textarea {
 .border-l-1px::after {
   position: absolute;
   content: '';
-  border-color: #efefef;
-  border-style: solid;
-  border-width: 2rpx;
+  border: 2rpx solid #efefef;
 }
 
 .border-t-1px::after {
