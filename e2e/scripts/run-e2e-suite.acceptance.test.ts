@@ -139,9 +139,9 @@ describe('IDE full CLI acceptance policy', () => {
   })
 
   it('returns the runner exit code instead of claiming a successful run', async () => {
-    vi.mocked(runTaskSuite).mockImplementationOnce(async () => 7)
+    vi.mocked(runTaskSuite).mockResolvedValueOnce(143)
     // 调用方（run-devtools-matrix）直接把返回值当退出码，不能在这里被吞成 0。
-    expect(await runE2ESuiteCli(['ide-full'])).toBe(7)
+    expect(await runE2ESuiteCli(['ide-full'])).toBe(143)
     expect(process.exitCode).toBe(0)
   })
 

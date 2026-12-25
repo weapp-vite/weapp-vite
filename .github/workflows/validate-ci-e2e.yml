@@ -241,6 +241,7 @@ jobs:
     name: Shared Compiler Hosts (${{ matrix.os }} / Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.pr_context).ciToolchain.parallel.macos }}
       matrix:
         os: ${{ fromJSON(inputs.pr_context).ciToolchain.matrices.os }}
     uses: ./.github/workflows/reusable-node-command.yml
@@ -335,6 +336,27 @@ jobs:
       e2e_native_tools: true
       main_command: node -e "console.log('Bun workspace build artifact ready')"
       build_artifact_name: miniapp-${{ matrix.os }}-node-${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}-weapp-build
+    secrets: inherit
+  web-component-behavior-pr:
+    # 常规 PR 只在 macOS 做构建冒烟，使用已有的 Ubuntu 产物验证真实组件交互。
+    if: ${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && fromJSON(inputs.pr_context).isPr && fromJSON(inputs.pr_context).platformLane == 'non-macos' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full') }}
+    name: Web Component Behavior (Chromium / Node lts)
+    needs: e2e-workspace-build-ubuntu
+    uses: ./.github/workflows/reusable-node-command.yml
+    with:
+      pr_context: ${{ inputs.pr_context }}
+      pr_profile: ci-e2e
+      e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
+      runs_on: ubuntu-latest
+      node_version: lts
+      timeout_minutes: 35
+      consume_build_artifact: e2e-workspace-ubuntu-weapp-build
+      install_playwright: true
+      playwright_browsers: chromium
+      main_command: >-
+        pnpm exec vitest run -c e2e/vitest.e2e.web.config.ts
+        e2e/web-runtime/wot-ui-compat.test.ts e2e/web-runtime/uview-plus-compat.test.ts
+        -t 逐页完成移动与桌面行为断言
     secrets: inherit
   web-e2e-baseline-pr:
     if: ${{ fromJSON(inputs.pr_context).platformLane != 'non-macos' && !cancelled() && (inputs.shared_macos_build_artifact != '' || needs.e2e-workspace-build-macos.result == 'success') && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
@@ -459,6 +481,7 @@ jobs:
     if: ${{ !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full') }}
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.pr_context).ciToolchain.parallel.macos }}
       matrix:
         include: ${{ fromJSON(inputs.pr_context).ciToolchain.matrices.miniapp }}
     uses: ./.github/workflows/reusable-miniapp-platform.yml

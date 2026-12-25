@@ -49,6 +49,20 @@ describe('web selector query capability matrix', () => {
     expect(resolveSelectorTargets(null, '.missing')).toEqual([])
   })
 
+  it('keeps generated refs local when a conditional child is missing', () => {
+    const selector = '.__wv-ref-0'
+    const parent = createRoot({ [selector]: [{ id: 'parent' }] })
+    const scope = { $: {}, $el: { getRootNode: () => parent }, renderRoot: createRoot() }
+    vi.stubGlobal('getCurrentPages', () => [{ renderRoot: parent }])
+    expect(resolveSelectorTargets(scope, selector)).toEqual([])
+    expect(resolveSelectorTargets(scope, selector, true)).toEqual([])
+    const child = { id: 'child' }
+    scope.renderRoot = createRoot({ [selector]: [child] })
+    expect(resolveSelectorTargets(scope, selector)).toEqual([child])
+    expect(parent.querySelector).not.toHaveBeenCalled()
+    expect(parent.querySelectorAll).not.toHaveBeenCalled()
+  })
+
   it('walks ancestor roots without looping and falls back to the current page', () => {
     const probe = { id: 'ancestor' }
     const emptyRoot = createRoot()

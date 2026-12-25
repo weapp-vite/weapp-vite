@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { TlaModelDataset } from './types'
 import { useData } from 'vitepress'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import rawModels from '../../data/tlaStatecharts.json'
 import { computeStatechartLayout, getAncestorChain } from './layout'
 
@@ -57,12 +57,31 @@ const scale = ref<number>(1)
 const stageWidth = ref<number>(0)
 const stageHeight = ref<number>(0)
 const dragging = ref<boolean>(false)
+const isFullscreen = ref<boolean>(false)
 
 let lastPointerX = 0
 let lastPointerY = 0
 let timer: ReturnType<typeof setInterval> | null = null
 let resizeObserver: ResizeObserver | null = null
 let intersectionObserver: IntersectionObserver | null = null
+let prevBodyOverflow = ''
+
+function closeFullscreen() {
+  if (!isFullscreen.value) {
+    return
+  }
+  isFullscreen.value = false
+}
+
+function toggleFullscreen() {
+  isFullscreen.value = !isFullscreen.value
+}
+
+function onWindowKeydown(ev: KeyboardEvent) {
+  if (ev.key === 'Escape' && isFullscreen.value) {
+    closeFullscreen()
+  }
+}
 
 const currentModel = computed<TlaModelDataset>(() => {
   return datasets.find(m => m.id === activeModelId.value) ?? datasets[0]
@@ -354,6 +373,25 @@ function nodeClasses(id: number, isFailing: boolean) {
   }
 }
 
+watch(isFullscreen, async (open) => {
+  if (typeof document !== 'undefined') {
+    if (open) {
+      prevBodyOverflow = document.body.style.overflow
+      document.body.style.overflow = 'hidden'
+    }
+    else {
+      document.body.style.overflow = prevBodyOverflow
+    }
+  }
+  await nextTick()
+  if (typeof requestAnimationFrame !== 'undefined') {
+    requestAnimationFrame(() => fitView())
+  }
+  else {
+    fitView()
+  }
+})
+
 watch(() => props.model, (next) => {
   if (next && datasets.some(m => m.id === next) && next !== activeModelId.value) {
     selectModel(next, props.autoplay && !props.embedded)
@@ -367,6 +405,10 @@ onMounted(() => {
     if (queryModel && datasets.some(m => m.id === queryModel)) {
       activeModelId.value = queryModel
     }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', onWindowKeydown)
   }
 
   fitView()
@@ -402,320 +444,355 @@ onBeforeUnmount(() => {
   stopTimer()
   resizeObserver?.disconnect()
   intersectionObserver?.disconnect()
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', onWindowKeydown)
+  }
+  if (isFullscreen.value && typeof document !== 'undefined') {
+    document.body.style.overflow = prevBodyOverflow
+  }
 })
 </script>
 
 <template>
-  <div
-    ref="rootRef"
-    class="tla-explorer"
-    :class="{ 'is-dark': isDark, 'is-embedded': embedded }"
-    :style="{ '--tla-height': containerHeight }"
-  >
-    <header v-if="!embedded" class="tla-topbar">
-      <div class="tla-brand">
-        <span class="tla-brand-mark">TLA</span>
-        <span class="tla-brand-title">Statechart Explorer</span>
-      </div>
-      <nav class="tla-model-tabs" role="tablist" aria-label="TLA-ts 模型列表">
-        <button
-          v-for="m in datasets"
-          :key="m.id"
-          type="button"
-          class="tla-tab-btn"
-          role="tab"
-          :aria-selected="m.id === activeModelId"
-          @click="selectModel(m.id, true)"
-        >
-          <span class="tla-tab-dot" :class="m.status === 'violated' ? 'bug' : 'ok'" />
-          {{ m.name }}
-        </button>
-      </nav>
-    </header>
-
-    <div class="tla-workspace">
-      <section
-        ref="stageRef"
-        class="tla-stage"
-        :class="{ 'is-dragging': dragging }"
-        aria-label="状态空间画布"
-        @pointerdown="onPointerDown"
-        @pointermove="onPointerMove"
-        @pointerup="onPointerUp"
-        @pointercancel="onPointerUp"
-        @wheel.prevent="onWheel"
-      >
-        <div class="tla-hud-banner">
-          <span class="tla-verdict-pill" :class="hudVerdict.cls">{{ hudVerdict.text }}</span>
-          <div class="tla-hud-metrics">
-            <span>状态 <strong>{{ visibleStates }}/{{ currentModel.states.length }}</strong></span>
-            <span>迁移 <strong>{{ visibleLinks.length }}</strong></span>
-            <span>深度 <strong>{{ currentDepth }}</strong></span>
-          </div>
+  <div v-if="isFullscreen" class="tla-placeholder" :style="{ height: containerHeight }" />
+  <Teleport to="body" :disabled="!isFullscreen">
+    <div
+      v-if="isFullscreen"
+      class="tla-backdrop"
+      aria-hidden="true"
+      @click="closeFullscreen"
+    />
+    <div
+      ref="rootRef"
+      class="tla-explorer"
+      :class="{ 'is-dark': isDark, 'is-embedded': embedded, 'is-fullscreen': isFullscreen }"
+      :style="{ '--tla-height': containerHeight }"
+      :role="isFullscreen ? 'dialog' : undefined"
+      :aria-modal="isFullscreen ? 'true' : undefined"
+      :aria-label="isFullscreen ? 'TLA-ts Statechart 全屏预览' : undefined"
+    >
+      <header v-if="!embedded" class="tla-topbar">
+        <div class="tla-brand">
+          <span class="tla-brand-mark">TLA</span>
+          <span class="tla-brand-title">Statechart Explorer</span>
         </div>
+        <nav class="tla-model-tabs" role="tablist" aria-label="TLA-ts 模型列表">
+          <button
+            v-for="m in datasets"
+            :key="m.id"
+            type="button"
+            class="tla-tab-btn"
+            role="tab"
+            :aria-selected="m.id === activeModelId"
+            @click="selectModel(m.id, true)"
+          >
+            <span class="tla-tab-dot" :class="m.status === 'violated' ? 'bug' : 'ok'" />
+            {{ m.name }}
+          </button>
+        </nav>
+        <button
+          type="button"
+          class="tla-btn tla-fullscreen-top-btn"
+          :title="isFullscreen ? '退出全屏 (Esc)' : '全屏查看'"
+          @click="toggleFullscreen"
+        >
+          {{ isFullscreen ? '✕ 退出全屏' : '⤢ 全屏' }}
+        </button>
+      </header>
 
-        <svg class="tla-chart-svg" xmlns="http://www.w3.org/2000/svg">
-          <g :transform="`translate(${tx.toFixed(1)}, ${ty.toFixed(1)}) scale(${scale.toFixed(3)})`">
-            <g>
-              <g v-for="link in visibleLinks" :key="`link-${link.idx}`">
-                <path
-                  :d="link.dPath"
-                  class="sc-link-path"
-                  :class="linkEdgeClasses(link.from, link.to, link.isUp, link.isSide, link.isOnBugPath)"
-                />
-                <path
-                  :d="link.head"
-                  class="sc-link-head"
-                  :class="linkEdgeClasses(link.from, link.to, link.isUp, link.isSide, link.isOnBugPath)"
-                />
-              </g>
-            </g>
+      <div class="tla-workspace">
+        <section
+          ref="stageRef"
+          class="tla-stage"
+          :class="{ 'is-dragging': dragging }"
+          aria-label="状态空间画布"
+          @pointerdown="onPointerDown"
+          @pointermove="onPointerMove"
+          @pointerup="onPointerUp"
+          @pointercancel="onPointerUp"
+          @wheel.prevent="onWheel"
+        >
+          <div class="tla-hud-banner">
+            <span class="tla-verdict-pill" :class="hudVerdict.cls">{{ hudVerdict.text }}</span>
+            <div class="tla-hud-metrics">
+              <span>状态 <strong>{{ visibleStates }}/{{ currentModel.states.length }}</strong></span>
+              <span>迁移 <strong>{{ visibleLinks.length }}</strong></span>
+              <span>深度 <strong>{{ currentDepth }}</strong></span>
+            </div>
+          </div>
 
-            <g>
-              <text
-                v-for="link in visibleLinks"
-                :key="`label-${link.idx}`"
-                :x="link.labelX"
-                :y="link.labelY + 4"
-                class="sc-label"
-                :class="linkEdgeClasses(link.from, link.to, link.isUp, link.isSide, link.isOnBugPath)"
-              >
-                {{ link.label }}
-              </text>
-            </g>
-
-            <g>
-              <g
-                v-for="(c, idx) in visibleCells"
-                :key="`${activeModelId}-${c.id}`"
-                class="sc-node"
-                :class="nodeClasses(c.id, c.isFailing)"
-                :transform="`translate(${(c.x - c.width / 2).toFixed(1)}, ${c.top.toFixed(1)})`"
-                @click.stop="onSelectNode(c.id)"
-                @mouseenter="hoveredId = c.id"
-                @mouseleave="hoveredId = null"
-              >
-                <g class="sc-node-inner" :class="{ pouring: idx === justAddedIndex }">
-                  <g v-if="c.isStart" class="sc-start-pin">
-                    <circle :cx="c.width / 2" cy="-24" r="4" stroke="none" />
-                    <path :d="`M ${c.width / 2} -20 V -7`" fill="none" stroke-width="1.5" />
-                    <path :d="`M ${c.width / 2 - 4.5} -7 h 9 l -4.5 7 z`" stroke="none" />
-                  </g>
-
-                  <rect
-                    v-if="c.isFailing"
-                    x="-2"
-                    y="-2"
-                    :width="c.width + 4"
-                    :height="c.height + 4"
-                    rx="10"
-                    class="sc-bug-pulse"
-                  />
-
-                  <rect :width="c.width" :height="c.height" rx="8" class="sc-card" />
-
-                  <g
-                    v-if="c.isFailing"
-                    transform="translate(10, 14)"
-                    stroke="var(--tla-danger)"
-                    fill="none"
-                    stroke-width="1.6"
-                    stroke-linecap="round"
-                  >
-                    <circle cx="6" cy="7" r="4" />
-                    <path d="M6 1v2M2 5L0.5 3.5M10 5l1.5-1.5M2 9L0.5 10.5M10 9l1.5 1.5" />
-                  </g>
+          <svg class="tla-chart-svg" xmlns="http://www.w3.org/2000/svg">
+            <g :transform="`translate(${tx.toFixed(1)}, ${ty.toFixed(1)}) scale(${scale.toFixed(3)})`">
+              <g>
+                <g v-for="link in visibleLinks" :key="`link-${link.idx}`">
                   <path
-                    v-else-if="c.isStart"
-                    d="M12 16 L19 20 L12 24 Z"
-                    fill="var(--tla-fg-faint)"
+                    :d="link.dPath"
+                    class="sc-link-path"
+                    :class="linkEdgeClasses(link.from, link.to, link.isUp, link.isSide, link.isOnBugPath)"
                   />
-                  <g
-                    v-else-if="c.isTerminal"
-                    transform="translate(11, 14)"
-                    fill="none"
-                    stroke="var(--tla-success)"
-                    stroke-width="1.5"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path d="M2 12V2h8l-2 3 2 3H2" />
-                  </g>
+                  <path
+                    :d="link.head"
+                    class="sc-link-head"
+                    :class="linkEdgeClasses(link.from, link.to, link.isUp, link.isSide, link.isOnBugPath)"
+                  />
+                </g>
+              </g>
 
-                  <text
-                    :x="(c.isFailing || c.isStart || c.isTerminal) ? 28 : 12"
-                    y="19"
-                    class="sc-node-title"
-                  >
-                    {{ c.label }}
-                  </text>
-                  <text
-                    :x="(c.isFailing || c.isStart || c.isTerminal) ? 28 : 12"
-                    y="34"
-                    class="sc-node-sub"
-                  >
-                    {{ c.sub }}
-                  </text>
+              <g>
+                <text
+                  v-for="link in visibleLinks"
+                  :key="`label-${link.idx}`"
+                  :x="link.labelX"
+                  :y="link.labelY + 4"
+                  class="sc-label"
+                  :class="linkEdgeClasses(link.from, link.to, link.isUp, link.isSide, link.isOnBugPath)"
+                >
+                  {{ link.label }}
+                </text>
+              </g>
+
+              <g>
+                <g
+                  v-for="(c, idx) in visibleCells"
+                  :key="`${activeModelId}-${c.id}`"
+                  class="sc-node"
+                  :class="nodeClasses(c.id, c.isFailing)"
+                  :transform="`translate(${(c.x - c.width / 2).toFixed(1)}, ${c.top.toFixed(1)})`"
+                  @click.stop="onSelectNode(c.id)"
+                  @mouseenter="hoveredId = c.id"
+                  @mouseleave="hoveredId = null"
+                >
+                  <g class="sc-node-inner" :class="{ pouring: idx === justAddedIndex }">
+                    <g v-if="c.isStart" class="sc-start-pin">
+                      <circle :cx="c.width / 2" cy="-24" r="4" stroke="none" />
+                      <path :d="`M ${c.width / 2} -20 V -7`" fill="none" stroke-width="1.5" />
+                      <path :d="`M ${c.width / 2 - 4.5} -7 h 9 l -4.5 7 z`" stroke="none" />
+                    </g>
+
+                    <rect
+                      v-if="c.isFailing"
+                      x="-2"
+                      y="-2"
+                      :width="c.width + 4"
+                      :height="c.height + 4"
+                      rx="10"
+                      class="sc-bug-pulse"
+                    />
+
+                    <rect :width="c.width" :height="c.height" rx="8" class="sc-card" />
+
+                    <g
+                      v-if="c.isFailing"
+                      transform="translate(10, 14)"
+                      stroke="var(--tla-danger)"
+                      fill="none"
+                      stroke-width="1.6"
+                      stroke-linecap="round"
+                    >
+                      <circle cx="6" cy="7" r="4" />
+                      <path d="M6 1v2M2 5L0.5 3.5M10 5l1.5-1.5M2 9L0.5 10.5M10 9l1.5 1.5" />
+                    </g>
+                    <path
+                      v-else-if="c.isStart"
+                      d="M12 16 L19 20 L12 24 Z"
+                      fill="var(--tla-fg-faint)"
+                    />
+                    <g
+                      v-else-if="c.isTerminal"
+                      transform="translate(11, 14)"
+                      fill="none"
+                      stroke="var(--tla-success)"
+                      stroke-width="1.5"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M2 12V2h8l-2 3 2 3H2" />
+                    </g>
+
+                    <text
+                      :x="(c.isFailing || c.isStart || c.isTerminal) ? 28 : 12"
+                      y="19"
+                      class="sc-node-title"
+                    >
+                      {{ c.label }}
+                    </text>
+                    <text
+                      :x="(c.isFailing || c.isStart || c.isTerminal) ? 28 : 12"
+                      y="34"
+                      class="sc-node-sub"
+                    >
+                      {{ c.sub }}
+                    </text>
+                  </g>
                 </g>
               </g>
             </g>
-          </g>
-        </svg>
-
-        <div class="tla-floating-bar" role="toolbar" aria-label="播放与画布控制">
-          <button class="tla-btn primary" type="button" @click="togglePlay">
-            {{ playButtonLabel }}
-          </button>
-          <button class="tla-btn square" type="button" title="上一步" @click="stepPrev">
-            ◀
-          </button>
-          <span class="tla-step-readout">{{ visibleStates }} / {{ currentModel.states.length }}</span>
-          <button class="tla-btn square" type="button" title="下一步" @click="stepNext">
-            ▶
-          </button>
-          <button class="tla-btn square" type="button" title="从初始态重新探索" @click="replay">
-            ↻
-          </button>
-          <button class="tla-btn speed" type="button" title="切换播放倍速" @click="cycleSpeed">
-            {{ SPEEDS[speedIdx].label }}
-          </button>
-          <span class="tla-bar-sep" />
-          <button class="tla-btn square" type="button" title="缩小" @click="zoomCenter(1 / 1.2)">
-            −
-          </button>
-          <button class="tla-btn square" type="button" title="放大" @click="zoomCenter(1.2)">
-            +
-          </button>
-          <button class="tla-btn" type="button" title="自适应视图" @click="fitView">
-            适配
-          </button>
-        </div>
-
-        <div v-if="!embedded && stageWidth >= 620" class="tla-minimap" aria-hidden="true">
-          <svg :viewBox="`0 0 ${layout.width} ${layout.height}`">
-            <rect
-              v-for="c in visibleCells"
-              :key="`mm-${c.id}`"
-              :x="c.x - c.width / 2"
-              :y="c.top"
-              :width="c.width"
-              :height="c.height"
-              rx="6"
-              :fill="c.isFailing ? 'var(--tla-danger)' : (c.id === selectedId ? 'var(--tla-fg)' : 'var(--tla-border-strong)')"
-              :opacity="c.isFailing ? 0.9 : 0.55"
-            />
-            <rect
-              v-if="minimapViewport"
-              :x="minimapViewport.x"
-              :y="minimapViewport.y"
-              :width="minimapViewport.width"
-              :height="minimapViewport.height"
-              fill="var(--tla-accent-soft)"
-              stroke="var(--tla-accent)"
-              stroke-width="6"
-            />
           </svg>
-        </div>
-      </section>
 
-      <aside class="tla-inspector">
-        <div class="tla-insp-section">
-          <div class="tla-insp-kicker">
-            <span>{{ currentModel.pkg }}</span>
-            <span>{{ currentModel.status === 'violated' ? 'COUNTEREXAMPLE' : 'VERIFIED' }}</span>
-          </div>
-          <div class="tla-insp-title">
-            {{ currentModel.name }}
-          </div>
-          <div class="tla-insp-file">
-            {{ currentModel.file }}
-          </div>
-          <p class="tla-insp-desc">
-            {{ currentModel.summary }}
-          </p>
-          <div v-if="isAssetComparison" class="tla-compare-banner">
-            <button
-              type="button"
-              class="tla-btn"
-              :class="{ primary: currentModel.id === 'asset-session-bug' }"
-              @click="selectModel('asset-session-bug', true)"
-            >
-              修复前（触发反例）
+          <div class="tla-floating-bar" role="toolbar" aria-label="播放与画布控制">
+            <button class="tla-btn primary" type="button" @click="togglePlay">
+              {{ playButtonLabel }}
             </button>
+            <button class="tla-btn square" type="button" title="上一步" @click="stepPrev">
+              ◀
+            </button>
+            <span class="tla-step-readout">{{ visibleStates }} / {{ currentModel.states.length }}</span>
+            <button class="tla-btn square" type="button" title="下一步" @click="stepNext">
+              ▶
+            </button>
+            <button class="tla-btn square" type="button" title="从初始态重新探索" @click="replay">
+              ↻
+            </button>
+            <button class="tla-btn speed" type="button" title="切换播放倍速" @click="cycleSpeed">
+              {{ SPEEDS[speedIdx].label }}
+            </button>
+            <span class="tla-bar-sep" />
+            <button class="tla-btn square" type="button" title="缩小" @click="zoomCenter(1 / 1.2)">
+              −
+            </button>
+            <button class="tla-btn square" type="button" title="放大" @click="zoomCenter(1.2)">
+              +
+            </button>
+            <button class="tla-btn" type="button" title="自适应视图" @click="fitView">
+              适配
+            </button>
+            <span class="tla-bar-sep" />
             <button
-              type="button"
               class="tla-btn"
-              :class="{ primary: currentModel.id === 'asset-session-fixed' }"
-              @click="selectModel('asset-session-fixed', true)"
+              type="button"
+              :title="isFullscreen ? '退出全屏 (Esc)' : '全屏弹窗查看'"
+              @click="toggleFullscreen"
             >
-              修复后（0 违规）
+              {{ isFullscreen ? '退出全屏' : '全屏' }}
             </button>
           </div>
-        </div>
 
-        <div class="tla-insp-section">
-          <div class="tla-insp-kicker">
-            <span>不变量 / Invariant</span>
+          <div v-if="!embedded && stageWidth >= 620" class="tla-minimap" aria-hidden="true">
+            <svg :viewBox="`0 0 ${layout.width} ${layout.height}`">
+              <rect
+                v-for="c in visibleCells"
+                :key="`mm-${c.id}`"
+                :x="c.x - c.width / 2"
+                :y="c.top"
+                :width="c.width"
+                :height="c.height"
+                rx="6"
+                :fill="c.isFailing ? 'var(--tla-danger)' : (c.id === selectedId ? 'var(--tla-fg)' : 'var(--tla-border-strong)')"
+                :opacity="c.isFailing ? 0.9 : 0.55"
+              />
+              <rect
+                v-if="minimapViewport"
+                :x="minimapViewport.x"
+                :y="minimapViewport.y"
+                :width="minimapViewport.width"
+                :height="minimapViewport.height"
+                fill="var(--tla-accent-soft)"
+                stroke="var(--tla-accent)"
+                stroke-width="6"
+              />
+            </svg>
           </div>
-          <div class="tla-inv-box" :class="{ violated: selectedNode.isFailing }">
-            <strong>{{ currentModel.invariantName }}</strong>
-            <div class="tla-inv-desc">
-              {{ currentModel.invariantDesc }}
+        </section>
+
+        <aside class="tla-inspector">
+          <div class="tla-insp-section">
+            <div class="tla-insp-kicker">
+              <span>{{ currentModel.pkg }}</span>
+              <span>{{ currentModel.status === 'violated' ? 'COUNTEREXAMPLE' : 'VERIFIED' }}</span>
+            </div>
+            <div class="tla-insp-title">
+              {{ currentModel.name }}
+            </div>
+            <div class="tla-insp-file">
+              {{ currentModel.file }}
+            </div>
+            <p class="tla-insp-desc">
+              {{ currentModel.summary }}
+            </p>
+            <div v-if="isAssetComparison" class="tla-compare-banner">
+              <button
+                type="button"
+                class="tla-btn"
+                :class="{ primary: currentModel.id === 'asset-session-bug' }"
+                @click="selectModel('asset-session-bug', true)"
+              >
+                修复前（触发反例）
+              </button>
+              <button
+                type="button"
+                class="tla-btn"
+                :class="{ primary: currentModel.id === 'asset-session-fixed' }"
+                @click="selectModel('asset-session-fixed', true)"
+              >
+                修复后（0 违规）
+              </button>
             </div>
           </div>
-        </div>
 
-        <div class="tla-insp-section">
-          <div class="tla-insp-kicker">
-            <span>状态变量快照</span>
-            <span>S{{ selectedNode.id }} · depth {{ selectedNode.depth }}</span>
-          </div>
-          <div class="tla-var-table">
-            <div
-              v-for="(val, key) in selectedNode.vars"
-              :key="String(key)"
-              class="tla-var-row"
-              :class="{
-                changed: selectedParent !== null && selectedParent.vars[key] !== val,
-                bad: selectedNode.isFailing && (key === 'closingFailureRecorded' || key === 'closeReportedFailure'),
-              }"
-            >
-              <span class="tla-var-key">{{ key }}</span>
-              <span class="tla-var-val">{{ String(val) }}</span>
+          <div class="tla-insp-section">
+            <div class="tla-insp-kicker">
+              <span>不变量 / Invariant</span>
+            </div>
+            <div class="tla-inv-box" :class="{ violated: selectedNode.isFailing }">
+              <strong>{{ currentModel.invariantName }}</strong>
+              <div class="tla-inv-desc">
+                {{ currentModel.invariantDesc }}
+              </div>
             </div>
           </div>
-        </div>
 
-        <div class="tla-insp-section is-last">
-          <div class="tla-insp-kicker">
-            <span>{{ selectedNode.isFailing ? '最短反例链路（Counterexample）' : '因果链路（Init → 当前态）' }}</span>
-            <span>{{ traceChainIds.length - 1 }} 步</span>
-          </div>
-          <div class="tla-trace-list">
-            <button
-              v-for="(id, stepIdx) in traceChainIds"
-              :key="`trace-${id}`"
-              type="button"
-              class="tla-trace-item"
-              :class="{
-                active: id === selectedId,
-                failing: currentModel.states[id].isFailing,
-              }"
-              @click="onSelectNode(id)"
-            >
-              <div class="tla-trace-head">
-                <span>Step {{ stepIdx }} · S{{ id }}</span>
-                <span>{{ currentModel.states[id].via || 'Init' }}</span>
+          <div class="tla-insp-section">
+            <div class="tla-insp-kicker">
+              <span>状态变量快照</span>
+              <span>S{{ selectedNode.id }} · depth {{ selectedNode.depth }}</span>
+            </div>
+            <div class="tla-var-table">
+              <div
+                v-for="(val, key) in selectedNode.vars"
+                :key="String(key)"
+                class="tla-var-row"
+                :class="{
+                  changed: selectedParent !== null && selectedParent.vars[key] !== val,
+                  bad: selectedNode.isFailing && (key === 'closingFailureRecorded' || key === 'closeReportedFailure'),
+                }"
+              >
+                <span class="tla-var-key">{{ key }}</span>
+                <span class="tla-var-val">{{ String(val) }}</span>
               </div>
-              <div class="tla-trace-action">
-                {{ currentModel.states[id].label }}
-              </div>
-            </button>
+            </div>
           </div>
-        </div>
-      </aside>
+
+          <div class="tla-insp-section is-last">
+            <div class="tla-insp-kicker">
+              <span>{{ selectedNode.isFailing ? '最短反例链路（Counterexample）' : '因果链路（Init → 当前态）' }}</span>
+              <span>{{ traceChainIds.length - 1 }} 步</span>
+            </div>
+            <div class="tla-trace-list">
+              <button
+                v-for="(id, stepIdx) in traceChainIds"
+                :key="`trace-${id}`"
+                type="button"
+                class="tla-trace-item"
+                :class="{
+                  active: id === selectedId,
+                  failing: currentModel.states[id].isFailing,
+                }"
+                @click="onSelectNode(id)"
+              >
+                <div class="tla-trace-head">
+                  <span>Step {{ stepIdx }} · S{{ id }}</span>
+                  <span>{{ currentModel.states[id].via || 'Init' }}</span>
+                </div>
+                <div class="tla-trace-action">
+                  {{ currentModel.states[id].label }}
+                </div>
+              </button>
+            </div>
+          </div>
+        </aside>
+      </div>
     </div>
-  </div>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -755,6 +832,35 @@ onBeforeUnmount(() => {
   background: var(--tla-bg);
   border: 1px solid var(--tla-border);
   border-radius: 12px;
+}
+
+.tla-placeholder {
+  width: 100%;
+  margin: 16px 0;
+  border: 1px dashed var(--vp-c-divider, #e4e4e7);
+  border-radius: 12px;
+}
+
+.tla-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 190;
+  background: rgb(0 0 0 / 58%);
+  backdrop-filter: blur(4px);
+}
+
+.tla-explorer.is-fullscreen {
+  position: fixed;
+  inset: 16px;
+  z-index: 200;
+  width: auto;
+  height: auto;
+  margin: 0;
+  box-shadow: 0 24px 64px rgb(0 0 0 / 45%);
+}
+
+.tla-fullscreen-top-btn {
+  flex-shrink: 0;
 }
 
 .tla-explorer.is-embedded {
@@ -1166,7 +1272,9 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 5px;
   align-items: center;
+  max-width: calc(100% - 16px);
   padding: 5px 7px;
+  overflow-x: auto;
   background: var(--tla-bg-panel);
   border: 1px solid var(--tla-border);
   border-radius: 10px;
@@ -1435,6 +1543,10 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 960px) {
+  .tla-brand-title {
+    display: none;
+  }
+
   .tla-workspace {
     grid-template-rows: 1fr 240px;
     grid-template-columns: 1fr;

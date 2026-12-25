@@ -532,8 +532,6 @@ defineExpose({
 }
 
 .demo-style-anchor {
-  border-color: #d7d9f2;
-  border-style: solid;
-  border-width: 2rpx;
+  border: 2rpx solid #d7d9f2;
 }
 </style>

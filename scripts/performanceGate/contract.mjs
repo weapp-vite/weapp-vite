@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 
 export const policy = JSON.parse(readFileSync(new URL('./policy.json', import.meta.url), 'utf8'))
+// 单侧冒烟的场景、证据和校验规则未变。先让默认分支支持新格式，再升级此字段。
+export const smokeSamplingContract = 'paired-v5-runtime-profile'
 export const modes = ['manual', 'automatic']
 export const counts = [1, 20, 50, 69]
 export const runtimes = ['classic', 'stateful-experimental']
@@ -34,17 +36,17 @@ export function metricsForShard(shard) {
   return template.scenarios.flatMap(s => ['first', 'repeat'].flatMap(p => ['edit', 'restore'].map(a => `${shard}:${s}:${p}:${a}`)))
 }
 
-/** 旧 v3 / v4 仅用于完成已登记运行的报告；场景、基线与原始证据仍须完整核验。 */
+/** 旧 v3 / v4 / v5 仅用于完成已登记运行的报告；场景、基线与原始证据仍须完整核验。 */
 export function isReportSamplingContract(contract) {
-  return contract === policy.samplingContract || contract === 'paired-v4-template-consumption' || contract === 'paired-v3-profile-capability'
+  return contract === policy.samplingContract || contract === 'paired-v5-runtime-profile' || contract === 'paired-v4-template-consumption' || contract === 'paired-v3-profile-capability'
 }
 
 /**
  * 冒烟报告只记录单次提交的正确性证据，可以消费已经启动的历史契约。
- * 完整性能汇总按冻结计划接受当前契约或已登记的 v3 / v4，禁止不同契约混采。
+ * 完整性能汇总按冻结计划接受当前契约或已登记的 v3 / v4 / v5，禁止不同契约混采。
  */
 export function isSmokeSamplingContract(contract) {
-  return isReportSamplingContract(contract) || contract === 'paired-v2-template-shards'
+  return contract === smokeSamplingContract || isReportSamplingContract(contract) || contract === 'paired-v2-template-shards'
 }
 
 export function targetKey(target, samplingContract = policy.samplingContract) {

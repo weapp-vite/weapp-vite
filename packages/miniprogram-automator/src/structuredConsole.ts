@@ -1,10 +1,12 @@
-/**
- * `MiniProgram.enableLog()` 的日志来源范围是 AppService。view layer（包括 WXS）的
- * `console` 输出不会进入 `MiniProgram` 的控制台事件流，需在微信开发者工具 Console 面板查看。
- */
+/** `MiniProgram` 控制台日志的来源标识。 */
+export type ConsoleLogSource = 'appservice' | 'webview'
+
+/** 控制台日志选项。默认仅收集 AppService 日志。 */
 export interface ConsoleLogOptions {
   /** 使用 CDP 原始参数，并读取 Error 的非枚举数据属性；默认保留 SDK 日志格式。 */
   structured?: boolean
+  /** 接收宿主已标记为 webview 的日志，并给事件添加来源标识。宿主可能不提供 WXS 日志。 */
+  viewLayer?: boolean
 }
 
 export interface ConsoleRemoteObject {
@@ -22,6 +24,8 @@ export interface ConsoleRemoteObject {
 export interface StructuredConsoleEntry {
   type: string
   args: ConsoleRemoteObject[]
+  /** 启用 viewLayer 后区分 AppService 与 page-frame 日志。 */
+  source?: ConsoleLogSource
   [key: string]: unknown
 }
 

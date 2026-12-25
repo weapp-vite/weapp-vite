@@ -98,6 +98,48 @@ describe('MiniProgram console domain initialization', () => {
     expect(connection.send).toHaveBeenCalledTimes(4)
   })
 
+  it('only forwards tagged webview events while opted in, even during shared initialization', async () => {
+    const connection = new ConsoleConnection()
+    const miniProgram = new MiniProgram(connection as any)
+    const listener = vi.fn()
+    const webview = { type: 'log', args: ['wxs output'], source: 'webview' }
+    miniProgram.on('console', listener)
+    connection.emit('App.logAdded', webview)
+    expect(listener).not.toHaveBeenCalled()
+
+    await miniProgram.enableLog(3_000, { viewLayer: true })
+    connection.emitRuntimeConsole()
+    connection.emit('App.logAdded', webview)
+    expect(listener.mock.calls).toEqual([
+      [{ type: 'log', args: ['console event'], source: 'appservice' }],
+      [webview],
+    ])
+
+    await miniProgram.enableLog(3_000, { viewLayer: false })
+    connection.emit('App.logAdded', webview)
+    connection.emitRuntimeConsole()
+    expect(listener).toHaveBeenCalledTimes(3)
+    expect(listener).toHaveBeenLastCalledWith({ type: 'log', args: ['console event'] })
+  })
+
+  it('preserves structured AppService events and forwards tagged view-layer events together', async () => {
+    const connection = new ConsoleConnection()
+    const miniProgram = new MiniProgram(connection as any)
+    const listener = vi.fn()
+    miniProgram.addListener('console', listener)
+    await miniProgram.enableLog(3_000, { structured: true, viewLayer: true })
+
+    const appservice = { type: 'log', args: [{ type: 'string', value: 'appservice output' }] }
+    connection.emit('App.CDPEvent', { domain: 'Runtime', event: 'consoleAPICalled', params: appservice })
+    connection.emit('App.logAdded', { type: 'log', args: ['legacy appservice output'] })
+    const webview = { type: 'log', args: ['wxs output'], source: 'webview' }
+    connection.emit('App.logAdded', webview)
+    await miniProgram.flushConsole()
+    expect(listener).toHaveBeenCalledTimes(2)
+    expect(listener).toHaveBeenCalledWith({ ...appservice, source: 'appservice' })
+    expect(listener).toHaveBeenCalledWith(webview)
+  })
+
   it('does not issue another request after the initialization budget is exhausted', async () => {
     vi.useFakeTimers()
     const connection = new ConsoleConnection()

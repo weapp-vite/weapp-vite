@@ -114,9 +114,14 @@ const nativeModule = import('./feature/native.ts')
     expect(result).toMatchObject({ code, ast: parse.mock.results[0]!.value })
   })
 
-  it('short-circuits AST parsing when code contains neither require nor native dynamic import', async () => {
+  it.each([
+    'export const value = 42',
+    'export const props = { value: { required: true }, requirements: [], requires: [] }',
+    'export const prerequire = () => true',
+    String.raw`import "\u0000weapp-vite:vue-style:page.vue?type=style"`,
+    String.raw`export const label = "\u6d4b\u8bd5"`,
+  ])('skips AST parsing for unrelated identifiers in %s', async (code) => {
     const { root, handler, parse, resolve } = createAnalysis()
-    const code = 'export const value = 42'
     const result = await handler.call(
       { parse, resolve } as any,
       code,
@@ -135,9 +140,12 @@ const nativeModule = import('./feature/native.ts')
 
   it.each([
     'import /* webpackChunkName: "feature" */ ',
+    'require /* lazy */ .async',
     'import // lazy\n',
     'import /* first */ /* second */ // lazy\u2028',
     String.raw`r\u0065quire.async`,
+    String.raw`\u0072\u0065\u0071\u0075\u0069\u0072\u0065.async`,
+    String.raw`requ\u{000069}re.async`,
   ])('keeps the async dependency for %s', async (callee) => {
     const { root, handler, parse, resolve } = createAnalysis()
     const code = `const nativeModule = ${callee}('./feature/native.ts')`

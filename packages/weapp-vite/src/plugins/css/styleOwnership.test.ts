@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { collectRenderedStyleSources, createStyleSourceMeta } from './styleOwnership'
+import { collectRenderedStyleSources, createRenderedStyleSourceCollector, createStyleSourceMeta } from './styleOwnership'
 
 describe('rendered style sources', () => {
   it('uses live CSS modules and SFC source metadata while ignoring raw invalidation edges', () => {
@@ -15,6 +15,30 @@ describe('rendered style sources', () => {
     expect(collectRenderedStyleSources(plugin, owner)).toEqual(new Set([owner, '/src/page.css']))
     graph.set(owner, { importedIds: [rawStyle], meta: {} })
     expect(collectRenderedStyleSources(plugin, owner)).toEqual(new Set())
+  })
+
+  it('reads shared edges once per bundle without reusing a partial cycle or stale ownership', () => {
+    const graph = new Map([
+      ['/a.js', ['/shared.js', '/a.css']],
+      ['/b.js', ['/cycle.js', '/b.css']],
+      ['/shared.js', ['/cycle.js', '/shared.css']],
+      ['/cycle.js', ['/shared.js']],
+    ])
+    const reads: string[] = []
+    const plugin = {
+      getModuleInfo(id: string) {
+        reads.push(id)
+        return { importedIds: graph.get(id) ?? [] }
+      },
+    }
+    const collect = createRenderedStyleSourceCollector(plugin)
+    expect(collect('/a.js')).toEqual(new Set(['/a.css', '/shared.css']))
+    expect(collect('/b.js')).toEqual(new Set(['/b.css', '/shared.css']))
+    expect(reads).toHaveLength(7)
+    expect(new Set(reads)).toHaveLength(7)
+
+    graph.set('/shared.js', ['/cycle.js'])
+    expect(createRenderedStyleSourceCollector(plugin)('/a.js')).toEqual(new Set(['/a.css']))
   })
 
   it('resolves native stylesheet requests using their real source extension', () => {

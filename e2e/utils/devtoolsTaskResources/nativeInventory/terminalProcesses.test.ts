@@ -49,6 +49,21 @@ function exitedAfterBeforeIdentity(pid = 33, parentPid = 1): DarwinProcessEntry 
   return row
 }
 
+function rusageExited(pid = 33, parentPid = 22): DarwinProcessEntry {
+  const row = entry(pid, { parentPid, executable: null, rssBytes: null })
+  row.pathBefore = row.pathAfter = { count: 0, errno: 3, executable: null }
+  row.task = { count: 0, errno: 3, identity: null, rssBytes: null }
+  row.absolute = {
+    clockDomain: 'mach-absolute-ticks',
+    startedAtTicks: '1400',
+    endedAtTicks: '1500',
+    birthBefore: { result: 0, errno: 0, startedAtTicks: '1410', endedAtTicks: '1420', birthTicks: '500', exitTicks: '1395' },
+    birthAfter: { result: 0, errno: 0, startedAtTicks: '1480', endedAtTicks: '1490', birthTicks: '500', exitTicks: '1395' },
+  }
+  row.gaps = ['image-before-unavailable', 'image-after-unavailable', 'rss-unavailable']
+  return row
+}
+
 function frames(...rows: DarwinProcessEntry[][]) {
   mocks.read.mockImplementation(async (phase: typeof phases[number]) => {
     const selected = rows[phases.indexOf(phase)]!
@@ -237,6 +252,34 @@ describe('strict native terminal process evidence', () => {
     })
   })
 
+  it('closes an anchor-exited PID whose foreign parent was spawned in the same anchor', async () => {
+    const gone = exited()
+    Object.assign(gone.enumeratedIdentity, { parentPid: 44, startedSeconds: '1792800001', zombie: false, status: 2 })
+    const parent = entry(44, { parentPid: 22 })
+    frames([], [gone, parent], [], [])
+    const report = await sample()
+
+    expect(report).toMatchObject({
+      installationRssBytes: { status: 'observed', value: 1000 },
+      closureOwnership: { status: 'observed', value: 'verified' },
+      verifiedTerminalProcessCount: 1,
+      unclassifiedProcessCount: 0,
+      uninspectedNewProcessCount: 0,
+    })
+    expect(report.newProcesses).toEqual(expect.arrayContaining([
+      expect.objectContaining({ pid: 33, firstSeenRound: 1, classification: 'verified-terminal', imageSource: 'not-verified' }),
+      expect.objectContaining({ pid: 44, firstSeenRound: 1, classification: 'verified-foreign' }),
+    ]))
+    expect(report.verifiedTerminalProcesses?.[0]).toMatchObject({
+      process: { pid: 33 },
+      terminalIdentity: { pid: 33, parentPid: 44 },
+      firstTerminalPhase: 'anchor',
+      proof: 'anchor-enumeration-then-kernel-exit',
+      phases: ['anchor', 'closure1', 'closure2'],
+      ancestry: [{ pid: 44 }, { pid: 22 }],
+    })
+  })
+
   it('closes an anchor-live foreign process after two stable observations and kernel exit', async () => {
     const live = entry(33, { parentPid: 22 })
     const gone = exitedAfterBeforeIdentity(33, 22)
@@ -271,6 +314,89 @@ describe('strict native terminal process evidence', () => {
       phases: ['anchor', 'closure1', 'closure2'],
       ancestry: [{ pid: 22 }],
       semantics: 'terminated-task-without-executable-or-rss; no-ownership-inference',
+    })
+  })
+
+  it('preserves an exact RSS denial on a stable foreign parent without counting its RSS', async () => {
+    const gone = exited()
+    Object.assign(gone.enumeratedIdentity, { zombie: false, status: 2 })
+    const parent = entry(22, { rssBytes: null })
+    parent.gaps = ['rss-unavailable']
+    frames([parent], [gone, parent], [parent], [parent])
+    const report = await sample()
+    expectSelectedRss(report)
+    expect(report.closureOwnership).toEqual({ status: 'observed', value: 'verified' })
+    expect(report.nativeFrames?.map(frame => frame.rows.find(row => row.pid === 22)?.rss))
+      .toEqual(phases.map(() => expect.objectContaining({ errno: 1, bytes: null })))
+  })
+
+  it.each(['uid', 'reuse', 'denied-path', 'denied-identity', 'task-error', 'selected', 'missing', 'returned'] as const)('rejects an anchor exit with %s in its ancestry', async (reason) => {
+    const gone = exited()
+    Object.assign(gone.enumeratedIdentity, { parentPid: 44, zombie: false, status: 2 })
+    const parent = entry(44)
+    const changed = entry(44, {
+      identity: reason === 'uid' ? { uid: 502 } : reason === 'reuse' ? { startedMicroseconds: '123455' } : {},
+      executable: reason === 'selected' ? fixtureSelected : undefined,
+    })
+    if (reason === 'denied-path') {
+      changed.pathBefore.errno = 1
+    }
+    if (reason === 'denied-identity') {
+      changed.after.errno = 1
+    }
+    if (reason === 'task-error') {
+      changed.task = { count: 0, errno: 3, identity: null, rssBytes: null }
+      changed.gaps = ['rss-unavailable']
+    }
+    await rejected(reason === 'returned' ? [] : [changed], [gone, parent], ['missing', 'returned'].includes(reason) ? [] : [parent], reason === 'missing' ? [] : [parent])
+  })
+
+  it.each(['birth', 'exit', 'denied', 'reappeared'] as const)('rejects inconsistent %s evidence after an anchor rusage exit', async (reason) => {
+    const gone = rusageExited()
+    if (reason === 'birth') {
+      gone.absolute!.birthAfter.birthTicks = '499'
+    }
+    if (reason === 'exit') {
+      gone.absolute!.birthAfter.exitTicks = '1394'
+    }
+    if (reason === 'denied') {
+      gone.pathAfter.errno = 1
+    }
+    await rejected([], [gone], [], reason === 'reappeared' ? [entry(33, { parentPid: 22 })] : [])
+  })
+
+  it('proves a rusage exit with two generations of anchor-only foreign ancestors', async () => {
+    frames([], [rusageExited(33, 44), entry(44, { parentPid: 55 }), entry(55, { parentPid: 22 })], [], [])
+    const report = await sample()
+    expect(report.verifiedTerminalProcesses).toMatchObject([{ proof: 'anchor-rusage-then-kernel-exit', ancestry: [{ pid: 44 }, { pid: 55 }, { pid: 22 }] }])
+    expect(report.installationRssBytes).toEqual({ status: 'observed', value: 1000 })
+  })
+
+  it('closes a short-lived anchor process with kernel birth and exit evidence before path inspection', async () => {
+    const gone = rusageExited()
+    frames([], [gone], [], [])
+    const report = await sample()
+
+    expect(report).toMatchObject({
+      installationRssBytes: { status: 'observed', value: 1000 },
+      closureOwnership: { status: 'observed', value: 'verified' },
+      verifiedTerminalProcessCount: 1,
+      unclassifiedProcessCount: 0,
+      uninspectedNewProcessCount: 0,
+    })
+    expect(report.newProcesses).toEqual([expect.objectContaining({
+      pid: 33,
+      firstSeenRound: 1,
+      classification: 'verified-terminal',
+      imageSource: 'not-verified',
+    })])
+    expect(report.verifiedTerminalProcesses?.[0]).toMatchObject({
+      process: { pid: 33 },
+      terminalIdentity: { pid: 33, parentPid: 22 },
+      firstTerminalPhase: 'anchor',
+      proof: 'anchor-rusage-then-kernel-exit',
+      phases: ['anchor', 'closure1', 'closure2'],
+      ancestry: [{ pid: 22 }],
     })
   })
 
@@ -331,6 +457,49 @@ describe('strict native terminal process evidence', () => {
     gone.enumeratedIdentity.parentPid = parent.pid
     const report = await rejected([], [], [gone, parent], reason === 'reused-pid' ? [entry(33, { identity: { startedMicroseconds: '1000' } })] : [])
     expect(report.closureOwnership?.status).toBe('unavailable')
+  })
+
+  it.each(['anchor', 'closure1', 'closure2'] as const)('verifies a whole exited family in %s independent of enumeration order', async (phase) => {
+    const child = exited(33)
+    const parent = exited(44)
+    Object.assign(child.enumeratedIdentity, { zombie: false, status: 2, parentPid: 44, startedMicroseconds: '752224' })
+    Object.assign(parent.enumeratedIdentity, { zombie: false, status: 2, startedMicroseconds: '751931' })
+    const rows = phase === 'closure1' ? [parent, child] : [child, parent]
+    frames(...phases.map(value => value === phase ? rows : []))
+    const report = await sample()
+    expectSelectedRss(report, 2)
+    expect(report.closureOwnership).toMatchObject({ status: 'observed', value: 'verified' })
+    expect(report.verifiedTerminalProcesses?.find(proof => proof.process.pid === 33)).toMatchObject({
+      firstTerminalPhase: phase,
+      ancestry: [{ pid: 44, parentPid: 22 }, { pid: 22 }],
+    })
+    expect(report.verifiedTerminalProcesses?.find(proof => proof.process.pid === 44)).toMatchObject({
+      firstTerminalPhase: phase,
+      ancestry: [{ pid: 22 }],
+    })
+  })
+
+  it.each(['denied', 'cycle', 'late', 'selected', 'unknown', 'earlier', 'returned', 'partial'] as const)('does not borrow an exited parent with %s evidence', async (kind) => {
+    const child = exited(33)
+    const parent = exited(44)
+    Object.assign(child.enumeratedIdentity, { zombie: false, status: 2, parentPid: 44 })
+    Object.assign(parent.enumeratedIdentity, { zombie: false, status: 2 })
+    if (kind === 'denied') {
+      parent.task.errno = 1
+    }
+    if (kind === 'cycle' || kind === 'selected' || kind === 'unknown') {
+      parent.enumeratedIdentity.parentPid = kind === 'cycle' ? 33 : kind === 'selected' ? 11 : 88
+    }
+    if (kind === 'late') {
+      parent.enumeratedIdentity.startedMicroseconds = '123457'
+    }
+    if (kind === 'partial') {
+      parent.after = entry(44, { parentPid: 22 }).after
+    }
+    frames([], kind === 'earlier' ? [entry(44, { parentPid: 22 })] : [], [child, parent], kind === 'returned' ? [entry(44, { parentPid: 22 })] : [])
+    const report = await sample()
+    expect(report.installationRssBytes.status).toBe('unavailable')
+    expect(report.verifiedTerminalProcesses?.some(proof => proof.process.pid === 33)).toBe(false)
   })
 
   it('closes a final-frame foreign process when every kernel query proves ESRCH', async () => {

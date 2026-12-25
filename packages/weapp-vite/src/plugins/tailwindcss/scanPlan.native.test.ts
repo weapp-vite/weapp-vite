@@ -72,6 +72,30 @@ module.exports = { content: require('./content.cjs').paths };`
   return { root, owner, probe, entry, config, helper, source, vue, css, configCode, helperCode }
 }
 
+it('keeps the compiler engine for CSS-only sources without losing content updates', async () => {
+  const app = await fixture()
+  const css = app.css.replace('@config "../tailwind.config.cjs";', '@source "./**/*.ts";')
+  await writeFile(app.entry, css)
+  const owner = app.owner()
+  const initial = await owner.generate()
+  expect(initial.classSet.has('w-[37px]')).toBe(true)
+  const json = path.join(app.root, 'src/app.json')
+  await writeFile(json, '{}')
+  owner.change(json)
+  const unchanged = await owner.generate()
+  expect(unchanged.cache).toMatchObject({ engine: true, output: true })
+  expect(unchanged.rawCss).toBe(initial.rawCss)
+  for (const width of [53, 37]) {
+    await writeFile(app.source, `export const classes = "w-[${width}px]";`)
+    owner.change(app.source)
+    const changed = await owner.generate()
+    expect(changed.cache.engine).toBe(true)
+    expect(changed.rawCss).toContain(`${width}px`)
+    expect(changed.rawCss).not.toContain(width === 53 ? '37px' : '53px')
+  }
+  expect(owner.modes).toEqual([true, true, true, true])
+})
+
 it('does not reevaluate a real @config during TS/Vue changes, source creation, deletion and restoration', async () => {
   const app = await fixture()
   const owner = app.owner()

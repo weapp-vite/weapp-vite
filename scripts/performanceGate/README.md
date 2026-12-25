@@ -1,12 +1,18 @@
 # 性能 CI：PR 冒烟与 Nightly 验收
 
-PR 的 `Performance Smoke` 通过 Actions 手动填写 `pr-number`，或由 AI 执行 `gh workflow run ci-performance.yml --ref main -f pr-number=<PR 编号>` 启动；PR 创建、更新、转为可评审不会自动运行。不填写编号时跳过 PR 冒烟。手动入口只验证调度时冻结的 HEAD 的正确性，目标 10 分钟内完成，Ubuntu / Node 24 job 硬上限 15 分钟。它不准备基线、不计算统计回退、不触发确认。构建产物与 classic/stateful 的连续两次编辑/恢复覆盖原生、Wevu、Tailwind/TDesign 三个模板；自动导入只执行 1、69 个组件的手动/自动配置。启动、操作、完整恢复和 stateful 发布协议断言沿用正常 CLI 驱动，失败保存证据后立即结束。纯文档等无关路径返回“无需冒烟”，重命名同时检查原路径。
+原生 PR CI 在审批后对相关变更运行 `Performance Smoke`，也可通过 `gh workflow run ci-performance.yml --ref main -f pr-number=<PR 编号>` 单独启动。冒烟只验证冻结的 HEAD 的正确性，目标 10 分钟内完成，Ubuntu / Node 24 job 硬上限 15 分钟。它不准备基线、不计算统计回退、不触发确认。构建产物与 classic/stateful 的连续两次编辑/恢复覆盖原生、Wevu、Tailwind/TDesign 三个模板；自动导入只执行 1、69 个组件的手动/自动配置。启动、操作、完整恢复和 stateful 发布协议断言沿用正常 CLI 驱动，失败保存证据后立即结束。纯文档等无关路径返回“无需冒烟”，重命名同时检查原路径。
 
-`Nightly Performance` 每天北京时间 03:35（UTC 19:35）运行，也可在 Actions 手动填写 `pr-number`。定时和未填写编号的手动运行只检查 main，标签不会自动选择或排队 PR。显式填写 `pr-number` 才将对应 PR 的冻结 HEAD/base 加入完整验收；AI 可执行 `gh workflow run nightly-performance.yml --ref main -f pr-number=<PR 编号>`。普通功能、类型、runtime 和跨平台 CI 同样改为显式手动启动，检查内容不变，Nightly 不作为普通 PR 的必需检查，本次不修改分支保护。
+`Nightly Performance` 每天北京时间 03:35（UTC 19:35）运行，也可在 Actions 手动填写 `pr-number`。定时和未填写编号的手动运行只检查 main，标签不会自动选择或排队 PR。显式填写 `pr-number` 才将对应 PR 的冻结 HEAD/base 加入完整验收；AI 可执行 `gh workflow run nightly-performance.yml --ref main -f pr-number=<PR 编号>`。Nightly 不作为普通 PR 的必需检查。
 
 `Candidate Performance` 用于要求完整验收先于 PR 的候选提交。维护者显式推送 `codex/performance-candidate/<完整 SHA>` 标签，且标签名中的 SHA 必须等于实际执行提交；合入默认分支后也可手动 dispatch，填写等于所选工作流提交的 `candidate-sha`。仅解析本仓该提交，不查询 main 或 PR 队列，计划标记 `execution: candidate` 并保存触发事件、ref 和完整提交身份，不将候选记录为 main。
 
 候选入口复用同一固定基线、场景清单、27 分片、7/20 对样本、唯一确认和持久去重键，并与 Nightly 共用 workflow 串行队列。重新推送标签或 rerun 不重新采集已有尝试。已有 pending、失败或取消记录继续保留；复用成功记录时重新下载原始运行的计划和全部分片，核对来源并复算，状态或原始证据缺失、过期均不能通过。采集 job 只有读权限，规划和状态发布只在维护者显式选择的本仓候选上运行；发布前核对真实运行事件、仓库、ref、driver/head SHA、登记状态和全部原始分片，不发布 PR 评论。Nightly 的默认分支规划与高权限报告路径保持原有约束。
+
+## 冒烟报告兼容性
+
+PR 生成冒烟报告后，默认分支的发布器负责校验并回写。只要单侧正确性检查的指标、证据格式与恢复判定不变，冒烟报告的 `samplingContract` 保持 `paired-v5-runtime-profile`，`collectorContract` 单独记录实际采集器版本。历史单字段报告继续按已知版本校验。要修改冒烟格式，先将兼容的读取端合入默认分支，再升级写入端。
+
+Nightly 和 Candidate 的完整采样仍按 `policy.samplingContract` 冻结、去重与汇总。冒烟产物不参与完整采样或 5% 判定。
 
 ## 固定基线与去重
 
@@ -22,7 +28,7 @@ PR 的 `Performance Smoke` 通过 Actions 手动填写 `pr-number`，或由 AI �
 
 `paired-v4-template-consumption` 保留上述 profile 能力规则，并修正 stateful 模板消费者的批次确认顺序。等待真实目标产物期间，单个消费者持续接收并确认发布批次；不再等到目标文件出现后才开始确认。否则前一批等待确认时，后一批产物无法提交，客户端会和发布队列相互等待。目标文件的完整恢复、marker、单调计时及原期限继续生效，消费者出错也会使测量失败。确认时机影响队列等待和 profile 发布边界，因此 v3 原始样本保留且不能混入 v4；固定基线、输入、场景数、配对数和 5% 门槛不变。
 
-当前 `paired-v5-runtime-profile` 修正请求 runtime 与实际执行管线混淆的问题。请求 `stateful-experimental` 的会话可在配置或样式更新后回退 classic；旧采集器继续只匹配 stateful profile，丢弃后续真实 standard 记录，令每轮编辑、恢复分别空等 15 秒，并耗尽 smoke 总采集预算。现在每个编辑和恢复阶段分别记录请求 runtime 与实际管线，按实际管线关联源文件和 profile，保留 stateful 发布协议及完整产物恢复校验。首次触发回退的阶段若没有完整 profile，仍记录缺失、内部耗时未知，不伪造记录、不用 wall 耗时填充，也不关闭候选采集。
+`paired-v5-runtime-profile` 修正请求 runtime 与实际执行管线混淆的问题。请求 `stateful-experimental` 的会话可在配置或样式更新后回退 classic；旧采集器继续只匹配 stateful profile，丢弃后续真实 standard 记录，令每轮编辑、恢复分别空等 15 秒，并耗尽 smoke 总采集预算。现在每个编辑和恢复阶段分别记录请求 runtime 与实际管线，按实际管线关联源文件和 profile，保留 stateful 发布协议及完整产物恢复校验。首次触发回退的阶段若没有完整 profile，仍记录缺失、内部耗时未知，不伪造记录、不用 wall 耗时填充，也不关闭候选采集。
 
 自动导入 HMR 的模板标记还可能触发 `native-registration` 回退，导致旧 stateful transport 返回 410。v5 只接受同一开发进程的该原因转换、对应 classic ready、已释放的 stateful 控制产物及通过检查的完整 classic 入口；410 或控制文件缺失本身均不能作为成功证据。每次编辑和恢复继续验证 marker 或对应模式的完整原始产物，并在原始报告保留前后 runtime、回退原因和 ready 核验结果。metric id、样本数和测量边界不变；独立诊断遇到回退仍显式失败，不伪造 stateful 证据。
 
@@ -33,6 +39,8 @@ stateful 初始模板包含用于稳定 CSS 变量运行时的样式绑定槽，
 升级时已登记的 v3 / v4 计划可由可信报告器按自身契约完成原状态登记，继续使用原状态键并核验冻结计划、27 个分片及全部原始证据；旧计划不能消费 v5 分片，v5 计划也不能消费旧分片。旧结果不得覆盖同一 HEAD 的 v5 评论。planner 只为当前契约创建尝试，不因支持旧报告而重新采集历史样本。
 
 持久去重键包含 HEAD、baseline、采样契约、模板场景、OS 和配置。planner 先在被测提交上登记 `Performance Nightly / <key>` 状态，再启动只读采集。成功、失败和未完成的旧尝试均复用原运行链接，不依赖会过期的 artifact；取消任务也不会自动重新采样。下一次 schedule 或手动指定同一版本不重置确认次数，GitHub 的原运行 rerun 也不启动采集。只有提交、批准基线或采样契约改变才创建新尝试。旧 artifact 到期后保留运行记录，但不能把已丢失证据重新宣称为完整验收。
+
+当前 `paired-v6-artifact-inspection` 在单次解析中读取同一载荷的身份与模块图，仅为协议参数建立求值作用域。原来每次拉取会对包含应用工厂的完整脚本重复解析和建立作用域，这部分开销计入发布等待。仍须核对 build、session、query 和批次版本，读取全部图更新后才允许确认。v5 的已登记报告仍可独立汇总，不能与 v6 混用。基线、样本数、场景顺序、恢复条件及门槛保持不变。
 
 ## 分片与 deadline
 

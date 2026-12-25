@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { afterEach, expect, it } from 'vitest'
 import { loadHostRolldown, loadHostRolldownBuild, resolveHostRolldownRuntime, resolveViteHost } from './engine'
@@ -45,6 +46,26 @@ it.each(['vite', 'vite-plus'] as const)('loads the exact %s engine module withou
   expect(resolveHostRolldownRuntime(importer)).toBe(path.join(path.dirname(engine), 'runtime.js'))
   expect(await loadHostRolldown(importer)).toBe(await import(pathToFileURL(engine).href))
   expect(await loadHostRolldownBuild(importer)).toBe(await import(pathToFileURL(engine).href))
+})
+
+it('uses the Vite+ CLI engine for native plugins, runtime and output even with a separate workspace Vite', async () => {
+  const { engine } = await hostFixture('vite-plus')
+  const { importer, engine: workspaceEngine } = await hostFixture('vite')
+  const cli = path.join(path.dirname(engine), 'dist/vite/bin/vite.js')
+  await mkdir(path.dirname(cli), { recursive: true })
+  await writeFile(cli, '')
+  const original = process.argv
+  try {
+    process.argv = [process.execPath, cli, 'dev']
+    const expected = await import(pathToFileURL(engine).href)
+    expect(await loadHostRolldown()).toBe(expected)
+    expect(await loadHostRolldownBuild()).toBe(expected)
+    expect(resolveHostRolldownRuntime()).toBe(path.join(path.dirname(engine), 'runtime.js'))
+    expect(resolveViteHost(importer).experimentalPath).toBe(workspaceEngine)
+  }
+  finally {
+    process.argv = original
+  }
 })
 
 it.each(['vite', 'vite-plus'] as const)('keeps the %s classic writer usable without the experimental entry', async (kind) => {

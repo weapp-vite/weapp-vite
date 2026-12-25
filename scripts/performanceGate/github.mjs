@@ -1,16 +1,35 @@
 import process from 'node:process'
 
+import { setTimeout as delay } from 'node:timers/promises'
+
+/** 仅读取请求可重试，避免重复写入状态或评论。 */
 export async function request(endpoint, body, method) {
-  const response = await fetch(`${process.env.GITHUB_API_URL ?? 'https://api.github.com'}/repos/${process.env.GITHUB_REPOSITORY}${endpoint}`, {
-    method: method ?? (body === undefined ? 'GET' : 'POST'),
-    headers: { 'authorization': `Bearer ${process.env.GITHUB_TOKEN}`, 'accept': 'application/vnd.github+json', 'content-type': 'application/json', 'x-github-api-version': '2022-11-28' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(30_000),
-  })
-  if (!response.ok) {
-    throw new Error(`GitHub API ${response.status}: ${endpoint}`)
+  const verb = method ?? (body === undefined ? 'GET' : 'POST')
+  const attempts = verb === 'GET' ? 3 : 1
+  for (let attempt = 1; ; attempt++) {
+    let response
+    try {
+      response = await fetch(`${process.env.GITHUB_API_URL ?? 'https://api.github.com'}/repos/${process.env.GITHUB_REPOSITORY}${endpoint}`, {
+        method: verb,
+        headers: { 'authorization': `Bearer ${process.env.GITHUB_TOKEN}`, 'accept': 'application/vnd.github+json', 'content-type': 'application/json', 'x-github-api-version': '2022-11-28' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(30_000),
+      })
+      if (!response.ok) {
+        throw new Error(`GitHub API ${response.status}: ${endpoint}`)
+      }
+      return await response.json()
+    }
+    catch (error) {
+      const transient = response && !response.ok
+        ? [500, 502, 503, 504].includes(response.status)
+        : error instanceof SyntaxError || error instanceof TypeError || error?.name === 'TimeoutError'
+      if (!transient || attempt >= attempts) {
+        throw error
+      }
+      await delay(attempt * 1000)
+    }
   }
-  return response.json()
 }
 
 export async function pages(endpoint, get = request, field) {

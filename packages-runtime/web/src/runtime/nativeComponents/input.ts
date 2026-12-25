@@ -2,6 +2,7 @@ import { getNativeComponentDescriptor } from '../../shared/nativeComponents'
 import { dispatchNativeInputEvent } from '../inputHandlerResult'
 import { connectFormControl, disconnectFormControl } from './formControl'
 import { dispatchMiniProgramEvent, readBooleanAttribute, resolveContainingShadowRoot, resolveMaxLength } from './helpers'
+import { registerNativeComponentNode } from './nodeRegistry'
 import { ensureNativeComponentStyle } from './style'
 
 const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
@@ -134,6 +135,8 @@ export class WeappInput extends BaseElement {
     })
     root.append(style, input)
     this.#input = input
+    // 在 Shadow DOM 边界内监听原生事件，保留真实的 input 事件目标。
+    registerNativeComponentNode(this, input)
   }
 
   #syncAttributes(syncValue = false) {

@@ -4,29 +4,42 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parse } from '@babel/parser'
 import traverseModule from '@babel/traverse'
+import { expressionStatement, file, program, traverseFast } from '@babel/types'
 import { resolveHostRolldownRuntime } from '../../packages/weapp-vite/src/runtime/viteHost/engine'
 
 const traverse = (traverseModule as unknown as { default?: typeof traverseModule }).default ?? traverseModule
 
-function inspectCalls(source: string, method: string) {
-  const values: unknown[] = []
-  traverse(parse(source, { sourceType: 'unambiguous' }), {
-    CallExpression(nodePath) {
-      const callee = nodePath.node.callee
-      if (callee.type !== 'MemberExpression' || callee.computed || callee.property.type !== 'Identifier' || callee.property.name !== method) {
-        return
-      }
-      const argument = nodePath.get('arguments')[0]
-      if (argument?.isObjectExpression()) {
-        const result = argument.evaluate()
+type Metadata = Record<string, unknown>
+type Method = 'receiveBatch' | 'receivePayload' | 'registerGraph'
+
+/** 每个产物只解析一次，仅对静态协议参数建立作用域，不分析或执行应用工厂。 */
+function inspectCalls(source: string, ...methods: Method[]) {
+  const calls: Record<Method, Metadata[]> = { receiveBatch: [], receivePayload: [], registerGraph: [] }
+  const ast = parse(source, { sourceType: 'unambiguous' })
+  traverseFast(ast, (node) => {
+    if (node.type !== 'CallExpression') {
+      return
+    }
+    const { callee, arguments: [argument] } = node
+    if (callee.type !== 'MemberExpression' || callee.computed || callee.property.type !== 'Identifier' || argument?.type !== 'ObjectExpression') {
+      return
+    }
+    const method = callee.property.name as Method
+    if (!methods.includes(method)) {
+      return
+    }
+    traverse(file(program([expressionStatement(argument)])), {
+      ExpressionStatement(path) {
+        const result = path.get('expression').evaluate()
         if (!result.confident) {
           throw new Error(`Cannot inspect emitted HMR ${method} metadata.`)
         }
-        values.push(result.value)
-      }
-    },
+        calls[method].push(result.value)
+        path.skip()
+      },
+    })
   })
-  return values as Array<Record<string, unknown>>
+  return calls
 }
 
 /** 只读取真实编译产物和图元数据，不运行应用工厂；消费确认不构成宿主执行证明。 */
@@ -49,7 +62,7 @@ export class StatefulHmrAuditArtifacts {
     if (!source.includes('.markStale(')) {
       return
     }
-    const batch = inspectCalls(source, 'receiveBatch').find(meta => meta.buildId === buildId && meta.targetVersion === targetVersion)
+    const batch = inspectCalls(source, 'receiveBatch').receiveBatch.find(meta => meta.buildId === buildId && meta.targetVersion === targetVersion)
     if (!batch || !Array.isArray(batch.changedIds) || batch.changedIds.some(id => typeof id !== 'string')) {
       throw new Error('Stateful HMR audit batch does not match the published version.')
     }
@@ -66,7 +79,7 @@ export class StatefulHmrAuditArtifacts {
         if (!code.includes('.registerGraph(')) {
           continue
         }
-        for (const graph of inspectCalls(code, 'registerGraph')) {
+        for (const graph of inspectCalls(code, 'registerGraph').registerGraph) {
           runtime.registerGraph(graph as unknown as Parameters<RolldownRuntime['registerGraph']>[0])
         }
       }
@@ -82,11 +95,12 @@ export class StatefulHmrAuditArtifacts {
       throw new Error('Stateful HMR audit pull did not publish a payload.')
     }
     const payload = await readFile(filename, { encoding: 'utf8', signal })
-    const metadata = inspectCalls(payload, 'receivePayload').find(meta => meta.buildId === buildId && meta.sessionId === sessionId && meta.query === query)
+    const { receivePayload, registerGraph } = inspectCalls(payload, 'receivePayload', 'registerGraph')
+    const metadata = receivePayload.find(meta => meta.buildId === buildId && meta.sessionId === sessionId && meta.query === query)
     if (!metadata) {
       throw new Error('Stateful HMR audit payload belongs to another request.')
     }
-    for (const graph of inspectCalls(payload, 'registerGraph')) {
+    for (const graph of registerGraph) {
       this.runtime.registerGraph(graph as unknown as Parameters<RolldownRuntime['registerGraph']>[0])
     }
     await report('payload-executed', query)

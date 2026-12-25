@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { Worker } from 'node:worker_threads'
 // eslint-disable-next-line e18e/ban-dependencies -- 测试使用跨平台 pnpm.cmd 解析。
 import { execa } from 'execa'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { collectPreparedReleasePackages } from '../check-publishable-workspace-changeset'
 import { FixtureLifecycle } from '../verification/fixtureLifecycle'
 import { readWorkflowFixture } from '../workflowFixture.mjs'
@@ -13,8 +14,13 @@ import { readWorkflowFixture } from '../workflowFixture.mjs'
 const fixtureTasks = new Set<FixtureLifecycle>()
 
 afterEach(async () => {
-  await Promise.all([...fixtureTasks].map(fixture => fixture.close()))
-  fixtureTasks.clear()
+  try {
+    await Promise.all([...fixtureTasks].map(fixture => fixture.close()))
+  }
+  finally {
+    fixtureTasks.clear()
+    vi.unstubAllEnvs()
+  }
 })
 
 describe('repoctl release preparation integration', () => {
@@ -25,16 +31,8 @@ describe('repoctl release preparation integration', () => {
       const cwd = await mkdtemp(path.join(tmpdir(), 'weapp-release-validation-'))
       const names = ['core', 'fixed', 'consumer']
       const requests: { method: string | undefined, path: string | undefined, host: string | undefined }[] = []
-      const registry = createServer((request, response) => {
-        requests.push({ method: request.method, path: request.url, host: request.headers.host })
-        const name = request.url?.slice(1)
-        response.setHeader('content-type', 'application/json')
-        if (request.method !== 'GET' || !name || !names.includes(name)) {
-          response.statusCode = 404
-          response.end(JSON.stringify({ error: 'Unexpected fixture registry request' }))
-          return
-        }
-        response.end(JSON.stringify({ name, 'dist-tags': { latest: '1.0.0' }, 'versions': { '1.0.0': { name, version: '1.0.0' } } }))
+      const registry = new Worker(new URL('../release/versionRegistryWorker.mjs', import.meta.url), {
+        workerData: { names, version: '1.0.0', distTag: 'latest', reportRequestMetadata: true },
       })
       const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
       const write = async (file: string, text: string) => {
@@ -43,18 +41,15 @@ describe('repoctl release preparation integration', () => {
       }
       const errors: unknown[] = []
       try {
-        await new Promise<void>((resolve, reject) => {
-          registry.once('error', reject)
-          registry.listen(0, '127.0.0.1', () => {
-            registry.removeListener('error', reject)
-            resolve()
-          })
-        })
-        const address = registry.address()
-        if (!address || typeof address === 'string') {
-          throw new Error('Missing fixture registry address')
+        const [address] = await once(registry, 'message')
+        if (typeof address !== 'string') {
+          throw new TypeError('Missing fixture registry address')
         }
-        const registryUrl = new URL(`http://127.0.0.1:${address.port}`)
+        const registryUrl = new URL(address)
+        registry.on('message', request => requests.push(request))
+        // 原生校验会同步重放 pnpm，并有意剔除候选配置；独立线程和局部环境保证两阶段都只访问 fixture。
+        vi.stubEnv('npm_config_registry', registryUrl.href)
+        vi.stubEnv('NPM_CONFIG_REGISTRY', registryUrl.href)
         const root = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8')) as { packageManager: string }
         await write('package.json', JSON.stringify({ name: 'fixture', private: true, packageManager: root.packageManager }))
         await write('pnpm-workspace.yaml', 'packages: [packages/*]\nverifyDepsBeforeRun: false\nversioning:\n  fixed: [[core, fixed]]\n  changelog: {storage: repository}\n')
@@ -92,6 +87,7 @@ describe('repoctl release preparation integration', () => {
         git('commit', '--quiet', '-m', 'prepare')
         const options = { cwd, base, head: git('rev-parse', 'HEAD'), headRef: 'release/pnpm-version' }
         expect(await collectPreparedReleasePackages(options)).toEqual(new Set(['consumer', 'core', 'fixed']))
+        expect(requests.every(request => request.method === 'GET' && request.host === registryUrl.host)).toBe(true)
         await write('packages/core/src/index.ts', 'export const feature = true\n')
         git('add', '.')
         git('commit', '--quiet', '-m', 'unexpected source')
@@ -102,13 +98,7 @@ describe('repoctl release preparation integration', () => {
         errors.push(error)
       }
       finally {
-        const closed = registry.listening
-          ? new Promise<void>((resolve, reject) => {
-              registry.close(error => error ? reject(error) : resolve())
-              registry.closeAllConnections()
-            })
-          : Promise.resolve()
-        const cleanup = await Promise.allSettled([closed, rm(cwd, { recursive: true, force: true })])
+        const cleanup = await Promise.allSettled([registry.terminate(), rm(cwd, { recursive: true, force: true })])
         errors.push(...cleanup.filter(result => result.status === 'rejected').map(result => result.reason))
       }
       if (errors.length === 1) {

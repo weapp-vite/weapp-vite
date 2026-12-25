@@ -99,7 +99,7 @@ it('does not convert baseline patch failures into passes or accept evidence from
   report.primary.samples[0]!.values = []
   expect(verifyShard({ ...report, gate: { status: 'incomplete' } }, identity).gate.status).toBe('incomplete')
   expect(() => verifyShard(report, identity)).toThrow('Stored gate')
-  for (const samplingContract of ['paired-v2-template-shards', 'paired-v3-profile-capability', 'paired-v4-template-consumption']) {
+  for (const samplingContract of ['paired-v2-template-shards', 'paired-v3-profile-capability', 'paired-v4-template-consumption', 'paired-v5-runtime-profile']) {
     expect(() => verifyShard({ ...report, samplingContract }, identity)).toThrow('samplingContract')
   }
 })
@@ -138,7 +138,7 @@ it('rejects forged planner metadata and refuses to overwrite a newer PR HEAD', a
   expect(calls).toEqual(['/pulls/7'])
 })
 
-it.each(['paired-v3-profile-capability', 'paired-v4-template-consumption'])('finishes a registered %s attempt without mixing current shards or replacing its comment', async (samplingContract) => {
+it.each(['paired-v3-profile-capability', 'paired-v4-template-consumption', 'paired-v5-runtime-profile'])('finishes a registered %s attempt without mixing current shards or replacing its comment', async (samplingContract) => {
   const historicalPlan = { ...plan, samplingContract, targets: [{ ...target, key: targetKey(target, samplingContract) }] }
   const run = { id: 10, name: 'Nightly Performance', event: 'workflow_dispatch', path: '.github/workflows/nightly-performance.yml', head_sha: plan.driverSha, head_branch: 'main', head_repository: { full_name: plan.repository }, html_url: 'https://github.com/owner/repo/actions/runs/10' }
   const context = statusContext(target, samplingContract)

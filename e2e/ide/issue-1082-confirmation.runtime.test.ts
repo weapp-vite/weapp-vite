@@ -24,7 +24,7 @@ describe('issue #1082: publication after DevTools replaces the client', { concur
   let headlessRuntime: HeadlessSession | undefined
   let disposeTransport: (() => void) | undefined
 
-  function openRuntime(observeStatefulHmr = true) {
+  function openRuntime(observeStatefulHmr = true): Promise<MiniProgram> {
     return launchAutomator({
       projectPath: directory,
       bridgeProjectMode: 'direct',
@@ -33,7 +33,8 @@ describe('issue #1082: publication after DevTools replaces the client', { concur
       configureHeadlessSession(session) {
         headlessRuntime = session
         if (observeStatefulHmr) {
-          disposeTransport = installStatefulHmrTransport(session, path.join(directory, 'dist'), true, {
+          // 本用例显式更换 VM 确认 classic 交接，避免配置观察器再创建 companion 抢先确认。
+          disposeTransport = installStatefulHmrTransport(session, path.join(directory, 'dist'), false, {
             // 模拟 DevTools 已接收批次但未执行缓存载荷，留给服务端确认看门狗触发完整构建。
             shouldExecutePublishedPayload: () => false,
           })
@@ -157,6 +158,11 @@ describe('issue #1082: publication after DevTools replaces the client', { concur
         if (label === 'first') {
           // 让新 VM 加载旧 AppService 并完成 classic 切换确认，再用 CLI 补齐宿主编译。
           session = await replaceHeadlessRuntime(true)
+          // 必须由当前 VM 收到退役回执，才能关闭开发服务并进入下一次完整编译。
+          await expect.poll(() => session.evaluate((key: string) => (globalThis as any)[key]?.getTransportState(), WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY), { timeout: 30_000 }).toMatchObject({
+            phase: 'stopped',
+            lastResponse: { action: 'register', statusCode: 410, type: 'retired' },
+          })
           await expect.poll(() => dev?.getOutput() ?? '', { timeout: 60_000 }).toContain('HMR classic ready')
           await dev?.stop()
           dev = undefined

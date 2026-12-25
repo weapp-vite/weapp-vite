@@ -70,6 +70,16 @@ describe('e2e app: github-issues / issue #1496', { concurrent: false }, () => {
       process.stdout.write(`[issue-1496 console] provider=${headless ? 'headless' : 'devtools'} appservice=true wxs=false events=${headless ? headlessEntries.length : consoleEvents.length}\n`)
 
       if (!headless) {
+        consoleEvents.length = 0
+        await miniProgram.enableLog(6_000, { viewLayer: true })
+        await page!.callMethod('recordPaint')
+        await expect.poll(() => page!.$('#issue1496-observer').then(node => node?.text())).toContain('observer=2')
+        await expect.poll(() => consoleEvents.some(entry =>
+          typeof entry === 'object' && entry !== null && 'source' in entry
+          && entry.source === 'appservice' && JSON.stringify(entry).includes('appservice-wrote'),
+        )).toBe(true)
+        await miniProgram.enableLog(6_000, { viewLayer: false })
+
         const info = await miniProgram.send('Tool.getInfo', {}, { timeout: 5_000 })
         const protocol = await miniProgram.CDP().listProtocol()
         process.stdout.write(`[issue-1496 protocol] ide=${info.version ?? '<unknown>'} baseLibrary=${info.SDKVersion ?? '<unknown>'} runtimeProtocol=${JSON.stringify(protocol).includes('Runtime')} pageProtocol=${JSON.stringify(protocol).includes('Page.getElements')}\n`)

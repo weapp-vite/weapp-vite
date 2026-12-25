@@ -122,6 +122,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
           - id: darwin-arm64
@@ -505,8 +506,17 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ast-native-*
-          path: packages
+          path: ${{ runner.temp }}/nightly-native-artifacts/packages
           merge-multiple: false
+
+      - name: Verify native artifact staging left the checkout clean
+        run: |
+          git diff --exit-code
+          if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
+            echo '::error::Nightly artifact staging modified the source checkout.'
+            git status --short
+            exit 1
+          fi
 
       - name: Publish nightly packages
         id: nightly-publish
@@ -516,6 +526,7 @@ jobs:
           REPO_RELEASE_VERSION: ${{ inputs.version }}
           REPO_RELEASE_DRY_RUN: ${{ inputs.dry-run }}
           REPO_RELEASE_RECOVERY_SOURCE_SHA: ${{ inputs.source-sha }}
+          REPOCTL_NIGHTLY_NATIVE_ARTIFACT_ROOT: ${{ runner.temp }}/nightly-native-artifacts
         run: |
           if [ -n "$REPO_RELEASE_PACKAGE$REPO_RELEASE_VERSION$REPO_RELEASE_RECOVERY_SOURCE_SHA" ]; then
             echo '::error::Nightly always publishes all public packages at the current default-branch commit; recovery inputs are not supported.'

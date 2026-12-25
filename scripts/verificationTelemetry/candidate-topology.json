@@ -5,7 +5,7 @@
       "name": "Build and Test (${{ matrix.os }} / Node ${{ matrix.node-version }})",
       "strategy": {
         "fail-fast": false,
-        "max-parallel": "${{ fromJSON(inputs.pr_context).isPr && fromJSON(inputs.pr_context).ciToolchain.parallel.macos || fromJSON(inputs.pr_context).ciToolchain.parallel.default }}",
+        "max-parallel": "${{ fromJSON(inputs.pr_context).ciToolchain.parallel.macos }}",
         "matrix": {
           "include": "${{ fromJSON(inputs.pr_context).ciToolchain.matrices.quality }}"
         }
@@ -296,6 +296,7 @@
       "name": "Shared Compiler Hosts (${{ matrix.os }} / Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})",
       "strategy": {
         "fail-fast": false,
+        "max-parallel": "${{ fromJSON(inputs.pr_context).ciToolchain.parallel.macos }}",
         "matrix": {
           "os": "${{ fromJSON(inputs.pr_context).ciToolchain.matrices.os }}"
         }
@@ -535,6 +536,7 @@
       "if": "${{ !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full') }}",
       "strategy": {
         "fail-fast": false,
+        "max-parallel": "${{ fromJSON(inputs.pr_context).ciToolchain.parallel.macos }}",
         "matrix": {
           "include": "${{ fromJSON(inputs.pr_context).ciToolchain.matrices.miniapp }}"
         }
@@ -1063,6 +1065,7 @@
       "if": "${{ !cancelled() && (inputs.shared_build_artifact != '' || needs.build.result == 'success') && (inputs.run_coverage) }}",
       "strategy": {
         "fail-fast": false,
+        "max-parallel": "${{ inputs.runs_on == fromJSON(inputs.pr_context).ciToolchain.runners.macos && fromJSON(inputs.pr_context).ciToolchain.parallel.macos || fromJSON(inputs.pr_context).ciToolchain.parallel.default }}",
         "matrix": {
           "shard": [
             1,
@@ -1156,7 +1159,7 @@
         },
         {
           "name": "Upload coverage reports to Codecov",
-          "uses": "codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5",
+          "uses": "codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32",
           "with": {
             "override_commit": "${{ (fromJSON(inputs.pr_context).headSha) }}",
             "override_pr": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",

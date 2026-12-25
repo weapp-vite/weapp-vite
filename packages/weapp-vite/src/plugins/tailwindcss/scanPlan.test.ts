@@ -1,5 +1,5 @@
 import type { CompilerGenerateRequest, CompilerGenerateResult } from 'weapp-tailwindcss/core'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -13,15 +13,16 @@ afterEach(async () => {
 })
 
 async function fixture() {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'tailwind-scan-plan-'))
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'tailwind-scan-plan-')))
   cleanup.push(() => rm(directory, { recursive: true, force: true }))
   const entry = path.join(directory, 'app.css')
   const dependency = path.join(directory, 'config.cjs')
-  await writeFile(entry, '@import "tailwindcss";')
+  const css = '@import "tailwindcss"; @config "./config.cjs";'
+  await writeFile(entry, css)
   await writeFile(dependency, 'module.exports = {};')
   const session = new TailwindScanPlanSession(path.normalize)
   cleanup.push(async () => session.close())
-  const request = { id: 'root', source: { projectRoot: directory, base: directory, baseFallbacks: [], css: '@import "tailwindcss";', dependencies: [entry] }, scanSources: true } satisfies Extract<CompilerGenerateRequest, { source: unknown }>
+  const request = { id: 'root', source: { projectRoot: directory, base: directory, baseFallbacks: [], css, dependencies: [entry] }, scanSources: true } satisfies Extract<CompilerGenerateRequest, { source: unknown }>
   const sources = [{ base: directory, pattern: '*.ts', negated: false }]
   const result = (patterns = sources) => ({ dependencies: [entry, dependency], sources: patterns }) as CompilerGenerateResult
   return { session, request, entry, dependency, result, sources }
@@ -57,7 +58,7 @@ it.each(['source', 'dependency', 'preprocessing'] as const)('reparses changed %s
   }
   await app.session.generate(app.request, generate)
   const file = changed === 'source' ? app.entry : app.dependency
-  const before = changed === 'source' ? '@import "tailwindcss";' : 'module.exports = {};'
+  const before = changed === 'source' ? app.request.source.css : 'module.exports = {};'
   await writeFile(file, `${before}\n// changed`)
   await app.session.generate(app.request, generate)
   await writeFile(file, before)
