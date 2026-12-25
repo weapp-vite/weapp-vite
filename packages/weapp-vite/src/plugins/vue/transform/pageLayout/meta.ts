@@ -187,20 +187,8 @@ function extractLayoutFromPrograms(programs: { script?: BabelFile, scriptSetup?:
   return layout
 }
 
-function hasSetPageLayoutCallInProgram(ast: BabelFile) {
-  let matched = false
-  traverse(ast, {
-    CallExpression(path: any) {
-      if (t.isIdentifier(path.node.callee, { name: 'setPageLayout' })) {
-        matched = true
-        path.stop()
-      }
-    },
-  })
-  return matched
-}
-
-function collectSetPageLayoutPropKeysFromProgram(ast: BabelFile) {
+function analyzeSetPageLayoutInProgram(ast: BabelFile) {
+  let dynamicSwitch = false
   const keys = new Set<string>()
 
   traverse(ast, {
@@ -208,6 +196,7 @@ function collectSetPageLayoutPropKeysFromProgram(ast: BabelFile) {
       if (!t.isIdentifier(path.node.callee, { name: 'setPageLayout' })) {
         return
       }
+      dynamicSwitch = true
       const secondArg = path.node.arguments[1]
       if (!secondArg || t.isSpreadElement(secondArg) || !t.isObjectExpression(secondArg)) {
         return
@@ -229,7 +218,10 @@ function collectSetPageLayoutPropKeysFromProgram(ast: BabelFile) {
     },
   })
 
-  return [...keys]
+  return {
+    dynamicSwitch,
+    dynamicPropKeys: [...keys],
+  }
 }
 
 function parseScriptAst(content: string) {
@@ -253,18 +245,37 @@ function analyzeVueScriptBlocks(source: string, filename: string) {
 }
 
 function analyzePageLayoutSourceUncached(source: string, filename: string) {
+  const mayHavePageMeta = source.includes('definePageMeta')
+  const mayHaveSetPageLayout = source.includes('setPageLayout')
+  if (!mayHavePageMeta && !mayHaveSetPageLayout) {
+    return {
+      layoutMeta: undefined,
+      dynamicSwitch: false,
+      dynamicPropKeys: [],
+    }
+  }
+
   if (filename.endsWith('.vue')) {
     const { scriptAst, scriptSetupAst } = analyzeVueScriptBlocks(source, filename)
-    const layoutMeta = extractLayoutFromPrograms({ script: scriptAst, scriptSetup: scriptSetupAst }, filename)
+    const layoutMeta = mayHavePageMeta
+      ? extractLayoutFromPrograms({ script: scriptAst, scriptSetup: scriptSetupAst }, filename)
+      : undefined
 
-    const dynamicSwitch = Boolean(
-      (scriptAst && hasSetPageLayoutCallInProgram(scriptAst))
-      || (scriptSetupAst && hasSetPageLayoutCallInProgram(scriptSetupAst)),
-    )
+    if (!mayHaveSetPageLayout) {
+      return {
+        layoutMeta,
+        dynamicSwitch: false,
+        dynamicPropKeys: [],
+      }
+    }
+
+    const scriptLayout = scriptAst ? analyzeSetPageLayoutInProgram(scriptAst) : undefined
+    const setupLayout = scriptSetupAst ? analyzeSetPageLayoutInProgram(scriptSetupAst) : undefined
+    const dynamicSwitch = Boolean(scriptLayout?.dynamicSwitch || setupLayout?.dynamicSwitch)
     const dynamicPropKeys = dynamicSwitch
       ? Array.from(new Set([
-          ...(scriptAst ? collectSetPageLayoutPropKeysFromProgram(scriptAst) : []),
-          ...(scriptSetupAst ? collectSetPageLayoutPropKeysFromProgram(scriptSetupAst) : []),
+          ...(scriptLayout?.dynamicPropKeys ?? []),
+          ...(setupLayout?.dynamicPropKeys ?? []),
         ]))
       : []
 
@@ -276,11 +287,19 @@ function analyzePageLayoutSourceUncached(source: string, filename: string) {
   }
 
   const ast = parseScriptAst(source)
-  const dynamicSwitch = hasSetPageLayoutCallInProgram(ast)
+  const layoutMeta = mayHavePageMeta ? extractLayoutFromPrograms({ script: ast }, filename) : undefined
+  if (!mayHaveSetPageLayout) {
+    return {
+      layoutMeta,
+      dynamicSwitch: false,
+      dynamicPropKeys: [],
+    }
+  }
+  const setLayout = analyzeSetPageLayoutInProgram(ast)
   return {
-    layoutMeta: extractLayoutFromPrograms({ script: ast }, filename),
-    dynamicSwitch,
-    dynamicPropKeys: dynamicSwitch ? collectSetPageLayoutPropKeysFromProgram(ast) : [],
+    layoutMeta,
+    dynamicSwitch: setLayout.dynamicSwitch,
+    dynamicPropKeys: setLayout.dynamicPropKeys,
   }
 }
 
