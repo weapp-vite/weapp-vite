@@ -1,5 +1,6 @@
 import type { DarwinProcessEntry } from '../processInventory/darwinInspector/types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { anchorForeignFrames, anchorForeignRows, summarizeAnchorForeignFrames } from './anchorForeignFixture'
 import { entry, fixtureForeign, fixtureInstallation, fixtureSelected, frame } from './fixture'
 import { sampleNativeInstallationProcesses } from './index'
 
@@ -29,6 +30,19 @@ async function sample(values: DarwinProcessEntry[][]) {
     throw new Error(result.reason)
   }
   return result.value
+}
+
+function transientForeignFrames() {
+  const frames = anchorForeignFrames(33)
+  const first = anchorForeignRows(frames)[0]!
+  first.enumeratedIdentity.uid = first.before.identity!.uid
+  first.gaps = []
+  const final = frames[3]!
+  final.rows = final.rows.filter(row => row.pid !== 22)
+  final.enumeration.pids = final.rows.map(row => row.pid)
+  final.enumeration.pidCount--
+  final.enumeration.bytes -= final.enumeration.recordSize
+  return frames
 }
 
 beforeEach(() => {
@@ -183,5 +197,62 @@ describe('new foreign execs retain complete evidence since their first observati
     const report = await sample(values)
     expect(report.installationRssBytes.status).toBe('unavailable')
     expect(report.verifiedForeignImageTransitions).toEqual([])
+  })
+})
+
+describe('foreign exec before final absence', () => {
+  it('keeps the two live images and final absence without inferring a kernel exit', () => {
+    const report = summarizeAnchorForeignFrames(transientForeignFrames())
+    expect(report).toMatchObject({
+      installationRssBytes: { status: 'observed', value: 1000 },
+      closureOwnership: { status: 'observed', value: 'verified' },
+      verifiedTerminalProcessCount: 0,
+      newProcesses: [{ pid: 22, classification: 'verified-foreign' }],
+      verifiedForeignImageTransitions: [{
+        process: { pid: 22, final: null, causes: [{ reason: 'image-changed' }, { reason: 'process-absent' }] },
+        from: { phase: 'anchor', image: { scope: 'outside-installation' } },
+        to: { phase: 'closure1', image: { scope: 'outside-installation' } },
+        ancestry: [{ pid: 33 }],
+        proof: 'anchor-foreign-transition-before-final-absence',
+        phases: ['anchor', 'closure1'],
+      }],
+    })
+  })
+
+  it.each(['uid', 'birth', 'boundary', 'selected', 'rss', 'parent', 'clock', 'incomplete', 'text'] as const)('rejects %s conflicts', (kind) => {
+    const frames = transientForeignFrames()
+    const [first, next] = anchorForeignRows(frames)
+    if (kind === 'uid') {
+      for (const identity of [next!.enumeratedIdentity, next!.before.identity!, next!.after.identity!]) {
+        identity.uid++
+      }
+    }
+    if (kind === 'birth') {
+      next!.absolute!.birthAfter.birthTicks = '1951'
+    }
+    if (kind === 'boundary') {
+      for (const row of [first!, next!]) {
+        row.absolute!.birthBefore.birthTicks = row.absolute!.birthAfter.birthTicks = '1900'
+      }
+    }
+    if (kind === 'selected') {
+      next!.pathBefore.executable = next!.pathAfter.executable = fixtureSelected
+    }
+    if (kind === 'rss') {
+      first!.task.rssBytes = null
+    }
+    if (kind === 'parent') {
+      frames[3]!.rows.find(row => row.pid === 33)!.absolute!.birthAfter.birthTicks = '499'
+    }
+    if (kind === 'clock') {
+      first!.absolute!.startedAtTicks = '1899'
+    }
+    if (kind === 'incomplete') {
+      Object.assign(frames[3]!.enumeration, { complete: false })
+    }
+    const report = summarizeAnchorForeignFrames(frames, kind === 'text')
+    expect(report.installationRssBytes.status).toBe('unavailable')
+    expect(report.verifiedForeignImageTransitions).toEqual([])
+    expect(report.verifiedTerminalProcesses).toEqual([])
   })
 })

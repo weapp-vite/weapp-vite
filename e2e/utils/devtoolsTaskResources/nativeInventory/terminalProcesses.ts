@@ -2,8 +2,8 @@ import type { ProcessIdentityMetadata, VerifiedTerminalProcess } from '../types'
 import type { NativeInventory, TrackedNativeProcess } from './closure'
 import { DARWIN_INSPECTOR_PHASES } from '../processInventory/darwinInspector/types'
 import { preparedForeignAncestry } from './anchorExits'
-import { stableForeignAncestry } from './anchorTerminals'
 import { nativeRelation } from './closure'
+import { enumerationExit } from './enumerationExits'
 import { completeNativeLiveRow, hasNativeExitAfterLiveIdentity, hasNativeExitEvidence, metadata, sameNativeIdentity } from './model'
 import { sameInstance, terminalRow } from './terminalEvidence'
 
@@ -72,51 +72,6 @@ function anchorLiveExit(inventory: NativeInventory, installationRoot: string, en
   }
 }
 
-function anchorEnumerationExit(inventory: NativeInventory, installationRoot: string, entry: TrackedNativeProcess): VerifiedTerminalProcess | null {
-  if (entry.firstPhase !== 'anchor' || entry.changed || !entry.absent || entry.imageEvidenceConflict || entry.textImageEvidenceConflict
-    || entry.causes.some(cause => !['kernel-identity-unverifiable', 'kernel-path-unverifiable', 'process-absent'].includes(cause.reason))) {
-    return null
-  }
-  const prepare = inventory.frames[0]!
-  const anchor = inventory.frames[1]!
-  const closure1 = inventory.frames[2]!
-  const closure2 = inventory.frames[3]!
-  const row = anchor.rows.get(entry.row.pid)
-  const enumerated = entry.row.entry.enumeratedIdentity
-  if (!row || row.identity !== null || row.finalIdentity !== null || row.images !== null || row.entry.confirmation
-    || !prepare.wire.enumeration.complete || !prepare.wire.enumeration.pids.includes(enumerated.parentPid)
-    || !anchor.wire.enumeration.complete || !anchor.wire.enumeration.pids.includes(entry.row.pid)
-    || ![closure1, closure2].every(frame => frame.wire.enumeration.complete && !frame.wire.enumeration.pids.includes(entry.row.pid))
-    || closure1.rows.has(entry.row.pid) || closure2.rows.has(entry.row.pid) || !hasNativeExitEvidence(row)
-    || enumerated.pid !== entry.row.pid || enumerated.parentPid <= 1 || enumerated.zombie) {
-    return null
-  }
-  const parent = prepare.rows.get(enumerated.parentPid)
-  if (!parent || !completeNativeLiveRow(parent) || parent.identity?.pid !== enumerated.parentPid
-    || parent.identity.zombie || nativeRelation(prepare, parent, installationRoot) !== 'foreign') {
-    return null
-  }
-  const ancestry = preparedForeignAncestry(inventory, prepare, parent.pid, installationRoot)
-  if (ancestry === null || !stableForeignAncestry(inventory, [metadata(parent), ...ancestry], installationRoot)) {
-    return null
-  }
-  const parentIdentity = parent.identity!
-  const parentStarted = BigInt(parentIdentity.startedSeconds) * 1_000_000n + BigInt(parentIdentity.startedMicroseconds)
-  const childStarted = BigInt(enumerated.startedSeconds) * 1_000_000n + BigInt(enumerated.startedMicroseconds)
-  if (parentStarted > childStarted) {
-    return null
-  }
-  return {
-    process: inventory.gap(entry),
-    terminalIdentity: metadata({ ...row, identity: enumerated }),
-    firstTerminalPhase: 'anchor' as const,
-    proof: 'anchor-enumeration-then-kernel-exit' as const,
-    phases: ['anchor', 'closure1', 'closure2'],
-    ancestry: [metadata(parent), ...ancestry],
-    semantics: 'terminated-task-without-executable-or-rss; no-ownership-inference' as const,
-  }
-}
-
 /** 明确终止的任务不再持有映像或 RSS；此证明不授予窗口、安装或进程所有权。 */
 export function verifiedTerminalProcesses(inventory: NativeInventory, installationRoot: string): VerifiedTerminalProcess[] {
   const { frames, tracked, selectedSeen } = inventory
@@ -124,74 +79,14 @@ export function verifiedTerminalProcesses(inventory: NativeInventory, installati
     return []
   }
   const proofs: VerifiedTerminalProcess[] = []
-  const closure = frames[2]!
-  const final = frames[3]!
   for (const [pid, entry] of tracked) {
     if (selectedSeen.has(pid) || entry.imageEvidenceConflict || entry.textImageEvidenceConflict
       || entry.causes.some(cause => !['identity-changed', 'zombie', 'kernel-identity-unverifiable', 'process-absent'].includes(cause.reason))) {
       continue
     }
-    const row = entry.row
-    const anchorExit = anchorEnumerationExit(inventory, installationRoot, entry)
-    if (anchorExit) {
-      proofs.push(anchorExit)
-      continue
-    }
-    const liveExit = anchorLiveExit(inventory, installationRoot, entry)
-    if (liveExit) {
-      proofs.push(liveExit)
-      continue
-    }
-    const enumerated = row.entry.enumeratedIdentity
-    const parent = closure.rows.get(enumerated.parentPid)
-    const parentIdentity = parent?.identity
-    const finalParent = final.rows.get(enumerated.parentPid)
-    if (entry.firstPhase === 'closure2' && !entry.changed
-      && row.identity === null && row.finalIdentity === null && row.images === null
-      && !row.entry.confirmation && hasNativeExitEvidence(row) && finalParent && finalParent.identity) {
-      const parentSeconds = BigInt(finalParent.identity.startedSeconds)
-      const childSeconds = BigInt(enumerated.startedSeconds)
-      if (parentSeconds <= childSeconds && (parentSeconds !== childSeconds
-        || BigInt(finalParent.identity.startedMicroseconds) <= BigInt(enumerated.startedMicroseconds))) {
-        const ancestry = preparedForeignAncestry(inventory, final, finalParent.pid, installationRoot)
-        if (ancestry) {
-          // 最后一帧同一观察中的完整 ESRCH 证明已确认该外部短命进程退出。
-          proofs.push({
-            process: inventory.gap(entry),
-            terminalIdentity: metadata({ ...row, identity: enumerated }),
-            firstTerminalPhase: 'closure2',
-            proof: 'post-anchor-enumeration-then-kernel-exit',
-            phases: ['closure2'],
-            ancestry: [metadata(finalParent), ...ancestry],
-            semantics: 'terminated-task-without-executable-or-rss; no-ownership-inference',
-          })
-          continue
-        }
-      }
-    }
-    if (entry.firstPhase === 'closure1' && !entry.changed && !final.rows.has(pid)
-      && row.identity === null && row.finalIdentity === null && row.images === null
-      && !row.entry.confirmation && hasNativeExitEvidence(row) && parent && parentIdentity) {
-      const parentSeconds = BigInt(parentIdentity.startedSeconds)
-      const childSeconds = BigInt(enumerated.startedSeconds)
-      if (parentSeconds > childSeconds || (parentSeconds === childSeconds
-        && BigInt(parentIdentity.startedMicroseconds) > BigInt(enumerated.startedMicroseconds))) {
-        continue
-      }
-      const ancestry = preparedForeignAncestry(inventory, closure, parent.pid, installationRoot)
-      if (!ancestry || [metadata(parent), ...ancestry].some(identity => tracked.get(identity.pid)?.changed)) {
-        continue
-      }
-      // 仅闭合帧枚举到的进程已由内核证实退出。父进程证据用于排除所选安装的后代。
-      proofs.push({
-        process: inventory.gap(entry),
-        terminalIdentity: metadata({ ...row, identity: enumerated }),
-        firstTerminalPhase: 'closure1',
-        proof: 'post-anchor-enumeration-then-kernel-exit',
-        phases: ['closure1', 'closure2'],
-        ancestry: [metadata(parent), ...ancestry],
-        semantics: 'terminated-task-without-executable-or-rss; no-ownership-inference',
-      })
+    const exit = enumerationExit(inventory, installationRoot, entry) ?? anchorLiveExit(inventory, installationRoot, entry)
+    if (exit) {
+      proofs.push(exit)
       continue
     }
     const firstIndex = frames.findIndex(frame => frame.rows.has(pid))

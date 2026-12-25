@@ -5,7 +5,7 @@ import { DARWIN_INSPECTOR_PHASES } from '../processInventory/darwinInspector/typ
 import { completeNativeLiveRow, hasNativeExitEvidence, insideInstallation, metadata, sameNativeIdentity } from './model'
 
 /** 外来退出证明只需身份与映像；仅 RSS 的明确 EPERM 不影响归属，原始拒绝仍保留。 */
-function completePreparedForeignRow(row: NativeRow) {
+export function completePreparedForeignRow(row: NativeRow) {
   const { before, after, pathBefore, pathAfter, task, gaps } = row.entry
   if (completeNativeLiveRow(row)) {
     return sameNativeIdentity(row.identity, task.identity)

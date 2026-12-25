@@ -78,7 +78,7 @@ export interface VerifiedForeignImageTransition {
   from: { phase: ProcessInventoryLocation['phase'], image: NativeImageEvidence }
   to: { phase: ProcessInventoryLocation['phase'], image: NativeImageEvidence }
   ancestry: ProcessIdentityMetadata[]
-  proof: 'four-complete-native-foreign-frames' | 'complete-native-foreign-frames-since-first-observation'
+  proof: 'four-complete-native-foreign-frames' | 'complete-native-foreign-frames-since-first-observation' | 'anchor-foreign-transition-before-final-absence'
   phases: ProcessInventoryLocation['phase'][]
 }
 
@@ -96,7 +96,7 @@ export interface VerifiedTerminalProcess {
   process: ProcessIdentityGapObservation
   terminalIdentity: ProcessIdentityMetadata
   firstTerminalPhase: ProcessInventoryLocation['phase']
-  proof: 'anchor-proven-foreign-then-kernel-terminal' | 'only-kernel-terminal-identities-observed' | 'prepare-proven-foreign-then-anchor-exit' | 'prepare-proven-foreign-then-anchor-kernel-terminal' | 'post-anchor-enumeration-then-kernel-exit' | 'anchor-enumeration-then-kernel-exit'
+  proof: 'anchor-proven-foreign-then-kernel-terminal' | 'only-kernel-terminal-identities-observed' | 'prepare-proven-foreign-then-anchor-exit' | 'prepare-proven-foreign-then-anchor-kernel-terminal' | 'post-anchor-enumeration-then-kernel-exit' | 'anchor-enumeration-then-kernel-exit' | 'anchor-rusage-then-kernel-exit'
   phases: ProcessInventoryLocation['phase'][]
   ancestry: ProcessIdentityMetadata[]
   semantics: 'terminated-task-without-executable-or-rss; no-ownership-inference'

@@ -24,7 +24,7 @@ describe('issue #1082: publication after DevTools replaces the client', { concur
   let headlessRuntime: HeadlessSession | undefined
   let disposeTransport: (() => void) | undefined
 
-  function openRuntime(observeStatefulHmr = true) {
+  function openRuntime(observeStatefulHmr = true): Promise<MiniProgram> {
     return launchAutomator({
       projectPath: directory,
       bridgeProjectMode: 'direct',
