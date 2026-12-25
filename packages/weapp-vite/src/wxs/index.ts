@@ -14,6 +14,19 @@ type BabelPluginItem = NonNullable<babel.TransformOptions['plugins']>[number]
 type BabelPresetItem = NonNullable<babel.TransformOptions['presets']>[number]
 const WXS_IDENTIFIER_RE = /^[a-z_]\w*$/i
 
+function hasPotentialInvalidWxsIdentifier(code: string): boolean {
+  if (code.includes('\\u')) {
+    return true
+  }
+  for (let i = 0; i < code.length; i++) {
+    const ch = code.charCodeAt(i)
+    if (ch === 36 || ch > 0x7F) {
+      return true
+    }
+  }
+  return false
+}
+
 const nodeRequire = createRequire(import.meta.url)
 let babelPresets: { env: typeof babelPresetEnv, typescript: typeof babelPresetTypescript } | undefined
 
@@ -33,6 +46,9 @@ function getBabelPresets() {
 /** 将 Babel 生成的 WXS 临时变量改为符合宿主命名规则的名字。 */
 function normalizeWxsTemporaryIdentifiers(result: ReturnType<typeof babel.transformSync>, filename: string) {
   if (!result?.ast || !result.code) {
+    return
+  }
+  if (!hasPotentialInvalidWxsIdentifier(result.code)) {
     return
   }
 
