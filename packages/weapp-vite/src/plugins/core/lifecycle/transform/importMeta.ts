@@ -1,6 +1,8 @@
 import type { ImportMetaDefineRegistry } from '../../../../utils/importMeta'
 import MagicString from 'magic-string'
+import { walk } from 'oxc-walker'
 import { parse as parseSfc } from 'vue/compiler-sfc'
+import { parseJsLikeWithEngine } from '../../../../ast'
 import { parseJsLike, traverse } from '../../../../utils/babel'
 import { createCachedImportMetaEnvExpression, createStaticImportMetaValues, getImportMetaEnvMemberDefine, hasImportMetaEnvMemberDefines, parseImportMetaDefineValue, resolveImportMetaEnvExpression } from '../../../../utils/importMeta'
 
@@ -39,6 +41,9 @@ function getStaticPropertyName(node: any) {
     return undefined
   }
   if (node.type === 'StringLiteral') {
+    return node.value
+  }
+  if (node.type === 'Literal' && typeof node.value === 'string') {
     return node.value
   }
   if (node.type === 'TemplateLiteral' && node.expressions?.length === 0) {
@@ -169,7 +174,6 @@ export function replaceImportMetaAccess(code: string, options: {
     values.env,
   )
   const importMetaObjectExpression = createImportMetaObjectExpression(values, envExpression)
-  const ast = parseJsLike(code)
   const replacements: Array<{ start: number, end: number, value: string }> = []
 
   function addReplacement(node: any, value: string) {
@@ -184,80 +188,80 @@ export function replaceImportMetaAccess(code: string, options: {
     })
   }
 
-  traverse(ast as any, {
-    MemberExpression(path: any) {
-      const envPropertyName = getImportMetaEnvPropertyName(path.node)
-      if (options.nativeEnv && usesNativeEnvDefine(path.node) && (envPropertyName !== undefined || isImportMetaMemberAccess(path.node, 'env'))) {
-        return
-      }
-      if (envPropertyName) {
-        addReplacement(path.node, resolveEnvMemberValue(envPropertyName, options, values))
-        return
-      }
+  function handleMemberNode(node: any) {
+    const envPropertyName = getImportMetaEnvPropertyName(node)
+    if (options.nativeEnv && usesNativeEnvDefine(node) && (envPropertyName !== undefined || isImportMetaMemberAccess(node, 'env'))) {
+      return
+    }
+    if (envPropertyName) {
+      addReplacement(node, resolveEnvMemberValue(envPropertyName, options, values))
+      return
+    }
+    if (isImportMetaMemberAccess(node, 'env')) {
+      addReplacement(node, wrapInlineExpression(envExpression))
+      return
+    }
+    if (isImportMetaMemberAccess(node, 'url')) {
+      addReplacement(node, JSON.stringify(values.url))
+      return
+    }
+    if (isImportMetaMemberAccess(node, 'filename')) {
+      addReplacement(node, JSON.stringify(values.filename))
+      return
+    }
+    if (isImportMetaMemberAccess(node, 'dirname')) {
+      addReplacement(node, JSON.stringify(values.dirname))
+    }
+  }
 
-      if (isImportMetaMemberAccess(path.node, 'env')) {
-        addReplacement(path.node, wrapInlineExpression(envExpression))
-        return
-      }
+  function handleMetaPropertyNode(node: any, parent: any) {
+    if (
+      (parent?.type === 'MemberExpression' || parent?.type === 'OptionalMemberExpression')
+      && parent.object === node
+    ) {
+      return
+    }
+    if (!isImportMetaNode(node)) {
+      return
+    }
+    addReplacement(node, importMetaObjectExpression)
+  }
 
-      if (isImportMetaMemberAccess(path.node, 'url')) {
-        addReplacement(path.node, JSON.stringify(values.url))
-        return
-      }
+  let parsedWithOxc = false
+  try {
+    const oxcAst = parseJsLikeWithEngine(code, { engine: 'oxc', filename: 'inline.tsx' }) as any
+    walk(oxcAst, {
+      enter(node, parent) {
+        if (node.type === 'MemberExpression') {
+          handleMemberNode(node)
+          return
+        }
+        if (node.type === 'MetaProperty') {
+          handleMetaPropertyNode(node, parent)
+        }
+      },
+    })
+    parsedWithOxc = true
+  }
+  catch {
+    // Oxc 解析异常时清空半成品并回退 Babel，保证兼容性不变。
+    replacements.length = 0
+  }
 
-      if (isImportMetaMemberAccess(path.node, 'filename')) {
-        addReplacement(path.node, JSON.stringify(values.filename))
-        return
-      }
-
-      if (isImportMetaMemberAccess(path.node, 'dirname')) {
-        addReplacement(path.node, JSON.stringify(values.dirname))
-      }
-    },
-    OptionalMemberExpression(path: any) {
-      const envPropertyName = getImportMetaEnvPropertyName(path.node)
-      if (options.nativeEnv && usesNativeEnvDefine(path.node) && (envPropertyName !== undefined || isImportMetaMemberAccess(path.node, 'env'))) {
-        return
-      }
-      if (envPropertyName) {
-        addReplacement(path.node, resolveEnvMemberValue(envPropertyName, options, values))
-        return
-      }
-
-      if (isImportMetaMemberAccess(path.node, 'env')) {
-        addReplacement(path.node, wrapInlineExpression(envExpression))
-        return
-      }
-
-      if (isImportMetaMemberAccess(path.node, 'url')) {
-        addReplacement(path.node, JSON.stringify(values.url))
-        return
-      }
-
-      if (isImportMetaMemberAccess(path.node, 'filename')) {
-        addReplacement(path.node, JSON.stringify(values.filename))
-        return
-      }
-
-      if (isImportMetaMemberAccess(path.node, 'dirname')) {
-        addReplacement(path.node, JSON.stringify(values.dirname))
-      }
-    },
-    MetaProperty(path: any) {
-      const parent = path.parent
-      if (
-        (parent?.type === 'MemberExpression' || parent?.type === 'OptionalMemberExpression')
-        && parent.object === path.node
-      ) {
-        return
-      }
-      if (!isImportMetaNode(path.node)) {
-        return
-      }
-
-      addReplacement(path.node, importMetaObjectExpression)
-    },
-  })
+  if (!parsedWithOxc) {
+    const ast = parseJsLike(code)
+    traverse(ast as any, {
+      MemberExpression(path: any) {
+        handleMemberNode(path.node)
+      },
+      OptionalMemberExpression(path: any) {
+        handleMemberNode(path.node)
+      },
+      MetaProperty(path: any) {
+        handleMetaPropertyNode(path.node, path.parent)
+      },
+    })
+  }
 
   if (replacements.length === 0) {
     return code
