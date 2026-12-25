@@ -2,18 +2,20 @@ import { createServer } from 'node:http'
 import { parentPort, workerData } from 'node:worker_threads'
 
 // repoctl 同步执行 pnpm，版本查询必须由独立线程响应。
-const { names, version } = workerData
+const { names, version, distTag = 'beta', reportRequestMetadata = false } = workerData
 const server = createServer((request, response) => {
   const name = decodeURIComponent(request.url.slice(1))
   if (request.method !== 'GET' || !names.includes(name)) {
     response.writeHead(404).end()
     return
   }
-  parentPort.postMessage(name)
+  parentPort.postMessage(reportRequestMetadata
+    ? { method: request.method, path: request.url, host: request.headers.host }
+    : name)
   response.writeHead(200, { 'content-type': 'application/json' })
   response.end(JSON.stringify({
     'name': name,
-    'dist-tags': { beta: version },
+    'dist-tags': { [distTag]: version },
     'versions': { [version]: { name, version } },
   }))
 })
