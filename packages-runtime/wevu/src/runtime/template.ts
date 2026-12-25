@@ -38,11 +38,13 @@ function stringifyStyle(value: Record<string, any>) {
         if (item == null) {
           continue
         }
-        res = res ? `${res};${name}:${item}` : `${name}:${item}`
+        const sep = res ? (res.charCodeAt(res.length - 1) === 59 ? '' : ';') : ''
+        res = res ? `${res}${sep}${name}:${item}` : `${name}:${item}`
       }
     }
     else {
-      res = res ? `${res};${name}:${raw}` : `${name}:${raw}`
+      const sep = res ? (res.charCodeAt(res.length - 1) === 59 ? '' : ';') : ''
+      res = res ? `${res}${sep}${name}:${raw}` : `${name}:${raw}`
     }
   }
   return res
@@ -88,7 +90,7 @@ export function normalizeClass(value: any): string {
         res = res ? `${res} ${normalized}` : normalized
       }
     }
-    return res
+    return res.trim()
   }
   if (typeof unwrapped === 'object') {
     for (const key in unwrapped) {
@@ -96,7 +98,7 @@ export function normalizeClass(value: any): string {
         res = res ? `${res} ${key}` : key
       }
     }
-    return res
+    return res.trim()
   }
   return res
 }

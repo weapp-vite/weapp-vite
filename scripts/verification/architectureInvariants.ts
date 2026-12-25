@@ -37,7 +37,7 @@ const DEFAULT_CORE_SOURCE_ROOTS = [
 ] as const
 
 const IGNORED_DIRS = new Set(['node_modules', 'dist', 'target', '__tests__', '__fixtures__', '.git'])
-const MACHINE_PATH_PATTERN = /\/Users\/[\w.-]+\/|\/home\/[\w.-]+\/|[A-Z]:\\Users\\[\w.-]+\\/
+const MACHINE_PATH_PATTERN = /\/Users\/[\w.-]+\/|\/home\/(?!pages\/)[\w.-]+\/|[A-Za-z]:(?:\\{1,2}|\/)Users(?:\\{1,2}|\/)[\w.-]+(?:\\{1,2}|\/)/
 
 function toPosixRelative(root: string, absolutePath: string): string {
   return path.relative(root, absolutePath).split(path.sep).join('/')
@@ -78,18 +78,25 @@ async function checkNativeManifestCoverage(root: string): Promise<ArchitectureIn
   const manifestRel = 'packages/ast-native/correctness.manifest.json'
   const manifestPath = path.join(root, manifestRel)
   const testDir = path.join(root, 'packages/ast-native/test')
+  const diskTestFiles = await walkFiles(testDir, name => name.endsWith('.test.ts'))
 
   let rawManifest: string
   try {
     rawManifest = await readFile(manifestPath, 'utf8')
   }
   catch {
+    if (diskTestFiles.length > 0) {
+      return [{
+        rule: 'native-manifest-coverage',
+        file: manifestRel,
+        message: `检测到 ${diskTestFiles.length} 个 ast-native 测试文件，但缺少 ${manifestRel}`,
+      }]
+    }
     return []
   }
 
   const manifest = JSON.parse(rawManifest) as { suites?: Array<{ file: string }> }
   const registered = new Set((manifest.suites ?? []).map(suite => suite.file))
-  const diskTestFiles = await walkFiles(testDir, name => name.endsWith('.test.ts'))
   const diskSuiteRefs = new Set(
     diskTestFiles.map(file => toPosixRelative(path.join(root, 'packages/ast-native'), file)),
   )
@@ -119,6 +126,10 @@ async function checkNativeManifestCoverage(root: string): Promise<ArchitectureIn
 async function checkTlaModelRegistration(root: string): Promise<ArchitectureInvariantViolation[]> {
   const reviewedRel = 'scripts/tla/reviewed.json'
   const semanticsRel = 'scripts/tla/semantics.json'
+  const modelFiles = (await Promise.all([
+    walkFiles(path.join(root, 'packages'), name => name.endsWith('.tla.ts')),
+    walkFiles(path.join(root, 'packages-runtime'), name => name.endsWith('.tla.ts')),
+  ])).flat()
 
   let reviewedRaw: string
   let semanticsRaw: string
@@ -129,19 +140,22 @@ async function checkTlaModelRegistration(root: string): Promise<ArchitectureInva
     ])
   }
   catch {
+    if (modelFiles.length > 0) {
+      return [{
+        rule: 'tla-model-registration',
+        file: reviewedRel,
+        message: `检测到 ${modelFiles.length} 个 TLA 模型，但缺少 ${reviewedRel} 或 ${semanticsRel}`,
+      }]
+    }
     return []
   }
 
   const reviewed = JSON.parse(reviewedRaw) as Record<string, unknown>
   const semantics = JSON.parse(semanticsRaw) as Record<string, unknown>
-  const modelFiles = (await Promise.all([
-    walkFiles(path.join(root, 'packages'), name => name.endsWith('.tla.ts')),
-    walkFiles(path.join(root, 'packages-runtime'), name => name.endsWith('.tla.ts')),
-  ])).flat()
+  const diskModelSet = new Set(modelFiles.map(absPath => toPosixRelative(root, absPath)))
 
   const violations: ArchitectureInvariantViolation[] = []
-  for (const absPath of modelFiles.sort()) {
-    const relPath = toPosixRelative(root, absPath)
+  for (const relPath of [...diskModelSet].sort()) {
     if (!(relPath in reviewed)) {
       violations.push({
         rule: 'tla-model-registration',
@@ -154,6 +168,24 @@ async function checkTlaModelRegistration(root: string): Promise<ArchitectureInva
         rule: 'tla-model-registration',
         file: relPath,
         message: `TLA 模型未登记在 ${semanticsRel} 中，请执行 pnpm run tla:review:semantic`,
+      })
+    }
+  }
+  for (const registeredPath of Object.keys(reviewed).sort()) {
+    if (!diskModelSet.has(registeredPath)) {
+      violations.push({
+        rule: 'tla-model-registration',
+        file: reviewedRel,
+        message: `${reviewedRel} 登记了不存在的 TLA 模型: ${registeredPath}`,
+      })
+    }
+  }
+  for (const registeredPath of Object.keys(semantics).sort()) {
+    if (!diskModelSet.has(registeredPath)) {
+      violations.push({
+        rule: 'tla-model-registration',
+        file: semanticsRel,
+        message: `${semanticsRel} 登记了不存在的 TLA 模型: ${registeredPath}`,
       })
     }
   }
@@ -175,13 +207,14 @@ async function checkCoreSourceHygiene(
     const content = await readFile(absPath, 'utf8')
     const relPath = toPosixRelative(root, absPath)
     const lines = content.split('\n')
+    const lineCount = content.endsWith('\n') ? lines.length - 1 : lines.length
     const lineBudget = legacyFileLineBudgets[relPath] ?? maxSourceLines
 
-    if (lines.length > lineBudget) {
+    if (lineCount > lineBudget) {
       violations.push({
         rule: 'core-file-line-budget',
         file: relPath,
-        message: `核心源码文件共 ${lines.length} 行，超过 ${lineBudget} 行模块化预算，请先拆分纯辅助模块`,
+        message: `核心源码文件共 ${lineCount} 行，超过 ${lineBudget} 行模块化预算，请先拆分纯辅助模块`,
       })
     }
 

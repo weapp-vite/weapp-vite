@@ -245,8 +245,9 @@ function analyzeVueScriptBlocks(source: string, filename: string) {
 }
 
 function analyzePageLayoutSourceUncached(source: string, filename: string) {
-  const mayHavePageMeta = source.includes('definePageMeta')
-  const mayHaveSetPageLayout = source.includes('setPageLayout')
+  const hasUnicodeEscape = source.includes('\\u')
+  const mayHavePageMeta = hasUnicodeEscape || source.includes('definePageMeta')
+  const mayHaveSetPageLayout = hasUnicodeEscape || source.includes('setPageLayout')
   if (!mayHavePageMeta && !mayHaveSetPageLayout) {
     return {
       layoutMeta: undefined,

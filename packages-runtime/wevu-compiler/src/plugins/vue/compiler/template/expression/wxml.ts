@@ -49,6 +49,19 @@ function isOptionalChainNode(node: t.Node | null | undefined): node is OptionalC
   return Boolean(node && (t.isOptionalMemberExpression(node) || t.isOptionalCallExpression(node)))
 }
 
+function isOptionalChainContinuation(node: t.Node, parent: t.Node | null | undefined): boolean {
+  if (!parent) {
+    return false
+  }
+  if (t.isOptionalMemberExpression(parent)) {
+    return parent.object === node
+  }
+  if (t.isOptionalCallExpression(parent)) {
+    return parent.callee === node
+  }
+  return false
+}
+
 function collectOptionalChain(node: OptionalChainNode): { base: t.Expression, operations: OptionalChainOperation[] } | null {
   const operations: OptionalChainOperation[] = []
   let current: t.Node = node
@@ -202,7 +215,7 @@ export function normalizeWxmlExpression(exp: string): string {
             path.skip()
             return
           }
-          if (isOptionalChainNode(path.parentPath.node)) {
+          if (isOptionalChainContinuation(node, path.parentPath.node)) {
             return
           }
           path.replaceWith(lowerOptionalChain(node))
@@ -211,7 +224,7 @@ export function normalizeWxmlExpression(exp: string): string {
       },
       OptionalCallExpression: {
         exit(path) {
-          if (isOptionalChainNode(path.parentPath.node)) {
+          if (isOptionalChainContinuation(path.node, path.parentPath.node)) {
             return
           }
           path.replaceWith(lowerOptionalChain(path.node))

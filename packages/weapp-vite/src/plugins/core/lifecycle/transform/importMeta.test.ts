@@ -109,6 +109,18 @@ describe('importMeta transform helpers', () => {
     const commentedPath = replaceImportMetaAccess('const url = import.meta./* path */url', options)
     expect(commentedPath).toContain('"/pages/index.js"')
     expect(commentedPath).not.toContain('import.meta')
+
+    const parenthesizedEnv = replaceImportMetaAccess('const mode = (import.meta.env).MODE', {
+      ...options,
+      nativeEnv: false,
+    })
+    expect(parenthesizedEnv).toBe('const mode = "production"')
+
+    const parenthesizedCustom = replaceImportMetaAccess('const x = (import.meta).customProp', {
+      ...options,
+      nativeEnv: false,
+    })
+    expect(parenthesizedCustom).toBe('const x = (import.meta).customProp')
   })
 
   it('prefers explicit import.meta.env member defines without mutating bare import.meta.env object', () => {
