@@ -1,5 +1,27 @@
 # wevu
 
+## 7.16.1
+
+### Patch Changes
+
+- fix(runtime): 修复 Web 组件实例的 `$el` DOM 访问。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, ai, diff, rolldown, stylelint, tailwind-variants, tsdown, vite, vite-plus, weapp-tailwindcss。命名 catalog 变更键：weapp-tailwindcss-fixed(weapp-tailwindcss)。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@devframes/agentic, @devframes/hub, @devframes/hub-ui, @devframes/json-render, devframe, vue-router。命名 catalog 变更键：无。
+
+- fix(web): 修复 Web 原生节点模板引用缺少 `$el` 的问题，使 Wot UI 密码输入框可以在真实输入节点上监听和清理粘贴事件。
+
+- Updated dependencies:
+  - @weapp-core/constants@0.6.8
+  - @weapp-core/shared@3.6.4
+  - @weapp-core/types@1.2.12
+  - @wevu/api@0.4.12
+  - @wevu/compiler@7.16.1
+  - @wevu/web-apis@1.6.4
+
 ## 7.16.0
 
 ### Minor Changes

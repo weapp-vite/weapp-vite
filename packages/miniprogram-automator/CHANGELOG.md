@@ -1,5 +1,20 @@
 # @weapp-vite/miniprogram-automator
 
+## 1.6.1
+
+### Patch Changes
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, ai, diff, rolldown, stylelint, tailwind-variants, tsdown, vite, vite-plus, weapp-tailwindcss。命名 catalog 变更键：weapp-tailwindcss-fixed(weapp-tailwindcss)。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@devframes/agentic, @devframes/hub, @devframes/hub-ui, @devframes/json-render, devframe, vue-router。命名 catalog 变更键：无。
+
+- fix(automator): 保留 `enableLog` 的 `viewLayer` 选项和日志来源类型，按宿主上报的来源转发日志，避免改写小程序页面。未上报的 WXS 日志仍需在微信开发者工具 Console 面板查看。
+
+- Updated dependencies:
+  - @weapp-vite/qr@1.2.12
+
 ## 1.6.0
 
 ### Minor Changes

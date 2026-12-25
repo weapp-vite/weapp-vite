@@ -1,5 +1,39 @@
 # create-weapp-vite
 
+## 3.10.1
+
+### Patch Changes
+
+- fix(runtime): 修复 Web 组件实例的 `$el` DOM 访问。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, ai, diff, rolldown, stylelint, tailwind-variants, tsdown, vite, vite-plus, weapp-tailwindcss。命名 catalog 变更键：weapp-tailwindcss-fixed(weapp-tailwindcss)。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@devframes/agentic, @devframes/hub, @devframes/hub-ui, @devframes/json-render, devframe, vue-router。命名 catalog 变更键：无。
+
+- fix(create-weapp-vite): 修复新建 Vite+ 项目时 pnpm 提示 peer 依赖配置已弃用的问题。
+
+  向已有工作区添加 Vite+ 成员前，请将根 `pnpm-workspace.yaml` 中 `peerDependencyRules.allowedVersions` 下的两项规则迁移到 `overrides` 下的 `vite:peer` 和 `@vitest/browser-playwright:peer`，保留原有的 Vite 别名和测试包版本覆盖。
+
+- fix(weapp-vite): 补齐原生异步分包入口的依赖追踪，保留主包和独立分包共同使用的静态资源。
+
+  `wv analyze --json` 可分别查看原生异步目标与同步依赖。监听构建中，主包新增或撤销原路径引用时不再遗漏资源或保留多余副本。
+
+  生产构建中，分包已使用本地运行时且主包不再引用时，移除多余的主包 Rolldown 运行时。
+
+- fix(web): 修复 Web 原生节点模板引用缺少 `$el` 的问题，使 Wot UI 密码输入框可以在真实输入节点上监听和清理粘贴事件。
+
+- perf(hmr): 没有使用 `@config` 的 Tailwind 样式保持原生扫描模式，避免首次保存时重建编译引擎。存在配置文件时仍复用经依赖校验的扫描规则。同一轮构建内复用共享模块的样式依赖读取，对没有外部样式的组件减少额外解析。开发时按文件和原始内容复用未修改组件的热更新签名，避免因组件属性 `required` 和虚拟模块路径里的空字符转义触发无关脚本分析。
+
+- fix(weapp-vite): 修复 Vite+ 与工作区 Vite 使用不同版本的 Rolldown 时，`vp dev` 无法启动状态保持热更新的问题。
+
+- Updated dependencies:
+  - @weapp-core/init@6.1.12
+  - @weapp-core/logger@3.2.12
+  - @weapp-core/shared@3.6.4
+  - @weapp-vite/language-service@0.1.13
+
 ## 3.10.0
 
 ### Minor Changes
