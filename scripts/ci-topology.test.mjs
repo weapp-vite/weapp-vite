@@ -53,7 +53,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
     const build = quality.jobs.build
     expect(build.strategy.matrix.include).toBe(expression('fromJSON(inputs.pr_context).ciToolchain.matrices.quality'))
     expect(build.if).toBe(expression(`!cancelled() && !(fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version'))`))
-    expect(build.strategy['max-parallel']).toBe(expression(`fromJSON(inputs.pr_context).isPr && fromJSON(inputs.pr_context).ciToolchain.parallel.macos || fromJSON(inputs.pr_context).ciToolchain.parallel.default`))
+    expect(build.strategy['max-parallel']).toBe(expression('fromJSON(inputs.pr_context).ciToolchain.parallel.macos'))
     expect(quality.jobs['build-release-pr'].strategy).toBeUndefined()
     expect(quality.jobs['build-release-pr'].with).toMatchObject({
       runs_on: 'ubuntu-latest',

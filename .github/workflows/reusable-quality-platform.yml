@@ -178,6 +178,7 @@ jobs:
     if: ${{ !cancelled() && (inputs.shared_build_artifact != '' || needs.build.result == 'success') && (inputs.run_coverage) }}
     strategy:
       fail-fast: false
+      max-parallel: ${{ inputs.runs_on == fromJSON(inputs.pr_context).ciToolchain.runners.macos && fromJSON(inputs.pr_context).ciToolchain.parallel.macos || fromJSON(inputs.pr_context).ciToolchain.parallel.default }}
       matrix:
         shard:
           - 1

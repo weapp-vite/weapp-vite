@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { glob } from 'tinyglobby'
@@ -16,7 +16,7 @@ type WorkflowStep = {
 
 interface Workflow {
   on?: { workflow_call?: { inputs?: Record<string, unknown> } }
-  jobs: Record<string, { needs?: string | string[], if?: string, steps?: WorkflowStep[], with?: Record<string, unknown>, env?: Record<string, unknown> }>
+  jobs: Record<string, { needs?: string | string[], if?: string, strategy?: { 'max-parallel'?: unknown }, steps?: WorkflowStep[], with?: Record<string, unknown>, env?: Record<string, unknown> }>
 }
 
 async function readWorkflow(name: string) {
@@ -29,6 +29,18 @@ function splitPatterns(value: unknown) {
 }
 
 describe('CI artifact coverage', () => {
+  it('limits macOS coverage shards to the configured runner capacity', async () => {
+    const toolchain = JSON.parse(await readFile(new URL('../../.github/ci-toolchain.json', import.meta.url), 'utf8')) as {
+      runners: { macos: string }
+      parallel: { default: number, macos: number }
+    }
+    const workflow = await readWorkflow('reusable-quality-platform.yml')
+    const macosParallel = `\${{ inputs.runs_on == fromJSON(inputs.pr_context).ciToolchain.runners.macos && fromJSON(inputs.pr_context).ciToolchain.parallel.macos || fromJSON(inputs.pr_context).ciToolchain.parallel.default }}`
+
+    expect(toolchain.parallel.macos).toBe(2)
+    expect(workflow.jobs.coverage.strategy?.['max-parallel']).toBe(macosParallel)
+  })
+
   it('prepares imported fixture support files after restoring package artifacts and before internal tests', async () => {
     const workflow = await readWorkflow('reusable-miniapp-platform.yml')
     const job = workflow.jobs['ide-dom-acceptance-internal']

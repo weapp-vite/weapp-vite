@@ -35,7 +35,7 @@ interface ReleaseWorkflow {
       'if'?: string
       'runs-on'?: string
       'permissions'?: Record<string, string>
-      'strategy'?: { matrix?: { include?: Array<{ id?: string, runner?: string }> } }
+      'strategy'?: { 'max-parallel'?: number, 'matrix'?: { include?: Array<{ id?: string, runner?: string }> } }
       'steps'?: WorkflowStep[]
     }
     'release'?: {
@@ -47,6 +47,9 @@ interface ReleaseWorkflow {
       'runs-on'?: string
       'env'?: Record<string, unknown>
       'steps'?: WorkflowStep[]
+    }
+    'nightly'?: {
+      steps?: WorkflowStep[]
     }
   }
 }
@@ -114,9 +117,12 @@ it('keeps the repoctl-managed release workflow aligned with the current contract
   assert.equal(nativeBuild?.['runs-on'], githubExpression(`matrix.id == 'darwin-arm64' && github.event_name == 'push' && github.ref == 'refs/heads/main' && fromJSON('{"group":"weapp-vite-macos-ci","labels":"wv-macos-vm-ci"}') || matrix.runner`))
   assert.deepEqual(nativeBuild?.permissions, { contents: 'read' })
   assert.equal(nativeBuild?.if, githubExpression('needs.native-publication-gate.result == \'success\' && needs.native-publication-gate.outputs.build == \'true\''))
+  assert.equal(nativeBuild?.strategy?.['max-parallel'], 2)
   const ciToolchain = JSON.parse(await fs.readFile(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.github/ci-toolchain.json'), 'utf8')) as {
     nativeAddon: { targets: Array<{ id: string, runner: string }> }
+    parallel: { macos: number }
   }
+  assert.equal(nativeBuild?.strategy?.['max-parallel'], ciToolchain.parallel.macos)
   assert.deepEqual(nativeBuild?.strategy?.matrix?.include, ciToolchain.nativeAddon.targets)
   const nativeToolingCheckout = nativeBuild?.steps?.find(step => step.name === 'Check out native artifact receipt tooling')
   const nativeReceipt = nativeBuild?.steps?.find(step => step.name === 'Record native artifact source and digest')
@@ -315,6 +321,40 @@ it('keeps release caches optional and scoped to a frozen toolchain and lockfile 
   assert.match(save?.if ?? '', /github\.event_name == 'push' \|\| github\.event_name == 'workflow_dispatch'/)
   assert.ok(steps.indexOf(identity!) < steps.indexOf(restore!))
   assert.ok(steps.indexOf(save!) > steps.findIndex(step => step.id === 'release-finalize'))
+})
+
+it('stages nightly native artifacts outside the checkout and validates them before publishing', async () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+  const workflow = parse(await fs.readFile(path.join(rootDir, '.github/workflows/release.yml'), 'utf8')) as ReleaseWorkflow
+  const steps = workflow.jobs?.nightly?.steps ?? []
+  const download = steps.find(step => step.name === 'Download native addon packages')
+  const cleanCheck = steps.find(step => step.name === 'Verify native artifact staging left the checkout clean')
+  const publish = steps.find(step => step.name === 'Publish nightly packages')
+  const helper = await fs.readFile(path.join(rootDir, 'scripts/repoctl-nightly-native-artifacts.mjs'), 'utf8')
+
+  assert.deepEqual(download?.with, {
+    'pattern': 'ast-native-*',
+    'path': `${githubExpression('runner.temp')}/nightly-native-artifacts/packages`,
+    'merge-multiple': false,
+  })
+  assert.ok(steps.indexOf(download!) < steps.indexOf(cleanCheck!))
+  assert.ok(steps.indexOf(cleanCheck!) < steps.indexOf(publish!))
+  assert.match(cleanCheck?.run ?? '', /git status --porcelain --untracked-files=all/)
+  assert.equal(publish?.env?.REPOCTL_NIGHTLY_NATIVE_ARTIFACT_ROOT, `${githubExpression('runner.temp')}/nightly-native-artifacts`)
+  assert.match(helper, /verifyNativeArtifactReceipt/)
+  assert.match(helper, /仅把 native 二进制加入 repoctl 的 Git archive/)
+})
+
+it('pins repoctl to the checkpoint conflict fix and exercises its guarded 409 retry', async () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+  const packageJson = JSON.parse(await fs.readFile(path.join(rootDir, 'package.json'), 'utf8')) as {
+    devDependencies?: Record<string, string>
+  }
+  const regression = await fs.readFile(path.join(rootDir, 'scripts/release/repoctl-github-checkpoint.test.ts'), 'utf8')
+
+  assert.equal(packageJson.devDependencies?.repoctl, '6.7.3')
+  assert.match(regression, /retries finalize after a branch conflict only when the original checkpoint blob is unchanged/)
+  assert.match(regression, /stops after a 409 when another writer advanced the release checkpoint/)
 })
 
 it('keeps the agent CLI on the stable release line', async () => {

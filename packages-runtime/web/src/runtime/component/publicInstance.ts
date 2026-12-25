@@ -19,6 +19,18 @@ export function createComponentPublicInstance(
   type RuntimeMethod = (...args: any[]) => unknown
   const runtimeMethods = new Map<PropertyKey, { source: RuntimeMethod, bound: RuntimeMethod }>()
 
+  // Runtime component APIs receive the public proxy as their instance. Preserve
+  // the underlying custom element for Vue-compatible `$el` access so DOM
+  // methods remain available to component libraries.
+  if (!Reflect.has(target, '$el')) {
+    Object.defineProperty(target, '$el', {
+      configurable: true,
+      enumerable: false,
+      value: target,
+      writable: false,
+    })
+  }
+
   const publicInstance = new Proxy(target, {
     get(instance, key) {
       const ownDescriptor = Reflect.getOwnPropertyDescriptor(instance, key)

@@ -348,7 +348,8 @@ export function ensureSetupContextInstance(
         return Reflect.get(bridgeTarget, key, receiver)
       }
       if (key === '$el') {
-        return resolveRuntimeNativeMethodOwner(runtime, target, 'setData') ?? target
+        const nativeOwner = resolveRuntimeNativeMethodOwner(runtime, target, 'setData') ?? target
+        return (nativeOwner as any).$el ?? nativeOwner
       }
       if (key === 'renderRoot' || key === 'shadowRoot') {
         const nativeOwner = resolveRuntimeNativeMethodOwner(runtime, target, 'setData') ?? target

@@ -105,9 +105,6 @@ describe('Web source write delivery', () => {
     const root = path.join(container, 'project')
     const source = path.join(root, 'source.txt')
     let server: ViteDevServer | undefined
-    let phase = 'initial scan'
-    const abort = new AbortController()
-    const timeout = setTimeout(() => abort.abort(new Error(`Vite watcher did not finish ${phase}`)), 10_000)
     try {
       // 物理 watcher 会从逻辑根的父目录扫描，必须让整个扫描范围归本测试独占。
       await mkdir(root)
@@ -129,22 +126,25 @@ describe('Web source write delivery', () => {
       expect(watcher.options.useFsEvents).toBe(false)
       expect(watcher.getWatched()[root]).toContain('source.txt')
       await server.transformRequest('/source.txt?raw')
-      phase = 'update'
-      const updated = once(watcher, 'change', { signal: abort.signal })
-      await writeFile(source, 'updated')
-      expect((await updated)[0]).toBe(source)
-      expect(await readFile(source, 'utf8')).toBe('updated')
-      await expect.poll(async () => (await server!.transformRequest('/source.txt?raw'))?.code).toContain('updated')
-      phase = 'restore'
-      const restored = once(watcher, 'change', { signal: abort.signal })
-      await writeFile(source, 'original')
-      expect((await restored)[0]).toBe(source)
-      expect(await readFile(source, 'utf8')).toBe('original')
-      await expect.poll(async () => (await server!.transformRequest('/source.txt?raw'))?.code).toContain('original')
+      const writeAndWaitForChange = async (content: string, phase: string) => {
+        const abort = new AbortController()
+        const timeout = setTimeout(() => abort.abort(new Error(`Vite watcher did not finish ${phase}`)), 10_000)
+        try {
+          const changed = once(watcher, 'change', { signal: abort.signal })
+          await writeFile(source, content)
+          expect((await changed)[0]).toBe(source)
+          expect(await readFile(source, 'utf8')).toBe(content)
+          await expect.poll(async () => (await server!.transformRequest('/source.txt?raw'))?.code).toContain(content)
+        }
+        finally {
+          clearTimeout(timeout)
+          abort.abort()
+        }
+      }
+      await writeAndWaitForChange('updated', 'update')
+      await writeAndWaitForChange('original', 'restore')
     }
     finally {
-      clearTimeout(timeout)
-      abort.abort()
       try {
         await server?.close()
       }
