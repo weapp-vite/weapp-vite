@@ -100,6 +100,9 @@ export class TailwindScanPlanSession {
         return false
       }
     }
+    // 无 @config 时沿用 core 的原生扫描。切换到显式规则数组会改变引擎缓存键，
+    // 即使保存的是范围外文件也会重新执行样式插件。
+    let found = false
     try {
       for (const { css, base } of definitions) {
         if (!css.includes('@config')) {
@@ -107,6 +110,7 @@ export class TailwindScanPlanSession {
         }
         let tracked = true
         postcss.parse(css).walkAtRules('config', (rule) => {
+          found = true
           const request = /^(['"])(.+)\1$/.exec(rule.params.trim())?.[2]
           if (!request) {
             tracked = false
@@ -119,7 +123,7 @@ export class TailwindScanPlanSession {
           return false
         }
       }
-      return true
+      return found
     }
     catch {
       return false

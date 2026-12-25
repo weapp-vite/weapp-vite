@@ -69,15 +69,16 @@ describe('Tailwind generation follows compiler lifetime', () => {
       expect(await owner.render()).toEqual(output)
       const planned = observed.generations.at(-1)!
       expect(planned.request.source).toEqual(initial.request.source)
-      expect(planned.request.scanSources).toEqual(initial.result.sources)
-      expect(planned.result.cache.engine).toBe(false)
-      // 首次切换为已解析扫描规则会建立新服务；相同规则的后续生成才复用。
-      expect(fixture.probe.initializations).toBe(initializations * 2)
+      // CSS 直接声明扫描范围，不应在第一次更新时重建引擎和样式插件。
+      expect(planned.request.scanSources).toBe(true)
+      expect(planned.result.sources).toEqual(initial.result.sources)
+      expect(planned.result.cache).toMatchObject({ engine: true, output: true })
+      expect(fixture.probe.initializations).toBe(initializations)
       expect(await owner.render()).toEqual(output)
       const repeated = observed.generations.at(-1)!
       expect(repeated.request).toEqual(planned.request)
       expect(repeated.result.cache.engine).toBe(true)
-      expect(fixture.probe.initializations).toBe(initializations * 2)
+      expect(fixture.probe.initializations).toBe(initializations)
     }
     else {
       await expect(owner.render()).rejects.toThrow('Compiler 已释放')
