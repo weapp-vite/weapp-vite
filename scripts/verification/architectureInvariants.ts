@@ -17,7 +17,7 @@ export interface ArchitectureInvariantViolation {
 
 /** 静态架构不变量检查配置。 */
 export interface ArchitectureInvariantOptions {
-  /** 核心包单文件默认最大行数预算（默认 1300 行，防止新增巨型单文件）。 */
+  /** 核心包单文件默认最大行数预算（默认 1200 行，防止新增巨型单文件）。 */
   maxSourceLines?: number
   /** 历史大文件的分档行数棘轮基线（只允许下调，不允许继续上涨）。 */
   legacyFileLineBudgets?: Readonly<Record<string, number>>
@@ -25,7 +25,7 @@ export interface ArchitectureInvariantOptions {
   coreSourceRoots?: readonly string[]
 }
 
-const DEFAULT_MAX_SOURCE_LINES = 1_300
+const DEFAULT_MAX_SOURCE_LINES = 1_200
 const DEFAULT_LEGACY_FILE_LINE_BUDGETS: Readonly<Record<string, number>> = {
   'packages/weapp-vite/src/runtime/buildPlugin/service.ts': 2_500,
   'packages/weapp-vite/src/runtime/statefulHmr/session.ts': 1_700,
