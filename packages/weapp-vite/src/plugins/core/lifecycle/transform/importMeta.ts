@@ -1,8 +1,8 @@
 import type { ImportMetaDefineRegistry } from '../../../../utils/importMeta'
 import MagicString from 'magic-string'
+import { parseSync } from 'oxc-parser'
 import { walk } from 'oxc-walker'
 import { parse as parseSfc } from 'vue/compiler-sfc'
-import { parseJsLikeWithEngine } from '../../../../ast'
 import { parseJsLike, traverse } from '../../../../utils/babel'
 import { createCachedImportMetaEnvExpression, createStaticImportMetaValues, getImportMetaEnvMemberDefine, hasImportMetaEnvMemberDefines, parseImportMetaDefineValue, resolveImportMetaEnvExpression } from '../../../../utils/importMeta'
 
@@ -229,19 +229,23 @@ export function replaceImportMetaAccess(code: string, options: {
 
   let parsedWithOxc = false
   try {
-    const oxcAst = parseJsLikeWithEngine(code, { engine: 'oxc', filename: 'inline.tsx' }) as any
-    walk(oxcAst, {
-      enter(node, parent) {
-        if (node.type === 'MemberExpression') {
-          handleMemberNode(node)
-          return
-        }
-        if (node.type === 'MetaProperty') {
-          handleMetaPropertyNode(node, parent)
-        }
-      },
-    })
-    parsedWithOxc = true
+    const ext = options.extension.replace(/^\./, '').toLowerCase()
+    const oxcFilename = ext === 'tsx' || ext === 'jsx' ? `inline.${ext}` : 'inline.ts'
+    const parsed = parseSync(oxcFilename, code)
+    if (parsed.errors.length === 0) {
+      walk(parsed.program as any, {
+        enter(node, parent) {
+          if (node.type === 'MemberExpression') {
+            handleMemberNode(node)
+            return
+          }
+          if (node.type === 'MetaProperty') {
+            handleMetaPropertyNode(node, parent)
+          }
+        },
+      })
+      parsedWithOxc = true
+    }
   }
   catch {
     // Oxc 解析异常时清空半成品并回退 Babel，保证兼容性不变。
