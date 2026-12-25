@@ -14,8 +14,6 @@ export function registerGithubIssuesBuildCase() {
 
     const itemSharedPath = path.join(DIST_ROOT, 'subpackages/item/weapp-shared/common.js')
     const userSharedPath = path.join(DIST_ROOT, 'subpackages/user/weapp-shared/common.js')
-    const itemRuntimePath = path.join(DIST_ROOT, 'subpackages/item/rolldown-runtime.js')
-    const userRuntimePath = path.join(DIST_ROOT, 'subpackages/user/rolldown-runtime.js')
     const fallbackUnderscorePath = path.join(DIST_ROOT, 'subpackages_item_subpackages_user/common.js')
     const fallbackPlusPath = path.join(DIST_ROOT, 'subpackages_item+subpackages_user/common.js')
 
@@ -38,7 +36,12 @@ export function registerGithubIssuesBuildCase() {
 
     expect(await fs.pathExists(fallbackUnderscorePath)).toBe(false)
     expect(await fs.pathExists(fallbackPlusPath)).toBe(false)
-    expect(await fs.pathExists(itemRuntimePath)).toBe(true)
-    expect(await fs.pathExists(userRuntimePath)).toBe(true)
+    expect(await fs.pathExists(path.join(DIST_ROOT, 'rolldown-runtime.js'))).toBe(true)
+    for (const name of ['item', 'user']) {
+      const root = path.join(DIST_ROOT, 'subpackages', name)
+      const entry = await fs.readFile(path.join(root, 'index.js'), 'utf8')
+      expect(entry, name).toMatch(/require\(["']\.\.\/\.\.\/rolldown-runtime\.js["']\)/)
+      expect(await fs.pathExists(path.join(root, 'rolldown-runtime.js'))).toBe(false)
+    }
   })
 }
