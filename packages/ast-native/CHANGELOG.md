@@ -1,5 +1,27 @@
 # @weapp-vite/ast-native
 
+## 0.3.4
+
+### Patch Changes
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, @wot-ui/ui, ai, axios, lru-cache, magic-string, oxc-parser, shiki, ts-morph。命名 catalog 变更键：无。
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @weapp-vite/ast：dependencies.@oxc-project/types
+  - @weapp-vite/ast-native：devDependencies.@napi-rs/cli
+  - create-weapp-vite：dependencies.@inquirer/prompts、devDependencies.oxfmt
+  - weapp-vite：dependencies.@vercel/detect-agent
+
+- Updated dependencies:
+  - @weapp-vite/ast-native-darwin-arm64@0.3.4
+  - @weapp-vite/ast-native-darwin-x64@0.3.4
+  - @weapp-vite/ast-native-linux-arm64-gnu@0.3.4
+  - @weapp-vite/ast-native-linux-x64-gnu@0.3.4
+  - @weapp-vite/ast-native-win32-arm64-msvc@0.3.4
+  - @weapp-vite/ast-native-win32-x64-msvc@0.3.4
+
 ## 0.3.3
 
 ### Patch Changes

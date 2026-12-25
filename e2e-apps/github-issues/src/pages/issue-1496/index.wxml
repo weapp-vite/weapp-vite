@@ -1,7 +1,6 @@
 <wxs module="issue1496" src="./observer.wxs.ts" />
 
 <view id="issue1496-page">
-  <view id="issue1496-console-bridge" />
   <view id="issue1496-touch" bindtouchstart="noop" bindtouchmove="recordPaint" bindtouchend="noop">拖动以触发 WXS observer</view>
   <view id="issue1496-observer">{{issue1496.observe(writeCount)}}</view>
 </view>

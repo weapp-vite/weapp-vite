@@ -203,6 +203,7 @@ overrides:
   rolldown: 'catalog:'
   vite-plus>vitest: 5.1.2
   vite-plus>@vitest/browser: 5.1.2
+  '@vitest/browser-playwright:peer': 5.1.2
   vite-plus>@vitest/browser-preview: 5.1.2
   vite-plus>@vitest/mocker: 5.1.2
   vite-plus>@vitest/pretty-format: 5.1.2
@@ -217,10 +218,6 @@ overrides:
   request@2.88.2>qs: 6.17.2
   '@rushstack/node-core-library@5.26.0>semver': 7.8.6
   '@microsoft/api-extractor@7.61.2>semver': 7.8.6
-
-peerDependencyRules:
-  allowedVersions:
-    '@vitest/browser-playwright': 5.1.2
 
 allowBuilds:
   '@parcel/watcher': false

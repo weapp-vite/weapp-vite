@@ -1,5 +1,12 @@
 # e2e-app-wot-ui-compat
 
+## 0.0.25
+
+### Patch Changes
+
+- Updated dependencies:
+  - wevu@7.16.0
+
 ## 0.0.24
 
 ### Patch Changes

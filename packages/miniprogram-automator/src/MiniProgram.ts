@@ -17,7 +17,6 @@ import { matchesRouteQuery } from './navigation/query'
 import Page from './Page'
 import { StructuredConsole } from './structuredConsole'
 import { decodeQrCode, extractPluginId, isPluginPath, printQrCode } from './util'
-import { ViewLayerConsoleBridge } from './viewLayerConsole'
 
 interface IScreenshotOptions {
   path?: string
@@ -269,9 +268,6 @@ export default class MiniProgram extends EventEmitter {
   private logEnabling?: Promise<void>
   private structuredLogs = false
   private structuredConsole: StructuredConsole
-  private viewLayerConsoleEnabled = false
-  private viewLayerConsoleBridge?: ViewLayerConsoleBridge
-  private viewLayerConsoleEnabling?: Promise<boolean>
   private readonly cdp: CDPController
   private pageMap = new Map<number, Page>()
   private nativeIns?: Native
@@ -282,9 +278,7 @@ export default class MiniProgram extends EventEmitter {
     this.cdp = getCDPController(connection, (method, params, options) => this.send(method, params, options))
     this.structuredConsole = new StructuredConsole(
       (method, params, options) => this.send(method, params, options),
-      entry => this.emit('console', this.viewLayerConsoleEnabled
-        ? { ...entry, source: 'appservice' }
-        : entry),
+      entry => this.emit('console', entry),
     )
     connection.on('App.CDPEvent', this.structuredConsole.receive)
     connection.on('App.logAdded', this.onLogAdded)
@@ -519,31 +513,24 @@ export default class MiniProgram extends EventEmitter {
     await this.structuredConsole.flush()
   }
 
-  /** 启用 AppService 日志收集，可选转发 view layer（包括 WXS）日志。 */
+  /**
+   * 启用 AppService 控制台日志收集。
+   *
+   * `console` 事件及其结构化格式只覆盖逻辑层日志。view layer（包括 WXS）的输出不会转发到该事件，
+   * 即使日志显示在微信开发者工具的 Console 面板中。没有收到对应事件不能据此判断 WXS 是否执行。
+   * 查看 WXS 日志请使用开发者工具 Console 面板。
+   */
   enableLog(timeout?: number, options: ConsoleLogOptions = {}): Promise<void> {
-    const startedAt = Date.now()
-    const remainingTimeout = () => timeout === undefined
-      ? undefined
-      : Math.max(0, timeout - (Date.now() - startedAt))
     if (this.logEnabling) {
       if (options.structured !== undefined && options.structured !== this.structuredLogs) {
         return Promise.reject(new Error('Cannot change console format while logging is being enabled'))
       }
-      if (options.viewLayer !== undefined) {
-        this.viewLayerConsoleEnabled = options.viewLayer
-      }
-      return options.viewLayer === true
-        ? this.logEnabling.then(async () => {
-            await this.enableViewLayerConsole(remainingTimeout())
-          })
-        : this.logEnabling
-    }
-    if (options.viewLayer !== undefined) {
-      this.viewLayerConsoleEnabled = options.viewLayer
+      return this.logEnabling
     }
     this.structuredLogs = options.structured ?? this.structuredLogs
     this.structuredConsole.enabled = this.structuredLogs
     this.logEnabled = false
+    const startedAt = Date.now()
     const request = async (method: string, params: Record<string, unknown> = {}) => {
       if (timeout === undefined) {
         return await this.send(method, params)
@@ -588,29 +575,11 @@ export default class MiniProgram extends EventEmitter {
         }
       }
       this.logEnabled = true
-      if (this.viewLayerConsoleEnabled) {
-        await this.enableViewLayerConsole(remainingTimeout(), options.viewLayer === true)
-      }
     })().finally(async () => {
       await this.flushConsole()
       this.logEnabling = undefined
     })
     return this.logEnabling
-  }
-
-  private async enableViewLayerConsole(timeout?: number, force = false): Promise<boolean> {
-    this.viewLayerConsoleBridge ??= new ViewLayerConsoleBridge(
-      (method, params, options) => this.send(method, params, options),
-    )
-    if (this.viewLayerConsoleEnabling) {
-      const installed = await this.viewLayerConsoleEnabling
-      return force ? await this.enableViewLayerConsole(timeout, true) : installed
-    }
-    const install = this.viewLayerConsoleBridge.install(timeout, force)
-    this.viewLayerConsoleEnabling = install.finally(() => {
-      this.viewLayerConsoleEnabling = undefined
-    })
-    return await this.viewLayerConsoleEnabling
   }
 
   override on(event: string | symbol, listener: (...args: any[]) => void): this {
@@ -814,9 +783,6 @@ export default class MiniProgram extends EventEmitter {
           expectedQuery: expectedRouteQuery,
         })) {
           logChangeRouteDebug(`ready method=${method} url=${url ?? '<none>'} current=${page?.path ?? '<none>'}`)
-          if (this.viewLayerConsoleEnabled) {
-            await this.enableViewLayerConsole(undefined, true)
-          }
           return page
         }
       }
@@ -840,9 +806,6 @@ export default class MiniProgram extends EventEmitter {
             expectedQuery: expectedRouteQuery,
           })) {
             logChangeRouteDebug(`stack-ready method=${method} url=${url ?? '<none>'} current=${stackTop.path}`)
-            if (this.viewLayerConsoleEnabled) {
-              await this.enableViewLayerConsole(undefined, true)
-            }
             return stackTop
           }
         }
@@ -866,9 +829,6 @@ export default class MiniProgram extends EventEmitter {
     logChangeRouteDebug(`timeout method=${method} url=${url ?? '<none>'} current=<none> error=${lastError instanceof Error ? lastError.message : String(lastError)}`)
     if (isRoutePollingRecoverableError(lastError)) {
       if (routeCommandSent && expectedRoute) {
-        if (this.viewLayerConsoleEnabled) {
-          await this.enableViewLayerConsole(undefined, true)
-        }
         return this.createPageFromPayload({
           pageId: 1,
           path: `/${expectedRoute}`,
@@ -988,15 +948,9 @@ export default class MiniProgram extends EventEmitter {
   }
 
   private onLogAdded = (payload: any) => {
-    if (payload?.source === 'webview' && !this.viewLayerConsoleEnabled) {
-      return
+    if (!this.structuredConsole.enabled) {
+      this.emit('console', payload)
     }
-    if (this.structuredConsole.enabled && payload?.source !== 'webview') {
-      return
-    }
-    this.emit('console', this.viewLayerConsoleEnabled && payload?.source !== 'webview'
-      ? { ...payload, source: 'appservice' }
-      : payload)
   }
 
   private onBindingCalled = (payload: {
