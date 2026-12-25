@@ -125,6 +125,7 @@
         "packages/weapp-ide-cli/src/devtoolsProjectOwnership/*.ts",
         "packages/weapp-vite/src/runtime/buildPlugin/classicConfigWatcher.ts",
         "packages/weapp-vite/src/runtime/buildPlugin/devWatcherSession.ts",
+        "packages/weapp-vite/src/runtime/buildPlugin/snapshotSidecarHelpers.ts",
         "packages/weapp-vite/src/runtime/compilerSession/index.ts",
         "packages/weapp-vite/src/runtime/statefulHmr/snapshotScheduler.ts",
         "packages/weapp-vite/src/runtime/statefulHmr/transport.ts",
