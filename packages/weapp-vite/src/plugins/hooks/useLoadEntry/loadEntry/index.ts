@@ -14,7 +14,7 @@ import { performance } from 'node:perf_hooks'
 import { get, isObject, removeExtensionDeep } from '@weapp-core/shared'
 import { fs } from '@weapp-core/shared/fs'
 import path from 'pathe'
-import { mayContainPageMeta, resolveVueSfcHmrSignatures } from 'wevu/compiler'
+import { mayContainPageMeta } from 'wevu/compiler'
 import { getSelectedAutoRouteSource } from '../../../../runtime/autoRoutesPlugin/selection'
 import { storeVueSfcHmrSignatures } from '../../../../runtime/storeVueSfcHmrSignatures'
 import { changeFileExtension, extractConfigFromVue, findCssEntry, findJsonEntry, findVueEntry } from '../../../../utils'
@@ -129,7 +129,7 @@ export function createEntryLoader(options: EntryLoaderOptions) {
   const existsCache = new Map<string, boolean>()
   const pathExistsTtlMs = getPathExistsTtlMs(configService)
   const reExportResolutionCache: ReExportResolutionCache = new Map()
-  const { scriptSetupAnalyzer, staticVueConfigCache } = getEntryAnalysisFacts(ctx)
+  const { resolveSignatures, scriptSetupAnalyzer, staticVueConfigCache } = getEntryAnalysisFacts(ctx)
   const entryResolver = createEntryResolver(configService, base => path.extname(base) ? undefined : getSelectedAutoRouteSource(ctx, base))
   const appEntriesCache: { current?: AppEntriesCache } = {}
   const appEntryOutputCache: {
@@ -352,7 +352,7 @@ export function createEntryLoader(options: EntryLoaderOptions) {
       }
       if (configService.isDev && source !== undefined) {
         const signatureStartedAt = performance.now()
-        const signatures = resolveVueSfcHmrSignatures(source, vueEntryPath)
+        const signatures = resolveSignatures(source, vueEntryPath)
         recordEntryDuration('entryVueSignatureMs', signatureStartedAt)
         storeVueSfcHmrSignatures(ctx.runtimeState.build.hmr, normalizedVueEntryPath!, signatures)
         if (type === 'app') {

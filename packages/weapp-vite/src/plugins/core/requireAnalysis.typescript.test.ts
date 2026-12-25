@@ -114,9 +114,12 @@ const nativeModule = import('./feature/native.ts')
     expect(result).toMatchObject({ code, ast: parse.mock.results[0]!.value })
   })
 
-  it('short-circuits AST parsing when code contains neither require nor native dynamic import', async () => {
+  it.each([
+    'export const value = 42',
+    'export const props = { value: { required: true }, requirements: [], requires: [] }',
+    'export const prerequire = () => true',
+  ])('skips AST parsing for unrelated identifiers in %s', async (code) => {
     const { root, handler, parse, resolve } = createAnalysis()
-    const code = 'export const value = 42'
     const result = await handler.call(
       { parse, resolve } as any,
       code,
@@ -135,6 +138,7 @@ const nativeModule = import('./feature/native.ts')
 
   it.each([
     'import /* webpackChunkName: "feature" */ ',
+    'require /* lazy */ .async',
     'import // lazy\n',
     'import /* first */ /* second */ // lazy\u2028',
     String.raw`r\u0065quire.async`,
