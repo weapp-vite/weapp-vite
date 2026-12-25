@@ -1,12 +1,18 @@
 # 性能 CI：PR 冒烟与 Nightly 验收
 
-PR 的 `Performance Smoke` 通过 Actions 手动填写 `pr-number`，或由 AI 执行 `gh workflow run ci-performance.yml --ref main -f pr-number=<PR 编号>` 启动；PR 创建、更新、转为可评审不会自动运行。不填写编号时跳过 PR 冒烟。手动入口只验证调度时冻结的 HEAD 的正确性，目标 10 分钟内完成，Ubuntu / Node 24 job 硬上限 15 分钟。它不准备基线、不计算统计回退、不触发确认。构建产物与 classic/stateful 的连续两次编辑/恢复覆盖原生、Wevu、Tailwind/TDesign 三个模板；自动导入只执行 1、69 个组件的手动/自动配置。启动、操作、完整恢复和 stateful 发布协议断言沿用正常 CLI 驱动，失败保存证据后立即结束。纯文档等无关路径返回“无需冒烟”，重命名同时检查原路径。
+原生 PR CI 在审批后对相关变更运行 `Performance Smoke`，也可通过 `gh workflow run ci-performance.yml --ref main -f pr-number=<PR 编号>` 单独启动。冒烟只验证冻结的 HEAD 的正确性，目标 10 分钟内完成，Ubuntu / Node 24 job 硬上限 15 分钟。它不准备基线、不计算统计回退、不触发确认。构建产物与 classic/stateful 的连续两次编辑/恢复覆盖原生、Wevu、Tailwind/TDesign 三个模板；自动导入只执行 1、69 个组件的手动/自动配置。启动、操作、完整恢复和 stateful 发布协议断言沿用正常 CLI 驱动，失败保存证据后立即结束。纯文档等无关路径返回“无需冒烟”，重命名同时检查原路径。
 
-`Nightly Performance` 每天北京时间 03:35（UTC 19:35）运行，也可在 Actions 手动填写 `pr-number`。定时和未填写编号的手动运行只检查 main，标签不会自动选择或排队 PR。显式填写 `pr-number` 才将对应 PR 的冻结 HEAD/base 加入完整验收；AI 可执行 `gh workflow run nightly-performance.yml --ref main -f pr-number=<PR 编号>`。普通功能、类型、runtime 和跨平台 CI 同样改为显式手动启动，检查内容不变，Nightly 不作为普通 PR 的必需检查，本次不修改分支保护。
+`Nightly Performance` 每天北京时间 03:35（UTC 19:35）运行，也可在 Actions 手动填写 `pr-number`。定时和未填写编号的手动运行只检查 main，标签不会自动选择或排队 PR。显式填写 `pr-number` 才将对应 PR 的冻结 HEAD/base 加入完整验收；AI 可执行 `gh workflow run nightly-performance.yml --ref main -f pr-number=<PR 编号>`。Nightly 不作为普通 PR 的必需检查。
 
 `Candidate Performance` 用于要求完整验收先于 PR 的候选提交。维护者显式推送 `codex/performance-candidate/<完整 SHA>` 标签，且标签名中的 SHA 必须等于实际执行提交；合入默认分支后也可手动 dispatch，填写等于所选工作流提交的 `candidate-sha`。仅解析本仓该提交，不查询 main 或 PR 队列，计划标记 `execution: candidate` 并保存触发事件、ref 和完整提交身份，不将候选记录为 main。
 
 候选入口复用同一固定基线、场景清单、27 分片、7/20 对样本、唯一确认和持久去重键，并与 Nightly 共用 workflow 串行队列。重新推送标签或 rerun 不重新采集已有尝试。已有 pending、失败或取消记录继续保留；复用成功记录时重新下载原始运行的计划和全部分片，核对来源并复算，状态或原始证据缺失、过期均不能通过。采集 job 只有读权限，规划和状态发布只在维护者显式选择的本仓候选上运行；发布前核对真实运行事件、仓库、ref、driver/head SHA、登记状态和全部原始分片，不发布 PR 评论。Nightly 的默认分支规划与高权限报告路径保持原有约束。
+
+## 冒烟报告兼容性
+
+PR 生成冒烟报告后，默认分支的发布器负责校验并回写。只要单侧正确性检查的指标、证据格式与恢复判定不变，冒烟报告的 `samplingContract` 保持 `paired-v5-runtime-profile`，`collectorContract` 单独记录实际采集器版本。历史单字段报告继续按已知版本校验。要修改冒烟格式，先将兼容的读取端合入默认分支，再升级写入端。
+
+Nightly 和 Candidate 的完整采样仍按 `policy.samplingContract` 冻结、去重与汇总。冒烟产物不参与完整采样或 5% 判定。
 
 ## 固定基线与去重
 
