@@ -3132,6 +3132,10 @@ importers:
       vue:
         specifier: 'catalog:'
         version: 3.5.48(typescript@6.0.3)
+    devDependencies:
+      fast-check:
+        specifier: ^5.0.1
+        version: 5.0.1
 
   packages-runtime/wevu-query:
     dependencies:
