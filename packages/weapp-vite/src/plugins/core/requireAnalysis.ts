@@ -22,8 +22,9 @@ const REQUIRE_ANALYSIS_FILTER_RE = /\.(?:[cm]?[jt]sx?|vue)(?:[?#].*)?$/
 const URL_SUFFIX_RE = /[?#].*$/
 // 只探测左括号或注释起始符；分隔符与表达式是否合法交给解析器判断。
 const DYNAMIC_IMPORT_CALL_RE = /\bimport\s*[(/]/
-// 排除组件中常见的 required 等属性，注释、类型参数和调用形式留给解析器判断。
-const REQUIRE_IDENTIFIER_RE = /\brequire\b/
+// require 的小写字母只会落在 \u006x、\u007x 或 \u{...}，虚拟模块路径中的 \u0000 无需触发解析。
+// 仅排除确定无关的文本，注释、类型参数和调用形式留给解析器判断。
+const REQUIRE_CANDIDATE_RE = /\brequire\b|\\u(?:00[67]|\{)/
 const NON_SCRIPT_BLOCK_TYPES = new Set(['style', 'template', 'json', 'custom'])
 
 interface ResolvedAsyncDependency {
@@ -257,8 +258,7 @@ export function createRequireAnalysisPlugin(state: CorePluginState): Plugin {
         }
         try {
           const dynamicImports = resolveDynamicImports()
-          // 标识符可能用 Unicode 转义拼写 require，不能仅按字面量排除。
-          if (!REQUIRE_IDENTIFIER_RE.test(code) && !code.includes('\\u')
+          if (!REQUIRE_CANDIDATE_RE.test(code)
             && (dynamicImports !== 'native' || !DYNAMIC_IMPORT_CALL_RE.test(code))) {
             return {
               code,
