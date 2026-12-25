@@ -22,7 +22,7 @@ PR 的 `Performance Smoke` 通过 Actions 手动填写 `pr-number`，或由 AI �
 
 `paired-v4-template-consumption` 保留上述 profile 能力规则，并修正 stateful 模板消费者的批次确认顺序。等待真实目标产物期间，单个消费者持续接收并确认发布批次；不再等到目标文件出现后才开始确认。否则前一批等待确认时，后一批产物无法提交，客户端会和发布队列相互等待。目标文件的完整恢复、marker、单调计时及原期限继续生效，消费者出错也会使测量失败。确认时机影响队列等待和 profile 发布边界，因此 v3 原始样本保留且不能混入 v4；固定基线、输入、场景数、配对数和 5% 门槛不变。
 
-当前 `paired-v5-runtime-profile` 修正请求 runtime 与实际执行管线混淆的问题。请求 `stateful-experimental` 的会话可在配置或样式更新后回退 classic；旧采集器继续只匹配 stateful profile，丢弃后续真实 standard 记录，令每轮编辑、恢复分别空等 15 秒，并耗尽 smoke 总采集预算。现在每个编辑和恢复阶段分别记录请求 runtime 与实际管线，按实际管线关联源文件和 profile，保留 stateful 发布协议及完整产物恢复校验。首次触发回退的阶段若没有完整 profile，仍记录缺失、内部耗时未知，不伪造记录、不用 wall 耗时填充，也不关闭候选采集。
+`paired-v5-runtime-profile` 修正请求 runtime 与实际执行管线混淆的问题。请求 `stateful-experimental` 的会话可在配置或样式更新后回退 classic；旧采集器继续只匹配 stateful profile，丢弃后续真实 standard 记录，令每轮编辑、恢复分别空等 15 秒，并耗尽 smoke 总采集预算。现在每个编辑和恢复阶段分别记录请求 runtime 与实际管线，按实际管线关联源文件和 profile，保留 stateful 发布协议及完整产物恢复校验。首次触发回退的阶段若没有完整 profile，仍记录缺失、内部耗时未知，不伪造记录、不用 wall 耗时填充，也不关闭候选采集。
 
 自动导入 HMR 的模板标记还可能触发 `native-registration` 回退，导致旧 stateful transport 返回 410。v5 只接受同一开发进程的该原因转换、对应 classic ready、已释放的 stateful 控制产物及通过检查的完整 classic 入口；410 或控制文件缺失本身均不能作为成功证据。每次编辑和恢复继续验证 marker 或对应模式的完整原始产物，并在原始报告保留前后 runtime、回退原因和 ready 核验结果。metric id、样本数和测量边界不变；独立诊断遇到回退仍显式失败，不伪造 stateful 证据。
 
@@ -33,6 +33,8 @@ stateful 初始模板包含用于稳定 CSS 变量运行时的样式绑定槽，
 升级时已登记的 v3 / v4 计划可由可信报告器按自身契约完成原状态登记，继续使用原状态键并核验冻结计划、27 个分片及全部原始证据；旧计划不能消费 v5 分片，v5 计划也不能消费旧分片。旧结果不得覆盖同一 HEAD 的 v5 评论。planner 只为当前契约创建尝试，不因支持旧报告而重新采集历史样本。
 
 持久去重键包含 HEAD、baseline、采样契约、模板场景、OS 和配置。planner 先在被测提交上登记 `Performance Nightly / <key>` 状态，再启动只读采集。成功、失败和未完成的旧尝试均复用原运行链接，不依赖会过期的 artifact；取消任务也不会自动重新采样。下一次 schedule 或手动指定同一版本不重置确认次数，GitHub 的原运行 rerun 也不启动采集。只有提交、批准基线或采样契约改变才创建新尝试。旧 artifact 到期后保留运行记录，但不能把已丢失证据重新宣称为完整验收。
+
+当前 `paired-v6-artifact-inspection` 在单次解析中读取同一载荷的身份与模块图，仅为协议参数建立求值作用域。原来每次拉取会对包含应用工厂的完整脚本重复解析和建立作用域，这部分开销计入发布等待。仍须核对 build、session、query 和批次版本，读取全部图更新后才允许确认。v5 的已登记报告仍可独立汇总，不能与 v6 混用。基线、样本数、场景顺序、恢复条件及门槛保持不变。
 
 ## 分片与 deadline
 
