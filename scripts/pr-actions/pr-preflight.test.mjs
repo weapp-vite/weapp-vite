@@ -15,6 +15,82 @@ const context = {
   checkoutSha: merge,
 }
 
+function stackedFixture() {
+  const repo = { full_name: context.repository, default_branch: 'main' }
+  const branch = (ref, sha) => ({ ref, sha, repo })
+  const root = branch('main', '1'.repeat(40))
+  const first = branch('feat/one', '2'.repeat(40))
+  const second = branch('feat/two', '3'.repeat(40))
+  const firstMerge = '4'.repeat(40)
+  const pull = (number, head, target, sha) => ({ number, state: 'open', head, base: target, merge_commit_sha: sha })
+  const frozen = { ...context, prNumber: 42, baseRef: second.ref }
+  const current = pull(42, branch(context.headRef, context.headSha), second, merge)
+  const upstream = pull(41, second, first, base)
+  const responses = {
+    '/pulls/42': current,
+    '/pulls?state=open&head=example%3Afeat%2Ftwo&per_page=100': [upstream],
+    '/pulls?state=open&head=example%3Afeat%2Fone&per_page=100': [pull(40, first, root, firstMerge)],
+    '/git/ref/heads/feat%2Ftwo': { object: { sha: second.sha } },
+    '/git/ref/heads/feat%2Fone': { object: { sha: first.sha } },
+    '/git/ref/heads/main': { object: { sha: root.sha } },
+    '/git/ref/pull/42/merge': { ref: 'refs/pull/42/merge', object: { sha: merge } },
+    '/git/ref/pull/41/merge': { ref: 'refs/pull/41/merge', object: { sha: base } },
+    '/git/ref/pull/40/merge': { ref: 'refs/pull/40/merge', object: { sha: firstMerge } },
+    [`/git/commits/${base}`]: { sha: base, parents: [{ sha: firstMerge }, { sha: second.sha }] },
+    [`/git/commits/${firstMerge}`]: { sha: firstMerge, parents: [{ sha: root.sha }, { sha: first.sha }] },
+  }
+  const get = async (path) => {
+    if (!Object.hasOwn(responses, path)) {
+      throw new Error(`Unexpected endpoint: ${path}`)
+    }
+    return structuredClone(responses[path])
+  }
+  const run = () => evaluatePreflight({ context: frozen, get, changedFiles: [], readChangeset: () => null })
+  return { frozen, responses, upstream, get, run }
+}
+
+describe('stacked PR preflight', () => {
+  it('keeps the exact frozen merge parent when every upstream PR is current', async () => {
+    const { run } = stackedFixture()
+    expect(await run()).toMatchObject({ baseSha: base, checkoutSha: merge, preflightStatus: 'READY', baseFreshness: 'CURRENT' })
+  })
+
+  it.each([
+    ['moved root', ({ responses }) => { responses['/git/ref/heads/main'].object.sha = newer }],
+    ['replaced parent merge', ({ responses }) => { responses['/git/ref/pull/41/merge'].object.sha = newer }],
+    ['reversed parents', ({ responses }) => { responses[`/git/commits/${base}`].parents.reverse() }],
+    ['closed parent', ({ upstream }) => { upstream.state = 'closed' }],
+    ['fork with the same branch name', ({ upstream }) => { upstream.head = { ...upstream.head, repo: { full_name: 'fork/project' } } }],
+    ['changed child merge', ({ responses }) => { responses['/git/ref/pull/42/merge'].object.sha = newer }],
+    ['cycle', ({ upstream }) => { upstream.number = 42 }],
+  ])('rejects a %s', async (_, change) => {
+    const fixture = stackedFixture()
+    change(fixture)
+    expect((await fixture.run()).preflightStatus).toBe('STALE_BASE')
+  })
+
+  it('does not extend ordinary stack admission to protected refreshes', async () => {
+    const { frozen, run } = stackedFixture()
+    frozen.event = 'native_refresh'
+    expect((await run()).preflightStatus).toBe('STALE_PR')
+  })
+
+  it('uses paginated PR files only while the stacked merge stays pinned', async () => {
+    const { frozen, get, responses } = stackedFixture()
+    responses[`/compare/${base}...${merge}?per_page=100`] = { base_commit: { sha: base }, files: Array.from({ length: 300 }, (_, i) => ({ filename: `${i}.ts` })) }
+    const page = '/pulls/42/files?per_page=100&page=1'
+    responses[page] = [{ filename: 'new.ts', previous_filename: 'old.ts' }]
+    const read = request => readChangedFiles(base, merge, request, 42, context.headSha, frozen)
+    expect(await read(get)).toEqual(['new.ts', 'old.ts'])
+    await expect(read(async (path) => {
+      if (path === page) {
+        responses['/pulls/42'].merge_commit_sha = newer
+      }
+      return get(path)
+    })).rejects.toThrow('PR target changed')
+  })
+})
+
 describe('PR preflight', () => {
   it('parses valid changeset frontmatter and rejects malformed input', () => {
     expect(parseChangesetPackages('---\n\'weapp-vite\': patch\n\'create-weapp-vite\': patch\n---\n\nfix: sync\n')).toEqual({
