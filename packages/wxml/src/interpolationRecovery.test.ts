@@ -19,6 +19,7 @@ describe('deterministic interpolation recovery range', () => {
     '{{ (value] }}',
     '{{ items[0 }}',
     '{{ value) }}',
+    '{{ value } }}',
     '{{ ((value }}',
     '{{ "}}" + /}}/.test(value) + (value] }}',
     '{{ { value: (value] } }}',
@@ -54,6 +55,7 @@ describe('deterministic interpolation recovery range', () => {
 
   it.each([
     '{{ (value] ',
+    '{{ value }',
     '{{ (value] + "unterminated }}',
     '{{ (value] /* unterminated }}',
     '{{ /unterminated }}',
