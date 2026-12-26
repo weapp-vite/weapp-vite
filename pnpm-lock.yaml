@@ -3976,6 +3976,9 @@ importers:
       obug:
         specifier: 'catalog:'
         version: 3.0.0
+      oxc-parser:
+        specifier: 'catalog:'
+        version: 0.164.0
       p-queue:
         specifier: ^10.0.0
         version: 10.0.0
@@ -4088,9 +4091,6 @@ importers:
       htmlparser2:
         specifier: 'catalog:'
         version: 12.0.0
-      oxc-parser:
-        specifier: 'catalog:'
-        version: 0.164.0
       oxc-walker:
         specifier: 'catalog:'
         version: 1.1.1(@oxc-project/types@0.163.0)(oxc-parser@0.164.0)(rolldown@1.6.0)
