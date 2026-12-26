@@ -31,6 +31,10 @@ describe('repoctl release preparation integration', () => {
       const cwd = await mkdtemp(path.join(tmpdir(), 'weapp-release-validation-'))
       const names = ['core', 'fixed', 'consumer']
       const requests: { method: string | undefined, path: string | undefined, host: string | undefined }[] = []
+      const expectFixtureRequests = async (start: number, registryUrl: URL) => {
+        await expect.poll(() => new Set(requests.slice(start).map(request => request.path))).toEqual(new Set(names.map(name => `/${name}`)))
+        expect(requests.slice(start).every(request => request.method === 'GET' && request.host === registryUrl.host)).toBe(true)
+      }
       const registry = new Worker(new URL('../release/versionRegistryWorker.mjs', import.meta.url), {
         workerData: { names, version: '1.0.0', distTag: 'latest', reportRequestMetadata: true },
       })
@@ -50,6 +54,8 @@ describe('repoctl release preparation integration', () => {
         // 原生校验会同步重放 pnpm，并有意剔除候选配置；独立线程和局部环境保证两阶段都只访问 fixture。
         vi.stubEnv('npm_config_registry', registryUrl.href)
         vi.stubEnv('NPM_CONFIG_REGISTRY', registryUrl.href)
+        vi.stubEnv('pnpm_config_registry', registryUrl.href)
+        vi.stubEnv('PNPM_CONFIG_REGISTRY', registryUrl.href)
         const root = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8')) as { packageManager: string }
         await write('package.json', JSON.stringify({ name: 'fixture', private: true, packageManager: root.packageManager }))
         await write('pnpm-workspace.yaml', 'packages: [packages/*]\nverifyDepsBeforeRun: false\nversioning:\n  fixed: [[core, fixed]]\n  changelog: {storage: repository}\n')
@@ -81,17 +87,19 @@ describe('repoctl release preparation integration', () => {
           '--json',
           '--no-git-checks',
         ], { cwd, timeout: 60_000, cancelSignal: lifecycle.signal })
-        expect(new Set(requests.map(request => request.path))).toEqual(new Set(names.map(name => `/${name}`)))
-        expect(requests.every(request => request.method === 'GET' && request.host === registryUrl.host)).toBe(true)
+        await expectFixtureRequests(0, registryUrl)
         git('add', '.')
         git('commit', '--quiet', '-m', 'prepare')
         const options = { cwd, base, head: git('rev-parse', 'HEAD'), headRef: 'release/pnpm-version' }
+        const replayStart = requests.length
         expect(await collectPreparedReleasePackages(options)).toEqual(new Set(['consumer', 'core', 'fixed']))
-        expect(requests.every(request => request.method === 'GET' && request.host === registryUrl.host)).toBe(true)
+        await expectFixtureRequests(replayStart, registryUrl)
         await write('packages/core/src/index.ts', 'export const feature = true\n')
         git('add', '.')
         git('commit', '--quiet', '-m', 'unexpected source')
+        const rejectionStart = requests.length
         await expect(collectPreparedReleasePackages({ ...options, head: git('rev-parse', 'HEAD') })).rejects.toThrow('packages/core/src/index.ts')
+        await expectFixtureRequests(rejectionStart, registryUrl)
         expect(await collectPreparedReleasePackages({ ...options, headRef: 'feature' })).toEqual(new Set())
       }
       catch (error) {
