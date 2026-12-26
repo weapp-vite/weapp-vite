@@ -35,10 +35,10 @@ function normalizeTargetPath(ownerFile: string, rawTarget: string): string {
 
 function hasComponentOutput(bundle: OutputBundle, basePath: string): boolean {
   return Boolean(
-    bundle[`${basePath}.js`]
-    || bundle[`${basePath}.json`]
-    || bundle[`${basePath}/index.js`]
-    || bundle[`${basePath}/index.json`],
+    Object.hasOwn(bundle, `${basePath}.js`)
+    || Object.hasOwn(bundle, `${basePath}.json`)
+    || Object.hasOwn(bundle, `${basePath}/index.js`)
+    || Object.hasOwn(bundle, `${basePath}/index.json`),
   )
 }
 
@@ -75,7 +75,7 @@ export function collectBundleInvariantViolations(
           })
         }
 
-        if (!bundle[imported]) {
+        if (!Object.hasOwn(bundle, imported)) {
           violations.push({
             code: 'missing-import-target',
             owner: fileName,
@@ -94,12 +94,12 @@ export function collectBundleInvariantViolations(
             message: `独立分包 ${ownerRoot} 的 ${fileName} 非法引用了包外 chunk ${imported}`,
           })
         }
-        else if (ownerRoot && targetRoot && targetRoot !== ownerRoot) {
+        else if (targetRoot && targetRoot !== ownerRoot) {
           violations.push({
             code: 'cross-subpackage-leak',
             owner: fileName,
             target: imported,
-            message: `分包 ${ownerRoot} 的 ${fileName} 跨包引用了分包 ${targetRoot} 的 ${imported}`,
+            message: `${ownerRoot ? `分包 ${ownerRoot}` : '主包'} 的 ${fileName} 跨包引用了分包 ${targetRoot} 的 ${imported}`,
           })
         }
       }

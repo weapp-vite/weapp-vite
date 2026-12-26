@@ -102,6 +102,15 @@ function extractStringPropertyFromObject(node: ObjectExpression, keyName: string
 }
 
 function extractStaticComponentMeta(scriptSetupContent: string): VueSfcStaticComponentMeta {
+  if (
+    !scriptSetupContent.includes('defineOptions')
+    && !scriptSetupContent.includes('defineComponentJson')
+    && !scriptSetupContent.includes('\\u')
+  ) {
+    return {
+      isMiniProgramComponent: false,
+    }
+  }
   let ast: BabelFile
   try {
     ast = babelParse(scriptSetupContent, BABEL_TS_MODULE_PARSER_OPTIONS)
@@ -360,38 +369,36 @@ async function collectScriptSetupUsingComponents(options: {
     }
     else {
       const setupAst: BabelFile = babelParse(descriptorForCompile.scriptSetup!.content, BABEL_TS_MODULE_PARSER_OPTIONS)
-      traverse(setupAst, {
-        ImportDeclaration(path) {
-          if (path.node.importKind === 'type' || !t.isStringLiteral(path.node.source)) {
-            return
+      for (const statement of setupAst.program.body) {
+        if (!t.isImportDeclaration(statement) || statement.importKind === 'type' || !t.isStringLiteral(statement.source)) {
+          continue
+        }
+        const importSource = statement.source.value
+        for (const specifier of statement.specifiers) {
+          if ('importKind' in specifier && specifier.importKind === 'type') {
+            continue
           }
-          const importSource = path.node.source.value
-          for (const specifier of path.node.specifiers) {
-            if ('importKind' in specifier && specifier.importKind === 'type') {
-              continue
-            }
-            if (!('local' in specifier) || !t.isIdentifier(specifier.local)) {
-              continue
-            }
-            const localName = specifier.local.name
-            if (!templateComponentNames.has(localName)) {
-              continue
-            }
-            const templateTags = [...(templateTagsByComponentName?.get(localName) ?? [localName])]
-            if (t.isImportDefaultSpecifier(specifier)) {
-              pending.push({ localName, importSource, importedName: 'default', kind: 'default', templateTags })
-            }
-            else if (t.isImportSpecifier(specifier)) {
-              const importedName = t.isIdentifier(specifier.imported)
-                ? specifier.imported.name
-                : t.isStringLiteral(specifier.imported)
-                  ? specifier.imported.value
-                  : undefined
-              pending.push({ localName, importSource, importedName, kind: 'named', templateTags })
-            }
+          if (!('local' in specifier) || !t.isIdentifier(specifier.local)) {
+            continue
           }
-        },
-      })
+          const localName = specifier.local.name
+          if (!templateComponentNames.has(localName)) {
+            continue
+          }
+          const templateTags = [...(templateTagsByComponentName?.get(localName) ?? [localName])]
+          if (t.isImportDefaultSpecifier(specifier)) {
+            pending.push({ localName, importSource, importedName: 'default', kind: 'default', templateTags })
+          }
+          else if (t.isImportSpecifier(specifier)) {
+            const importedName = t.isIdentifier(specifier.imported)
+              ? specifier.imported.name
+              : t.isStringLiteral(specifier.imported)
+                ? specifier.imported.value
+                : undefined
+            pending.push({ localName, importSource, importedName, kind: 'named', templateTags })
+          }
+        }
+      }
     }
 
     return await resolveScriptComponentRegistrations({
@@ -479,32 +486,30 @@ async function collectOptionsApiUsingComponents(options: {
       }
     }
     else {
-      traverse(ast, {
-        ImportDeclaration(path) {
-          if (path.node.importKind === 'type' || !t.isStringLiteral(path.node.source)) {
-            return
+      for (const statement of ast.program.body) {
+        if (!t.isImportDeclaration(statement) || statement.importKind === 'type' || !t.isStringLiteral(statement.source)) {
+          continue
+        }
+        for (const specifier of statement.specifiers) {
+          if ('importKind' in specifier && specifier.importKind === 'type') {
+            continue
           }
-          for (const specifier of path.node.specifiers) {
-            if ('importKind' in specifier && specifier.importKind === 'type') {
-              continue
-            }
-            if (!t.isIdentifier(specifier.local)) {
-              continue
-            }
-            if (t.isImportDefaultSpecifier(specifier)) {
-              imports.set(specifier.local.name, { importSource: path.node.source.value, importedName: 'default', kind: 'default' })
-            }
-            else if (t.isImportSpecifier(specifier)) {
-              const importedName = t.isIdentifier(specifier.imported)
-                ? specifier.imported.name
-                : t.isStringLiteral(specifier.imported)
-                  ? specifier.imported.value
-                  : undefined
-              imports.set(specifier.local.name, { importSource: path.node.source.value, importedName, kind: 'named' })
-            }
+          if (!t.isIdentifier(specifier.local)) {
+            continue
           }
-        },
-      })
+          if (t.isImportDefaultSpecifier(specifier)) {
+            imports.set(specifier.local.name, { importSource: statement.source.value, importedName: 'default', kind: 'default' })
+          }
+          else if (t.isImportSpecifier(specifier)) {
+            const importedName = t.isIdentifier(specifier.imported)
+              ? specifier.imported.name
+              : t.isStringLiteral(specifier.imported)
+                ? specifier.imported.value
+                : undefined
+            imports.set(specifier.local.name, { importSource: statement.source.value, importedName, kind: 'named' })
+          }
+        }
+      }
     }
 
     const aliases = new Set<string>([WE_VU_RUNTIME_APIS.defineComponent, '_defineComponent'])
