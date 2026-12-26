@@ -314,4 +314,18 @@ describe('importMeta transform helpers', () => {
     const unchangedScript = '<template>import.meta.url</template><script setup>const a = 1</script>'
     expect(replaceImportMetaAccessInSfc(unchangedScript, sharedOptions)).toBe(unchangedScript)
   })
+
+  it('handles TS angle-bracket type assertions and TSX elements without silent Oxc parse drops', () => {
+    const tsCast = replaceImportMetaAccess('const u = <string>import.meta.url', {
+      extension: 'ts',
+      relativePath: 'pages/index.ts',
+    })
+    expect(tsCast).toBe('const u = <string>"/pages/index.ts"')
+
+    const tsxNode = replaceImportMetaAccess('export const el = () => <view>{import.meta.url}</view>', {
+      extension: 'tsx',
+      relativePath: 'pages/index.tsx',
+    })
+    expect(tsxNode).toBe('export const el = () => <view>{"/pages/index.tsx"}</view>')
+  })
 })

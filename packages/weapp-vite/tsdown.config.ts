@@ -54,6 +54,7 @@ export default defineConfig({
       alwaysBundle: ['vite-tsconfig-paths'],
     },
     neverBundle: [
+      'oxc-parser',
       '@vitejs/devtools-kit',
       '@vitejs/devtools-kit/node',
       '@swc/core',

@@ -338,6 +338,7 @@
     "estree-walker": "catalog:",
     "execa": "catalog:",
     "express": "catalog:",
+    "fast-check": "^5.0.1",
     "fast-glob": "catalog:",
     "fast-sort": "^3.4.1",
     "fdir": "catalog:",
