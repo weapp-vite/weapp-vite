@@ -18,12 +18,11 @@ export function appendTextTokens(output: Token[], source: string, start: number,
   if (contentStart >= end) {
     return
   }
-  const ampIndex = source.indexOf('&', contentStart)
-  if (ampIndex < 0 || ampIndex >= end) {
-    output.push({ start, end, value: source.slice(contentStart, end) })
+  const value = source.slice(contentStart, end)
+  if (!value.includes('&')) {
+    output.push({ start, end, value })
     return
   }
-  const value = source.slice(contentStart, end)
   let offset = 0
   for (const match of value.matchAll(xmlEntity)) {
     const decoded = decodeAttribute(match[0], 'xml')

@@ -29,6 +29,14 @@ const npmChunkCodeArb = fc.record({
   useCrlf: fc.boolean(),
 }).map(({ stmts, useCrlf }) => stmts.join(useCrlf ? '\r\n' : '\n'))
 
+function analyzeValidChunk(code: string) {
+  const [native] = analyzeNpmChunksNative([{ code, filename: 'chunk.js' }])
+  if (!native) {
+    throw new Error('Expected a native analysis result for a valid npm chunk')
+  }
+  return native
+}
+
 function collectBabelNpmChunkFacts(code: string) {
   const requires: Array<{ start: number, end: number, importee: string }> = []
   const platformApiRanges: Array<{ start: number, end: number }> = []
@@ -57,10 +65,7 @@ describe('ast-native npmChunks differential fuzzing', () => {
   it('matches scope-aware Babel require literals and platformApi ranges', async () => {
     await fc.assert(
       fc.property(npmChunkCodeArb, (code) => {
-        const [native] = analyzeNpmChunksNative([{ code, filename: 'chunk.js' }])
-        if (native === null) {
-          return
-        }
+        const native = analyzeValidChunk(code)
         const expected = collectBabelNpmChunkFacts(code)
         expect(native.requires).toEqual(expected.requires)
         expect(native.platformApiRanges).toEqual(expected.platformApiRanges)
@@ -75,7 +80,7 @@ describe('ast-native npmChunks differential fuzzing', () => {
         npmChunkCodeArb,
         fc.constantFrom('const =', 'require(\'\\uD800\')', '\uD800', 'function ('),
         (validCode, badCode) => {
-          const [expected] = analyzeNpmChunksNative([{ code: validCode, filename: 'chunk.js' }])
+          const expected = analyzeValidChunk(validCode)
           const results = analyzeNpmChunksNative([
             { code: validCode, filename: 'a.js' },
             { code: badCode, filename: 'bad.js' },

@@ -24,6 +24,8 @@ let originalCloseCalls = 0
 let releaseResourcesCalls = 0
 let sidecarMapOwner: MapOwner = 'owned'
 let rollupMapOwner: MapOwner = 'owned'
+let sidecarMapWasReplaced = false
+let rollupMapWasReplaced = false
 let errorCount = 0
 let reportedResult: ReportedResult = 'none'
 
@@ -33,6 +35,7 @@ export function replaceSidecarMapOwner() {
     return
   }
   sidecarMapOwner = 'replaced'
+  sidecarMapWasReplaced = true
 }
 
 /** 另一代开发会话在当前主 watcher 清理前接管了 rollupWatcherMap 槽位。 */
@@ -41,6 +44,7 @@ export function replaceRollupMapOwner() {
     return
   }
   rollupMapOwner = 'replaced'
+  rollupMapWasReplaced = true
 }
 
 /** 调用 `watcher.close()`；首次调用启动关闭流程，后续并发调用复用同一 `closePromise`。 */
@@ -168,6 +172,12 @@ export function checkStrictCleanupOrder() {
 
 /** 绝不误删已被新代接管的 watcher 注册表条目，且归属本代的条目在 settled 前必被清理。 */
 export function checkMapOwnershipPreserved() {
+  if (sidecarMapWasReplaced && sidecarMapOwner !== 'replaced') {
+    return false
+  }
+  if (rollupMapWasReplaced && rollupMapOwner !== 'replaced') {
+    return false
+  }
   if (closePhase === 'settled') {
     return sidecarMapOwner !== 'owned' && rollupMapOwner !== 'owned'
   }

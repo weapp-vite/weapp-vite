@@ -26,13 +26,14 @@ function getCachedScriptTags(platform: MpPlatform) {
 }
 
 function hasBackslashEscapedQuote(source: string, start: number, end: number) {
-  let idx = source.indexOf('\\', start)
-  while (idx >= 0 && idx + 1 < end) {
+  for (let idx = start; idx + 1 < end; idx++) {
+    if (source.charCodeAt(idx) !== 92) {
+      continue
+    }
     const next = source.charCodeAt(idx + 1)
     if (next === 34 || next === 39) {
       return true
     }
-    idx = source.indexOf('\\', idx + 1)
   }
   return false
 }

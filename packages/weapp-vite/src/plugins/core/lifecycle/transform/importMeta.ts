@@ -10,8 +10,9 @@ import { createCachedImportMetaEnvExpression, createStaticImportMetaValues, getI
 const IMPORT_META_TRIVIA = String.raw`(?:\s|/\*[\s\S]*?\*/|//[^\r\n]*(?:\r?\n|\r))*`
 const BARE_IMPORT_META_RE = new RegExp(String.raw`\bimport\.meta\b(?!${IMPORT_META_TRIVIA}(?:\?\.|\.|\[))`)
 const PATH_MEMBER_RE = new RegExp(String.raw`\bimport\.meta${IMPORT_META_TRIVIA}(?:\?\.|\.)${IMPORT_META_TRIVIA}(?:url|filename|dirname)\b`)
-const COMPUTED_MEMBER_RE = new RegExp(String.raw`\bimport\.meta${IMPORT_META_TRIVIA}(?:\?\.${IMPORT_META_TRIVIA})?\[${IMPORT_META_TRIVIA}['"\x60](?:env|url|filename|dirname)['"\x60]`)
-const ENV_COMPUTED_LITERAL_RE = new RegExp(String.raw`\bimport\.meta${IMPORT_META_TRIVIA}(?:\?\.|\.)${IMPORT_META_TRIVIA}env${IMPORT_META_TRIVIA}(?:\?\.${IMPORT_META_TRIVIA})?\[${IMPORT_META_TRIVIA}['"\x60]`)
+const COMPUTED_LITERAL_PREFIX = String.raw`${IMPORT_META_TRIVIA}(?:\?\.${IMPORT_META_TRIVIA})?\[${IMPORT_META_TRIVIA}(?:\(${IMPORT_META_TRIVIA})*['"\x60]`
+const COMPUTED_MEMBER_RE = new RegExp(String.raw`\bimport\.meta${COMPUTED_LITERAL_PREFIX}(?:env|url|filename|dirname)['"\x60]`)
+const ENV_COMPUTED_LITERAL_RE = new RegExp(String.raw`\bimport\.meta${IMPORT_META_TRIVIA}(?:\?\.|\.)${IMPORT_META_TRIVIA}env${COMPUTED_LITERAL_PREFIX}`)
 
 function needsCompatibilityTransform(code: string, options: { importMetaDefineRegistry?: ImportMetaDefineRegistry, nativeEnv?: boolean }) {
   if (!options.nativeEnv) {
@@ -36,7 +37,11 @@ function isImportMetaNode(node: any) {
     && node.property.name === 'meta'
 }
 
-function getStaticPropertyName(node: any) {
+function getStaticPropertyName(property: any) {
+  let node = property
+  while (node?.type === 'ParenthesizedExpression') {
+    node = node.expression
+  }
   if (!node) {
     return undefined
   }
