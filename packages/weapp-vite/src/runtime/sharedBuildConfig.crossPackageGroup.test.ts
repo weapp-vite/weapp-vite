@@ -79,7 +79,7 @@ async function buildFixture(
     const { output: chunks } = await bundle.generate({
       format: 'cjs',
       codeSplitting: output.codeSplitting as any,
-      chunkFileNames: '[name].js',
+      chunkFileNames: output.chunkFileNames,
     })
     return chunks.filter((item): item is OutputChunk => item.type === 'chunk')
   }
@@ -93,6 +93,20 @@ function findChunkOf(chunks: OutputChunk[], relativeModule: string) {
 }
 
 describe('cross-package shared chunk group', () => {
+  it.each(['duplicate', 'hoist'] as const)('下沉 %s 下单包独占的懒加载入口，但不改变跨包目标', async (strategy) => {
+    const chunks = await buildFixture({
+      'packageA/pages/a.ts': `export const a = () => import('../../shared/lazy')\nexport const both = () => import('../../shared/both')`,
+      'packageA/pages/b.ts': `export const b = () => import('../../shared/lazy')`,
+      'packageB/pages/c.ts': `export const c = () => import('../../shared/both')`,
+      'shared/lazy.ts': `export const value = 'only-a'`,
+      'shared/both.ts': `export const value = 'a-and-b'`,
+    }, SUB_PACKAGE_ROOTS, ['packageA/pages/a', 'packageA/pages/b', 'packageB/pages/c'], strategy)
+    expect(findChunkOf(chunks, 'shared/lazy.ts')?.fileName).toBe('packageA/lazy.js')
+    expect(findChunkOf(chunks, 'shared/both.ts')?.fileName).toBe('both.js')
+    expect(findChunkOf(chunks, 'packageA/pages/a.ts')?.dynamicImports).toContain('packageA/lazy.js')
+    expect(findChunkOf(chunks, 'packageB/pages/c.ts')?.dynamicImports).toContain('both.js')
+  })
+
   it('keeps modules shared across sub-packages out of a sub-package local chunk', async () => {
     const chunks = await buildFixture(FILES, SUB_PACKAGE_ROOTS, ['packageA/pages/a', 'packageA/pages/b', 'packageB/pages/c'])
 
@@ -195,7 +209,7 @@ describe('cross-package shared chunk group', () => {
     }
   })
 
-  it('keeps a hoisted vendor reachable from a lazy in-package relay emitted in the main package', async () => {
+  it('keeps a hoisted vendor reachable from a private lazy relay and a second page', async () => {
     const chunks = await buildFixture({
       'packageA/pages/a.ts': `export const load = () => import('../helper').then(m => m.value)\n`,
       'packageA/helper.ts': `import { vendor } from '../node_modules/fake-pkg/index.js'\nexport const value = vendor('lazy')\n`,
@@ -208,7 +222,7 @@ describe('cross-package shared chunk group', () => {
     const pageA = findChunkOf(chunks, 'packageA/pages/a.ts')!
     const pageB = findChunkOf(chunks, 'packageA/pages/b.ts')!
 
-    expect(relay.fileName).toBe('helper.js')
+    expect(relay.fileName).toBe('packageA/helper.js')
     expect(relay.imports).toContain(dependency.fileName)
     expect(dependency.fileName).toBe('vendors.js')
     expect(pageA.dynamicImports).toContain(relay.fileName)
@@ -230,7 +244,7 @@ describe('cross-package shared chunk group', () => {
     const helper = findChunkOf(chunks, 'packageA/helper.ts')!
     const nested = findChunkOf(chunks, 'packageA/nested.ts')!
     const dependency = findChunkOf(chunks, 'node_modules/fake-pkg/index.js')!
-    expect(helper.fileName).toBe('helper.js')
+    expect(helper.fileName).toBe('packageA/helper.js')
     expect(helper.dynamicImports).toContain(nested.fileName)
     expect(nested.imports).toContain(dependency.fileName)
     expect(dependency.fileName).toBe('vendors.js')
@@ -455,7 +469,7 @@ describe('cross-package shared chunk group', () => {
     expect(preserved ? loader.imports : loader.dynamicImports).toContain(consumer.fileName)
     expect(nested ? consumer.dynamicImports : consumer.imports).toContain(dependency.fileName)
     expect(findChunkOf(chunks, 'packageA/pages/b.ts')?.imports).toContain(dependency.fileName)
-    expect(consumer.fileName.startsWith('packageA/')).toBe(local)
+    expect(consumer.fileName.startsWith('packageA/')).toBe(!preserved || local)
     for (const chunk of chunks.filter(chunk => !chunk.fileName.startsWith('packageA/'))) {
       expect(chunk.code, chunk.fileName).not.toMatch(/require\(['"][^'"]*packageA\//)
     }

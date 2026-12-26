@@ -386,6 +386,7 @@ function isStableHashedDistChunkModule(id: string) {
 function createSharedBuildResolver(
   configService: ConfigService,
   getSubPackageRoots: () => Iterable<string>,
+  dynamicEntryRoots?: Map<string, string>,
 ) {
   const preserveModulesGroup = createPreserveModulesGroup(configService, getSubPackageRoots)
   const nodeModulesDeps: RegExp[] = [REG_NODE_MODULES_DIR]
@@ -402,6 +403,7 @@ function createSharedBuildResolver(
   const resolveSharedPath = createSharedPathResolver(configService, sharedPathRoot)
 
   const resolveAdvancedChunkName = createAdvancedChunkNameResolver({
+    dynamicEntryRoots,
     vendorsMatchers: [nodeModulesDeps, commonjsHelpersDeps],
     resolvePreservedName: (id, ctx) => preserveModulesGroup?.test(id)
       ? preserveModulesGroup.name(id, ctx)
@@ -462,7 +464,10 @@ export function createSharedBuildOutput(
   getSubPackageRoots: () => Iterable<string>,
   options: { runtime?: 'miniprogram' | 'web' } = {},
 ) {
-  const { resolveAdvancedChunkName, preserveModulesGroup } = createSharedBuildResolver(configService, getSubPackageRoots)
+  const dynamicEntryRoots = !configService.isDev && options.runtime !== 'web'
+    ? new Map<string, string>()
+    : undefined
+  const { resolveAdvancedChunkName, preserveModulesGroup } = createSharedBuildResolver(configService, getSubPackageRoots, dynamicEntryRoots)
 
   const output = {
     codeSplitting: {
@@ -503,7 +508,7 @@ export function createSharedBuildOutput(
       ],
     },
     minifyInternalExports: false,
-    chunkFileNames: (chunk: { name: string, moduleIds?: string[] | readonly string[], facadeModuleId?: string | null }) => {
+    chunkFileNames: (chunk: { name: string, moduleIds?: string[] | readonly string[], facadeModuleId?: string | null, isDynamicEntry?: boolean }) => {
       if (isRequestGlobalsRuntimeChunk(chunk)) {
         return REQUEST_GLOBAL_RUNTIME_CHUNK_FILE_BASENAME
       }
@@ -517,7 +522,17 @@ export function createSharedBuildOutput(
           return stableHashedDistChunkFileName
         }
       }
-      return resolveVirtualChunkFileName(chunk, configService.absoluteSrcRoot) ?? '[name].js'
+      const virtualName = resolveVirtualChunkFileName(chunk, configService.absoluteSrcRoot)
+      if (virtualName) {
+        return virtualName
+      }
+      if (chunk.isDynamicEntry && chunk.facadeModuleId && !chunk.name.includes('/')) {
+        const root = dynamicEntryRoots?.get(chunk.facadeModuleId)
+        if (root) {
+          return `${root}/[name].js`
+        }
+      }
+      return '[name].js'
     },
   }
 

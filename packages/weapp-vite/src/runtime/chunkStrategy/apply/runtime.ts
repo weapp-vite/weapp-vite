@@ -24,6 +24,7 @@ export interface ApplyRuntimeChunkLocalizationOptions {
   subPackageRoots: Iterable<string>
   forceRoots?: Iterable<string>
   pruneUnusedMainRuntime?: boolean
+  independentRoots?: ReadonlyMap<string, unknown>
   runtimeFileName?: string
   onDuplicate?: (payload: RuntimeChunkDuplicatePayload) => void
 }
@@ -54,6 +55,13 @@ export function applyRuntimeChunkLocalization(
     return
   }
 
+  const pureRuntime = options.pruneUnusedMainRuntime
+    && runtimeOutput.type === 'chunk'
+    && runtimeOutput.fileName === ROLLDOWN_RUNTIME_FILE_NAME
+    && !runtimeOutput.map && !bundle[`${ROLLDOWN_RUNTIME_FILE_NAME}.map`]
+    && !runtimeOutput.isEntry && !runtimeOutput.isDynamicEntry
+    && runtimeOutput.moduleIds.length === 1 && runtimeOutput.moduleIds[0] === '\0rolldown/runtime.js'
+  let mainNeedsRuntime = false
   const runtimeLookupSet = new Set(runtimeLookupKeys)
   const rootToImporters = new Map<string, string[]>()
   for (const [fileName, output] of Object.entries(bundle)) {
@@ -62,6 +70,9 @@ export function applyRuntimeChunkLocalization(
     }
     const root = resolveSubPackagePrefix(fileName, subPackageRoots)
     if (!root) {
+      if (pureRuntime && output.isEntry && output.imports.includes(runtimeFileName)) {
+        mainNeedsRuntime = true
+      }
       continue
     }
     if (!chunkReferencesRuntime(output as OutputChunk, runtimeFileName, runtimeLookupSet)) {
@@ -76,9 +87,9 @@ export function applyRuntimeChunkLocalization(
       rootToImporters.set(root, [fileName])
     }
   }
-  const forceRoots = Array.from(options.forceRoots ?? []).filter(Boolean)
+  const forceRoots = new Set(options.forceRoots)
   for (const root of forceRoots) {
-    if (!subPackageRoots.includes(root)) {
+    if (!root || !subPackageRoots.includes(root)) {
       continue
     }
     if (!rootToImporters.has(root)) {
@@ -94,6 +105,10 @@ export function applyRuntimeChunkLocalization(
   const duplicates: RuntimeChunkDuplicateDetail[] = []
 
   for (const [root, importerFiles] of rootToImporters.entries()) {
+    // 已复制的共享块会直接引用分包运行时；独立包也不能回读主包。
+    if (mainNeedsRuntime && !options.independentRoots?.has(root) && !forceRoots.has(root)) {
+      continue
+    }
     const duplicateBaseName = path.basename(runtimeFileName)
     const intendedFileName = path.join(root, duplicateBaseName)
     const uniqueFileName = ensureUniqueFileName(bundle, intendedFileName)
@@ -116,16 +131,11 @@ export function applyRuntimeChunkLocalization(
     })
   }
 
+  if (!duplicates.length) {
+    return
+  }
   updateImporters(bundle, importerToRuntime, runtimeLookupKeys)
-  if (
-    options.pruneUnusedMainRuntime
-    && runtimeOutput.type === 'chunk'
-    && runtimeOutput.fileName === ROLLDOWN_RUNTIME_FILE_NAME
-    && !runtimeOutput.map && !bundle[`${ROLLDOWN_RUNTIME_FILE_NAME}.map`]
-    && !runtimeOutput.isEntry && !runtimeOutput.isDynamicEntry
-    && runtimeOutput.moduleIds.length === 1 && runtimeOutput.moduleIds[0] === '\0rolldown/runtime.js'
-    && !hasRootRuntimeReference(bundle, runtimeOutput)
-  ) {
+  if (pureRuntime && !mainNeedsRuntime && !hasRootRuntimeReference(bundle, runtimeOutput)) {
     delete bundle[ROLLDOWN_RUNTIME_FILE_NAME]
   }
   options.onDuplicate?.({
