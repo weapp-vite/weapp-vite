@@ -9,7 +9,7 @@
   "packages/weapp-ide-cli/src/devtoolsProjectOwnership/devtoolsProjectOwnership.tla.ts": "7501e08ec0004a5cce1d079371984938bbff33ad6c004b9b6aa433cd22ece9f3",
   "packages/weapp-vite/src/runtime/buildPlugin/classicConfigWatcher.tla.ts": "d67299999f932f672c30f26ba7eb76488368d2f4d6d935e76902d0720356a6fc",
   "packages/weapp-vite/src/runtime/buildPlugin/devWatcherSession.tla.ts": "973b412b495f9d40fca2df3d52a49c33b10e0e0e55d07750dfc98759e8f9f0a6",
-  "packages/weapp-vite/src/runtime/buildPlugin/snapshotSidecarHelpers.tla.ts": "914d2260e29ec83e4dab6364dd0fe08a472fdd46e93f32e59308755cc013a7be",
+  "packages/weapp-vite/src/runtime/buildPlugin/snapshotSidecarHelpers.tla.ts": "22b7f665784f318ea03c74803c78ebb6501dbc77f7187054d66cf017ba1c1fbf",
   "packages/weapp-vite/src/runtime/compilerSession/compilerSession.tla.ts": "8b041cc2873728bffd6da3ee56bc44219bf622e6c28021eb3842703ebb319895",
   "packages/weapp-vite/src/runtime/statefulHmr/snapshotScheduler.tla.ts": "198c039bbbed0cdcf23ae40c09dbf0eb06f8936e590949bbe1f3cbee7d372a37",
   "packages/weapp-vite/src/runtime/statefulHmr/transport.tla.ts": "bda43ccde4b62151751c6d468be40cf2daa328b08be9022aaae13451e430b52f",

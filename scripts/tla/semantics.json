@@ -52,7 +52,7 @@
   "packages/weapp-vite/src/runtime/buildPlugin/snapshotSidecarHelpers.tla.ts": {
     "states": 172,
     "edges": 368,
-    "digest": "ea3da5b012338375c37253470e20f0de3f5bc65e16ee552cf9610444a1ae4048"
+    "digest": "0467d94fb6f140f92d9047e5ed6b8e126bbcb89df7a2529a33d8c1fd3375405b"
   },
   "packages/weapp-vite/src/runtime/compilerSession/compilerSession.tla.ts": {
     "states": 48,
