@@ -131,55 +131,13 @@ const EMPTY_STRING_CONCAT_RIGHT_RE = /''\s*\+\s*'/g
 const LEADING_EMPTY_CONCAT_RE = /^\s*''\s*\+\s*/g
 const TRAILING_EMPTY_CONCAT_RE = /\s*\+\s*''\s*$/g
 
-function rewriteVueSlotsExpression(ast: ReturnType<typeof babelParse>) {
-  traverse(ast, {
-    MemberExpression: {
-      exit(path) {
-        const node = path.node
-        if (!t.isIdentifier(node.object, { name: '$slots' })) {
-          return
-        }
-        const access = t.memberExpression(
-          t.identifier('vueSlots'),
-          t.cloneNode(node.property),
-          node.computed,
-        )
-        path.replaceWith(t.logicalExpression('&&', t.identifier('vueSlots'), access))
-        path.skip()
-      },
-    },
-    OptionalMemberExpression: {
-      exit(path) {
-        const node = path.node
-        if (!t.isIdentifier(node.object, { name: '$slots' })) {
-          return
-        }
-        const access = t.memberExpression(
-          t.identifier('vueSlots'),
-          t.cloneNode(node.property),
-          node.computed,
-        )
-        path.replaceWith(t.logicalExpression('&&', t.identifier('vueSlots'), access))
-        path.skip()
-      },
-    },
-    Identifier: {
-      exit(path) {
-        if (!path.isReferencedIdentifier() || path.node.name !== '$slots') {
-          return
-        }
-        const parent = path.parentPath.node
-        if (
-          (t.isMemberExpression(parent) || t.isOptionalMemberExpression(parent))
-          && parent.object === path.node
-        ) {
-          return
-        }
-        path.replaceWith(t.identifier('vueSlots'))
-        path.skip()
-      },
-    },
-  })
+function createVueSlotsGuard(property: t.MemberExpression['property'], computed: boolean): t.LogicalExpression {
+  const access = t.memberExpression(
+    t.identifier('vueSlots'),
+    t.cloneNode(property),
+    computed,
+  )
+  return t.logicalExpression('&&', t.identifier('vueSlots'), access)
 }
 
 export function normalizeWxmlExpression(exp: string): string {
@@ -205,17 +163,18 @@ export function normalizeWxmlExpression(exp: string): string {
       return exp
     }
 
-    if (needsVueSlotsRewrite) {
-      rewriteVueSlotsExpression(ast)
-    }
-
     const expressionStatement = stmt as { expression: t.Expression }
     expressionStatement.expression = normalizeTopLevelBigInt(expressionStatement.expression)
 
-    traverse(ast, {
+    const visitor: Parameters<typeof traverse>[1] = {
       MemberExpression: {
         exit(path) {
           const node = path.node
+          if (needsVueSlotsRewrite && t.isIdentifier(node.object, { name: '$slots' })) {
+            path.replaceWith(createVueSlotsGuard(node.property, node.computed))
+            path.skip()
+            return
+          }
           if (!t.isThisExpression(node.object) || node.computed || !t.isIdentifier(node.property)) {
             return
           }
@@ -237,10 +196,16 @@ export function normalizeWxmlExpression(exp: string): string {
       },
       OptionalMemberExpression: {
         exit(path) {
+          const node = path.node
+          if (needsVueSlotsRewrite && t.isIdentifier(node.object, { name: '$slots' })) {
+            path.replaceWith(createVueSlotsGuard(node.property, node.computed))
+            path.skip()
+            return
+          }
           if (isOptionalChainNode(path.parentPath.node)) {
             return
           }
-          path.replaceWith(lowerOptionalChain(path.node))
+          path.replaceWith(lowerOptionalChain(node))
           path.skip()
         },
       },
@@ -271,7 +236,28 @@ export function normalizeWxmlExpression(exp: string): string {
         }
         path.replaceWith(templateLiteralToConcat(path.node))
       },
-    })
+    }
+
+    if (needsVueSlotsRewrite) {
+      visitor.Identifier = {
+        exit(path) {
+          if (!path.isReferencedIdentifier() || path.node.name !== '$slots') {
+            return
+          }
+          const parent = path.parentPath.node
+          if (
+            (t.isMemberExpression(parent) || t.isOptionalMemberExpression(parent))
+            && parent.object === path.node
+          ) {
+            return
+          }
+          path.replaceWith(t.identifier('vueSlots'))
+          path.skip()
+        },
+      }
+    }
+
+    traverse(ast, visitor)
     const normalized = (stmt as any).expression as t.Expression
     return generateExpression(normalized)
   }
