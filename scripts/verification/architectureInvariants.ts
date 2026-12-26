@@ -17,13 +17,19 @@ export interface ArchitectureInvariantViolation {
 
 /** 静态架构不变量检查配置。 */
 export interface ArchitectureInvariantOptions {
-  /** 核心包单文件最大行数预算（默认 2500 行，防止巨型单文件回潮）。 */
+  /** 核心包单文件默认最大行数预算（默认 1300 行，防止新增巨型单文件）。 */
   maxSourceLines?: number
+  /** 历史大文件的分档行数棘轮基线（只允许下调，不允许继续上涨）。 */
+  legacyFileLineBudgets?: Readonly<Record<string, number>>
   /** 需要受行数预算与机器路径守卫约束的核心源码目录。 */
   coreSourceRoots?: readonly string[]
 }
 
-const DEFAULT_MAX_SOURCE_LINES = 2_500
+const DEFAULT_MAX_SOURCE_LINES = 1_300
+const DEFAULT_LEGACY_FILE_LINE_BUDGETS: Readonly<Record<string, number>> = {
+  'packages/weapp-vite/src/runtime/buildPlugin/service.ts': 2_500,
+  'packages/weapp-vite/src/runtime/statefulHmr/session.ts': 1_700,
+}
 const DEFAULT_CORE_SOURCE_ROOTS = [
   'packages/weapp-vite/src',
   'packages-runtime/wevu/src',
@@ -158,6 +164,7 @@ async function checkCoreSourceHygiene(
   root: string,
   coreSourceRoots: readonly string[],
   maxSourceLines: number,
+  legacyFileLineBudgets: Readonly<Record<string, number>>,
 ): Promise<ArchitectureInvariantViolation[]> {
   const files = (await Promise.all(
     coreSourceRoots.map(relDir => walkFiles(path.join(root, relDir), isProductionTsFile)),
@@ -168,12 +175,13 @@ async function checkCoreSourceHygiene(
     const content = await readFile(absPath, 'utf8')
     const relPath = toPosixRelative(root, absPath)
     const lines = content.split('\n')
+    const lineBudget = legacyFileLineBudgets[relPath] ?? maxSourceLines
 
-    if (lines.length > maxSourceLines) {
+    if (lines.length > lineBudget) {
       violations.push({
         rule: 'core-file-line-budget',
         file: relPath,
-        message: `核心源码文件共 ${lines.length} 行，超过 ${maxSourceLines} 行模块化预算，请先拆分纯辅助模块`,
+        message: `核心源码文件共 ${lines.length} 行，超过 ${lineBudget} 行模块化预算，请先拆分纯辅助模块`,
       })
     }
 
@@ -198,12 +206,13 @@ export async function collectArchitectureInvariantViolations(
   options: ArchitectureInvariantOptions = {},
 ): Promise<ArchitectureInvariantViolation[]> {
   const maxSourceLines = options.maxSourceLines ?? DEFAULT_MAX_SOURCE_LINES
+  const legacyFileLineBudgets = options.legacyFileLineBudgets ?? DEFAULT_LEGACY_FILE_LINE_BUDGETS
   const coreSourceRoots = options.coreSourceRoots ?? DEFAULT_CORE_SOURCE_ROOTS
 
   const [nativeViolations, tlaViolations, hygieneViolations] = await Promise.all([
     checkNativeManifestCoverage(root),
     checkTlaModelRegistration(root),
-    checkCoreSourceHygiene(root, coreSourceRoots, maxSourceLines),
+    checkCoreSourceHygiene(root, coreSourceRoots, maxSourceLines, legacyFileLineBudgets),
   ])
 
   return [
