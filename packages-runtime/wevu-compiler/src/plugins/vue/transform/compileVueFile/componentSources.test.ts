@@ -51,6 +51,23 @@ import Unused from 'native/unused'
     })
   })
 
+  it.each([
+    ['options', `import Card from 'native/card'; export default { components: { Card } }; declare module 'virtual:card' { import Card from 'native/ambient' }`, 'native/ambient'],
+    ['options', `declare module 'virtual:card' { import Card from 'native/ambient' } import Card from 'native/card'; export default { components: { Card } }`, 'native/card'],
+    ['setup', `declare module 'virtual:card' { import Card from 'native/ambient' }`, 'native/ambient'],
+  ])('preserves import order in %s scripts with ambient modules: %s', async (kind, code, expected) => {
+    const descriptor = parse(`<script ${kind === 'setup' ? 'setup' : ''} lang="ts">${code}</script><template><Card /></template>`).descriptor
+    const result = await collectComponentSourceInfo({
+      descriptor,
+      descriptorForCompile: descriptor,
+      filename: 'src/pages/ambient.vue',
+      compileOptions: undefined,
+      autoUsingComponents: { resolveUsingComponentPath: async source => source },
+      autoImportTags: undefined,
+    })
+    expect(result.autoUsingComponentsMap).toEqual({ Card: expected })
+  })
+
   it('uses the batched native import summary without changing component registration output', async () => {
     const descriptor = parse(`<script setup>
 import TButton from 'native/button'

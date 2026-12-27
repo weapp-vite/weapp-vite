@@ -312,6 +312,22 @@ async function resolveScriptComponentRegistrations(options: {
   }))
 }
 
+/** 普通脚本只扫顶层；TS 模块内的导入仍按 Babel 的源码顺序参与同名覆盖。 */
+function componentImportStatements(ast: BabelFile) {
+  const body = ast.program.body
+  if (!body.some(statement => t.isTSModuleDeclaration(statement)
+    || (t.isExportNamedDeclaration(statement) && t.isTSModuleDeclaration(statement.declaration)))) {
+    return body
+  }
+  const imports: t.ImportDeclaration[] = []
+  traverse(ast, {
+    ImportDeclaration(path) {
+      imports.push(path.node)
+    },
+  })
+  return imports
+}
+
 async function collectScriptSetupUsingComponents(options: {
   descriptor: Pick<SFCDescriptor, 'scriptSetup' | 'template'>
   descriptorForCompile: SfcDescriptorForCompile
@@ -369,7 +385,7 @@ async function collectScriptSetupUsingComponents(options: {
     }
     else {
       const setupAst: BabelFile = babelParse(descriptorForCompile.scriptSetup!.content, BABEL_TS_MODULE_PARSER_OPTIONS)
-      for (const statement of setupAst.program.body) {
+      for (const statement of componentImportStatements(setupAst)) {
         if (!t.isImportDeclaration(statement) || statement.importKind === 'type' || !t.isStringLiteral(statement.source)) {
           continue
         }
@@ -486,7 +502,7 @@ async function collectOptionsApiUsingComponents(options: {
       }
     }
     else {
-      for (const statement of ast.program.body) {
+      for (const statement of componentImportStatements(ast)) {
         if (!t.isImportDeclaration(statement) || statement.importKind === 'type' || !t.isStringLiteral(statement.source)) {
           continue
         }
