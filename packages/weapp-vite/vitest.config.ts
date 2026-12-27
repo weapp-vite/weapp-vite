@@ -35,6 +35,8 @@ const serialTestFiles = [
   'src/runtime/lib.test.ts',
   'src/runtime/libDts.test.ts',
   'src/runtime/config/internal/loadConfig.test.ts',
+  // 真实 Vite 轮询需要连续观察保存和恢复，避免与并行构建争用文件系统采样窗口。
+  'src/runtime/config/internal/merge/web.watch.test.ts',
   'src/runtime/npmPlugin/builder.alipay.test.ts',
   'src/runtime/npmPlugin/builder.alipayTemplate.test.ts',
   'src/runtime/npmPlugin/builder.concurrent.test.ts',

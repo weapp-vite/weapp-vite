@@ -75,6 +75,7 @@ describe('compiler test project partition', () => {
       }
     }
     expect(serial.has('src/plugins/core/lifecycle/watch.test.ts')).toBe(true)
+    expect(serial.has('src/runtime/config/internal/merge/web.watch.test.ts')).toBe(true)
     expect(serial.has('src/plugins/wxs.loading.test.ts')).toBe(true)
     expect(fast.has('src/plugins/wxs.loading.test.ts')).toBe(false)
   })
