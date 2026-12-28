@@ -168,6 +168,26 @@ describe('sharedBuildConfig', () => {
     ])
   })
 
+  it.each([
+    { runtime: 'miniprogram', isDev: false, expected: 'packageA/[name].js' },
+    { runtime: 'miniprogram', isDev: true, expected: '[name].js' },
+    { runtime: 'web', isDev: false, expected: '[name].js' },
+  ] as const)('按本轮消费方决定 $runtime 动态入口路径，开发模式=$isDev', ({ runtime, isDev, expected }) => {
+    const output = createSharedBuildOutput(createTestConfigService({}, { isDev }), () => ['packageA'], { runtime })
+    const group = output.codeSplitting.groups.at(-1)!
+    const facadeModuleId = '/project/src/shared/lazy.ts'
+    const chunk = { facadeModuleId, name: 'lazy', isDynamicEntry: true }
+    const dynamicImporters = ['/project/src/packageA/page.ts']
+    const ctx = {
+      getModuleInfo: (id: string) => id === facadeModuleId ? { dynamicImporters } : { isEntry: true },
+    }
+    group.name(facadeModuleId, ctx)
+    expect(output.chunkFileNames(chunk)).toBe(expected)
+    dynamicImporters.push('/project/src/app.ts')
+    group.name(facadeModuleId, ctx)
+    expect(output.chunkFileNames(chunk)).toBe('[name].js')
+  })
+
   it('lets the cross-package group claim only names outside sub-package roots', () => {
     const output = createSharedBuildOutput(createConfigService({ sharedStrategy: 'duplicate' }), () => ['packageA', 'packageB'])
     const crossPackageGroup = output.codeSplitting.groups.find(group => 'debugName' in group && group.debugName === 'weapp-vite:cross-package-shared-chunk')!

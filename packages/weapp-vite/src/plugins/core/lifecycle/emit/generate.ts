@@ -734,6 +734,7 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
             : undefined,
           subPackageRoots,
           forceRoots: runtimeLocalizationRoots,
+          independentRoots: scanService.independentSubPackageMap,
           pruneUnusedMainRuntime: !configService.isDev && !nativeDevBundle,
           onDuplicate: shouldLogChunks
             ? ({ duplicates, runtimeFileName }: RuntimeChunkDuplicatePayload) => {

@@ -228,7 +228,7 @@ async function assertLazyMainVendorOutput(runtimeCase: RuntimeMatrixCase, projec
   }
 
   const distRoot = path.join(projectPath, 'dist')
-  const relayPath = path.join(distRoot, 'helper.js')
+  const relayPath = path.join(distRoot, 'packageA/helper.js')
   const vendorsPath = path.join(distRoot, 'vendors.js')
   const lazyEntryPath = path.join(distRoot, 'packageA/pages/lazy-vendor.js')
   const directEntryPath = path.join(distRoot, 'packageA/pages/direct-vendor.js')
@@ -236,15 +236,16 @@ async function assertLazyMainVendorOutput(runtimeCase: RuntimeMatrixCase, projec
   for (const filePath of [relayPath, vendorsPath, lazyEntryPath, directEntryPath]) {
     expect(await fs.pathExists(filePath), path.relative(distRoot, filePath)).toBe(true)
   }
+  expect(await fs.pathExists(path.join(distRoot, 'helper.js'))).toBe(false)
   expect(await fs.pathExists(path.join(distRoot, 'packageA/vendors.js'))).toBe(false)
 
   const relayCode = await fs.readFile(relayPath, 'utf8')
   const lazyEntryCode = await fs.readFile(lazyEntryPath, 'utf8')
   const directEntryCode = await fs.readFile(directEntryPath, 'utf8')
-  expect(relayCode).toMatch(/require\(["']\.\/vendors\.js["']\)/)
+  expect(relayCode).toMatch(/require\(["']\.\.\/vendors\.js["']\)/)
   expect(relayCode).not.toMatch(/require\(["'][^"']*packageA\//)
-  expect(lazyEntryCode).toMatch(/require\(["'][^"']*helper\.js["']\)/)
-  expect(directEntryCode).toMatch(/require\(["'][^"']*vendors\.js["']\)/)
+  expect(lazyEntryCode).toMatch(/require\(["']\.\.\/helper\.js["']\)/)
+  expect(directEntryCode).toMatch(/require\(["']\.\.\/\.\.\/vendors\.js["']\)/)
   expect(directEntryCode).not.toMatch(/require\(["'][^"']*packageA\/vendors\.js["']\)/)
 }
 

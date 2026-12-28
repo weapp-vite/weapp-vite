@@ -22,8 +22,6 @@ export function registerGithubIssuesBuildCase() {
     const userInvalidCommonPath = path.join(DIST_ROOT, 'subpackages/user/common.js')
     const itemVendorsPath = path.join(DIST_ROOT, 'subpackages/item/vendors.js')
     const userVendorsPath = path.join(DIST_ROOT, 'subpackages/user/vendors.js')
-    const itemRuntimePath = path.join(DIST_ROOT, 'subpackages/item/rolldown-runtime.js')
-    const userRuntimePath = path.join(DIST_ROOT, 'subpackages/user/rolldown-runtime.js')
 
     const appJson = JSON.parse(await fs.readFile(appJsonPath, 'utf-8'))
     const itemPageJs = await fs.readFile(itemPageJsPath, 'utf-8')
@@ -66,7 +64,7 @@ export function registerGithubIssuesBuildCase() {
     expect(await fs.pathExists(userInvalidCommonPath)).toBe(false)
     expect(await fs.pathExists(itemVendorsPath)).toBe(false)
     expect(await fs.pathExists(userVendorsPath)).toBe(false)
-    expect(await fs.pathExists(itemRuntimePath)).toBe(true)
-    expect(await fs.pathExists(userRuntimePath)).toBe(true)
+    expect(await fs.pathExists(itemVendorRuntimePath!)).toBe(true)
+    expect(await fs.pathExists(userVendorRuntimePath!)).toBe(true)
   })
 }
