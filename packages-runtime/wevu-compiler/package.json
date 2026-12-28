@@ -92,6 +92,9 @@
     "rolldown-require": "workspace:*",
     "vue": "catalog:"
   },
+  "devDependencies": {
+    "fast-check": "^5.0.1"
+  },
   "tsd": {
     "compilerOptions": {
       "module": "NodeNext",

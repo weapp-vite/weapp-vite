@@ -16,6 +16,15 @@ export {
   SHARED_CHUNK_VIRTUAL_PREFIX,
   SUB_PACKAGE_SHARED_DIR,
 } from './constants'
+export {
+  assertBundleInvariants,
+  collectBundleInvariantViolations,
+} from './invariants'
+export type {
+  BundleInvariantOptions,
+  BundleInvariantViolation,
+  BundleInvariantViolationCode,
+} from './invariants'
 export { resolveSharedChunkName } from './naming'
 export type { ResolveSharedChunkNameOptions } from './naming'
 export { markTakeModuleImporter, resetTakeImportRegistry } from './state'

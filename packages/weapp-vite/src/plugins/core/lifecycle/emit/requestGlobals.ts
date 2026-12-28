@@ -186,6 +186,7 @@ export function resolveRequestGlobalsExportName(code: string, installerName = re
 
         if (returnIdentifier?.type === 'Identifier' && returnIdentifier.name === installerName) {
           exportName = candidateExportName
+          path.stop()
         }
       },
     })

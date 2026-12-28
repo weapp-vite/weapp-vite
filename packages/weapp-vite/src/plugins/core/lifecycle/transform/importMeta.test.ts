@@ -109,6 +109,18 @@ describe('importMeta transform helpers', () => {
     const commentedPath = replaceImportMetaAccess('const url = import.meta./* path */url', options)
     expect(commentedPath).toContain('"/pages/index.js"')
     expect(commentedPath).not.toContain('import.meta')
+
+    const parenthesizedEnv = replaceImportMetaAccess('const mode = (import.meta.env).MODE', {
+      ...options,
+      nativeEnv: false,
+    })
+    expect(parenthesizedEnv).toBe('const mode = "production"')
+
+    const parenthesizedCustom = replaceImportMetaAccess('const x = (import.meta).customProp', {
+      ...options,
+      nativeEnv: false,
+    })
+    expect(parenthesizedCustom).toBe('const x = (import.meta).customProp')
   })
 
   it('prefers explicit import.meta.env member defines without mutating bare import.meta.env object', () => {
@@ -313,5 +325,19 @@ describe('importMeta transform helpers', () => {
 
     const unchangedScript = '<template>import.meta.url</template><script setup>const a = 1</script>'
     expect(replaceImportMetaAccessInSfc(unchangedScript, sharedOptions)).toBe(unchangedScript)
+  })
+
+  it('handles TS angle-bracket type assertions and TSX elements without silent Oxc parse drops', () => {
+    const tsCast = replaceImportMetaAccess('const u = <string>import.meta.url', {
+      extension: 'ts',
+      relativePath: 'pages/index.ts',
+    })
+    expect(tsCast).toBe('const u = <string>"/pages/index.ts"')
+
+    const tsxNode = replaceImportMetaAccess('export const el = () => <view>{import.meta.url}</view>', {
+      extension: 'tsx',
+      relativePath: 'pages/index.tsx',
+    })
+    expect(tsxNode).toBe('export const el = () => <view>{"/pages/index.tsx"}</view>')
   })
 })

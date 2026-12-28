@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { createGitHubGet } from './github-api.mjs'
-import { readNativeChangedFiles } from './native-pr-snapshot.mjs'
+import { matchesStackedBase, readNativeChangedFiles } from './native-pr-snapshot.mjs'
 
 const fullSha = value => typeof value === 'string' && /^[a-f\d]{40}$/u.test(value)
 
@@ -115,12 +115,10 @@ export async function evaluatePreflight({ context, get, changedFiles, readChange
     const currentPull = await get(`/pulls/${context.prNumber}`)
     const currentBase = await get(`/git/ref/heads/${encodeURIComponent(context.baseRef)}`)
     const currentMerge = await get(`/git/ref/pull/${context.prNumber}/merge`)
-    resolvedFreshness = classifyFreshness(
-      context,
-      currentPull,
-      currentBase.object?.sha,
-      currentMerge.object?.sha,
-    )
+    const branchSha = currentBase.object?.sha
+    const stacked = branchSha !== context.baseSha && currentMerge.object?.sha === context.checkoutSha
+      && await matchesStackedBase(context, currentPull, branchSha, get)
+    resolvedFreshness = classifyFreshness(context, currentPull, stacked ? context.baseSha : branchSha, currentMerge.object?.sha)
     if (context.event === 'native_refresh' && resolvedFreshness.status === 'STALE_BASE') {
       resolvedFreshness = {
         ...resolvedFreshness,
@@ -159,14 +157,17 @@ function changedFilePaths(files, message) {
 }
 
 /** 读取冻结比较中的文件；达到 Compare API 上限时改用 PR 文件分页接口。 */
-export async function readChangedFiles(baseSha, checkoutSha, get, prNumber, headSha = checkoutSha) {
-  const result = await readNativeChangedFiles(baseSha, checkoutSha, get, prNumber, headSha)
+export async function readChangedFiles(baseSha, checkoutSha, get, prNumber, headSha = checkoutSha, context) {
+  const result = await readNativeChangedFiles(baseSha, checkoutSha, get, prNumber, headSha, context)
   if (!result.complete) {
     if (result.reason === 'missing-pr-number') {
       assert(false, 'Preflight comparison reached the 300-file limit without a PR number for paginated retrieval')
     }
     if (result.reason === 'api-limit') {
       assert(false, 'Preflight PR changed-files response reached the 3000-file API limit')
+    }
+    if (result.reason === 'pr-target-moved') {
+      assert(false, 'PR target changed during preflight file selection')
     }
     assert(false, 'Preflight PR changed-files response exceeded the supported pagination limit')
   }
@@ -177,7 +178,7 @@ async function main() {
   const context = JSON.parse(process.env.PR_FROZEN_CONTEXT ?? '{}')
   const repository = process.env.GITHUB_REPOSITORY
   const get = createGitHubGet({ repository, token: process.env.GITHUB_TOKEN, apiUrl: process.env.GITHUB_API_URL })
-  const files = await readChangedFiles(context.baseSha, context.checkoutSha, get, context.prNumber, context.headSha)
+  const files = await readChangedFiles(context.baseSha, context.checkoutSha, get, context.prNumber, context.headSha, context)
   const result = await evaluatePreflight({
     context,
     get,

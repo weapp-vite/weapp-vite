@@ -11,11 +11,10 @@ import type { StatefulHmrOutputSource } from './outputPublication'
 import type { StatefulHmrInitialPublicAssets, StatefulHmrOutputFile } from './outputWriter'
 import type { StatefulHmrProfileBatch, StatefulHmrProfileHandoff } from './profile'
 import type { StatefulHmrSnapshotHandoff } from './snapshotHandoff'
-import type { StatefulHmrDevEngineBatch, StatefulHmrDevEngineUpdate, StatefulHmrDevWatcherOptions } from './viteAdapter'
+import type { StatefulHmrDevEngineBatch, StatefulHmrDevWatcherOptions } from './viteAdapter'
 import { Buffer } from 'node:buffer'
 import {
   WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY,
-  WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY,
   WEAPP_VITE_STATEFUL_HMR_CONTROL_FILE,
   WEAPP_VITE_STATEFUL_HMR_PRELOAD_FILE,
   WEAPP_VITE_STATEFUL_HMR_UPDATE_FILE,
@@ -26,7 +25,6 @@ import { isNativeScriptAnalysisOwner, refreshGlassEaselNativeScripts } from '../
 import { isGlassEaselDetected } from '../../analyze/glassEasel/state'
 import { logger } from '../../context/shared'
 import { createDevViteServer } from '../../devLifecycle/vite'
-import { parseSidecarModuleId, parseSidecarSourceRequest } from '../../moduleGraph/protocol'
 import { createPublicAssetSourcePlan } from '../../plugins/asset/publicSources'
 import { CompilerHmrResyncError, compilerSourceId, getCompilerHmrHost } from '../../plugins/compilerPlugin/hmr'
 import { ENTRY_GRAPH_CHANGE_REASON } from '../../plugins/hooks/useLoadEntry/entryChunkLifecycle'
@@ -57,7 +55,6 @@ import { StatefulHmrDirectoryUpdates } from './directoryUpdates'
 import { createStatefulHmrGlobalStyleAssets, mergeStatefulHmrCompilerAssets } from './globalStyles'
 import { createStatefulHmrHostPlugins, getStatefulHmrHost } from './hostPlugins'
 import { registerStatefulHmrInitialChunkLoaders } from './initialChunkLoaders'
-import { isChangedNativeComponentSidecar } from './nativeComponentSidecar'
 import { protectStatefulHmrNativeEntries } from './nativeEntryContract'
 import { NativeScriptInputs } from './nativeScriptInputs'
 import { StatefulHmrOutputCapabilities } from './outputCapabilities'
@@ -65,10 +62,26 @@ import { isStatefulHmrSnapshotAsset, selectStatefulHmrAdditionalOutput } from '.
 import { transformStatefulHmrOutput } from './outputTransform'
 import { writeStatefulHmrOutput } from './outputWriter'
 import { createStatefulHmrPatchImportResolver } from './patchModule'
-import { bundleHmrCode, prepareHmrPatch, readMappedHmrCode, wrapHmrCode } from './patchPreparation'
+import { bundleHmrCode, prepareHmrPatch } from './patchPreparation'
 import { createStatefulHmrProfile } from './profile'
 import { shouldResetStatefulHmrRetention } from './retention'
 import { createStatefulHmrControlSource } from './runtimeSource'
+import {
+  collectStatefulHmrEmittedSourceIds,
+  createWatcherAdapter,
+  formatStatefulHmrError,
+  isCompilerContentDirtyReason,
+  isSafeJavaScriptPatch,
+  isStatefulHmrAssetFile,
+  mergeStatefulHmrSnapshotAssets,
+  requiresStatefulHmrSnapshot,
+  setAsset,
+  shouldMergeStatefulHmrDirtyReasons,
+  shouldRebuildStatefulDependency,
+  shouldRestartStatefulHmrServer,
+  shouldUseStatefulHmrSnapshotOnly,
+  stampStatefulHmrFullBuild,
+} from './sessionHelpers'
 import { createStatefulHmrSnapshotDiagnostics } from './snapshotDiagnostics'
 import { offerStatefulHmrSnapshot } from './snapshotHandoff'
 import { withStatefulHmrSnapshotPreparation } from './snapshotPreparation'
@@ -1661,211 +1674,15 @@ class StatefulHmrSession {
   }
 }
 
-export function shouldRestartStatefulHmrServer(
-  files: Iterable<string>,
-  configFileDependencies: Iterable<string> = [],
-): boolean {
-  const normalizedConfigDependencies = new Set(
-    Array.from(configFileDependencies, dependency => normalizeFsResolvedId(dependency)),
-  )
-  return Array.from(files).some(file =>
-    normalizedConfigDependencies.has(normalizeFsResolvedId(file)),
-  )
-}
-
-export function shouldRebuildStatefulDependency(
-  file: string,
-  entryIds: ReadonlySet<string>,
-  affectedEntries: ReadonlySet<string>,
-  hasTrackedModule = false,
-  isEmittedDependency = false,
-): boolean {
-  const normalizedFile = normalizeFsResolvedId(file)
-  return isStatefulHmrExecutableSource(normalizedFile)
-    && !entryIds.has(normalizedFile)
-    && affectedEntries.size > 0
-    // 已进入 DevEngine 的模块由实际 Patch/FullReload 分类，避免 source watcher 抢先重启。
-    && !hasTrackedModule
-    && !isEmittedDependency
-}
-
-function collectStatefulHmrEmittedSourceIds(output: StatefulHmrOutputFile[], root: string): Set<string> {
-  const sourceIds = new Set<string>()
-  for (const item of output) {
-    if (item.type !== 'chunk') {
-      continue
-    }
-    for (const moduleId of Object.keys(item.modules ?? {})) {
-      const sourceId = moduleId.split('?')[0]!
-      if (!isStatefulHmrExecutableSource(sourceId)) {
-        continue
-      }
-      sourceIds.add(normalizeFsResolvedId(path.isAbsolute(sourceId) ? sourceId : path.resolve(root, sourceId)))
-    }
-  }
-  return sourceIds
-}
-
-function isStatefulHmrExecutableSource(file: string): boolean {
-  return /\.(?:[cm]?[jt]sx?|vue)$/.test(file.split('?')[0]!)
-}
-
-export function mergeStatefulHmrSnapshotAssets(
-  output: StatefulHmrOutputFile[],
-  snapshotAssets: Iterable<StatefulHmrOutputFile>,
-): void {
-  for (const asset of snapshotAssets) {
-    if (!isStatefulHmrSnapshotAsset(asset)) {
-      continue
-    }
-    const index = output.findIndex(item => item.fileName === asset.fileName)
-    if (index >= 0) {
-      // DevEngine 入口包含注册桥和 HMR 模块上下文，静态快照不得覆盖其执行契约。
-      if (output[index]?.type === 'chunk') {
-        continue
-      }
-      output[index] = asset
-    }
-    else {
-      output.push(asset)
-    }
-  }
-}
-
-export function getChangedStatefulHmrSnapshotAssets(
-  previous: Iterable<StatefulHmrOutputFile>,
-  next: Iterable<StatefulHmrOutputFile>,
-): StatefulHmrOutputFile[] {
-  const previousAssets = new Map(
-    Array.from(previous).flatMap(item => isStatefulHmrSnapshotAsset(item) ? [[item.fileName, item.source] as const] : []),
-  )
-  return Array.from(next).filter((item) => {
-    if (!isStatefulHmrSnapshotAsset(item)) {
-      return false
-    }
-    const previousSource = previousAssets.get(item.fileName)
-    return previousSource === undefined || !statefulHmrAssetSourcesEqual(previousSource, item.source)
-  })
-}
-
-type StatefulHmrAssetSource = Extract<StatefulHmrOutputFile, { type: 'asset' }>['source']
-
-function statefulHmrAssetSourcesEqual(left: StatefulHmrAssetSource, right: StatefulHmrAssetSource): boolean {
-  if (left === right) {
-    return true
-  }
-  const leftBuffer = Buffer.isBuffer(left) ? left : Buffer.from(left)
-  const rightBuffer = Buffer.isBuffer(right) ? right : Buffer.from(right)
-  return leftBuffer.equals(rightBuffer)
-}
-
-function createWatcherAdapter(
-  server: ViteDevServer,
-  session: StatefulHmrSession,
-  buildEvents: DevBuildWatcherController,
-  borrowed = false,
-): RolldownWatcher {
-  let closePromise: Promise<void> | undefined
-  const watcher: RolldownWatcher = {
-    ...buildEvents.watcher,
-    close() {
-      // 独立宿主的生命周期已负责关闭会话并聚合错误，不能重复关闭后覆盖原始失败。
-      return closePromise ??= borrowed ? session.close() : server.close()
-    },
-    on(event, listener) {
-      buildEvents.watcher.on(event, listener)
-      return watcher
-    },
-    off(event, listener) {
-      buildEvents.watcher.off(event, listener)
-      return watcher
-    },
-  }
-  return watcher
-}
-
-export function isSafeJavaScriptPatch(
-  files: string[],
-  output: StatefulHmrDevEngineUpdate,
-  dirtyReasonSummary: string[] = [],
-  options: { allowCompilerContent?: boolean, allowTailwindContent?: boolean, root?: string, srcRoot?: string, entryIds?: Iterable<string> } = {},
-): output is Extract<StatefulHmrDevEngineUpdate, { type: 'Patch' }> {
-  return output.type === 'Patch'
-    && files.every(file => /\.(?:[cm]?[jt]sx?|vue)$/.test(file))
-    && !output.changedIds?.some(id => isNonJavaScriptSidecarId(id) && !isChangedNativeComponentSidecar(id, files, options))
-    && !dirtyReasonSummary.some(reason => isUnsafeStatefulHmrReason(
-      reason,
-      options.allowCompilerContent === true || options.allowTailwindContent === true,
-    ))
-}
-
-export function requiresStatefulHmrSnapshot(file: string, dirtyReasonSummary: string[] = []): boolean {
-  return /\.(?:jsx|tsx)$/.test(file)
-    || !/\.(?:[cm]?[jt]sx?|vue)$/.test(file)
-    || dirtyReasonSummary.some(reason => reason.startsWith('entry-mixed-asset:') || isUnsafeStatefulHmrReason(reason))
-}
-
-export function isStatefulHmrAssetFile(file: string): boolean {
-  return !/\.(?:[cm]?[jt]sx?|vue)$/.test(file)
-}
-
-function isUnsafeStatefulHmrReason(reason: string, allowCompilerContent = false): boolean {
-  if (allowCompilerContent && isCompilerContentDirtyReason(reason)) {
-    return false
-  }
-  return /^(?:entry-json-only|entry-local-asset|entry-style-only|entry-mixed-config|style-sidecar|react-template|compiler-content|tailwind-content):/.test(reason)
-}
-
-/** 编译 provider 触发的内容变化使用统一 reason 前缀，保留旧 Tailwind reason 兼容。 */
-export function isCompilerContentDirtyReason(reason: string): boolean {
-  return /^(?:compiler-content|tailwind-content):/.test(reason)
-}
-
-function shouldMergeStatefulHmrDirtyReasons(previous: readonly string[], next: readonly string[]): boolean {
-  const isVisualTransactionReason = (reason: string) => reason.startsWith('entry-mixed-asset:') || isCompilerContentDirtyReason(reason)
-  return previous.some(isVisualTransactionReason) && next.some(isVisualTransactionReason)
-}
-
-export function shouldUseStatefulHmrSnapshotOnly(dirtyReasonSummary: string[]): boolean {
-  const hasAssetOnlyEntry = dirtyReasonSummary.some(reason =>
-    /^(?:entry-json-only|entry-local-asset|entry-style-only|style-sidecar):/.test(reason),
-  )
-  return hasAssetOnlyEntry && dirtyReasonSummary.every(reason =>
-    /^(?:entry-json-only|entry-local-asset|entry-style-only|style-sidecar|compiler-content|tailwind-content):/.test(reason),
-  )
-}
-
-function isNonJavaScriptSidecarId(id: string): boolean {
-  const sidecar = parseSidecarSourceRequest(id) ?? parseSidecarModuleId(id)
-  return sidecar !== undefined && sidecar.kind !== 'script' && sidecar.kind !== 'jsx'
-}
-
-function setAsset(output: StatefulHmrOutputFile[], fileName: string, source: string): void {
-  const index = output.findIndex(item => item.fileName === fileName)
-  const asset: StatefulHmrOutputFile = { type: 'asset', fileName, source }
-  if (index >= 0) {
-    output[index] = asset
-  }
-  else {
-    output.push(asset)
-  }
-}
-
-export function stampStatefulHmrFullBuild(output: StatefulHmrOutputFile[], buildId: string): void {
-  for (const item of output) {
-    if (item.type === 'chunk' && item.fileName.endsWith('.js')) {
-      item.code = wrapHmrCode(
-        readMappedHmrCode(item.code, item.fileName),
-        `// weapp-vite-stateful-build:${buildId}\n`,
-        `\nglobalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}] && globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}].payloadDelivered(${JSON.stringify(item.fileName)}, ${JSON.stringify(buildId)});\n`,
-      )
-    }
-  }
-}
-
-function formatStatefulHmrError(error: unknown): string {
-  if (error instanceof Error) {
-    return error.stack || error.message
-  }
-  return String(error)
-}
+export {
+  getChangedStatefulHmrSnapshotAssets,
+  isCompilerContentDirtyReason,
+  isSafeJavaScriptPatch,
+  isStatefulHmrAssetFile,
+  mergeStatefulHmrSnapshotAssets,
+  requiresStatefulHmrSnapshot,
+  shouldRebuildStatefulDependency,
+  shouldRestartStatefulHmrServer,
+  shouldUseStatefulHmrSnapshotOnly,
+  stampStatefulHmrFullBuild,
+} from './sessionHelpers'

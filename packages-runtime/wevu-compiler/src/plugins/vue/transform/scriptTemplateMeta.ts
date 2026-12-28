@@ -132,117 +132,30 @@ function collectReferencedNames(ast: BabelFile, candidateNames: Set<string>) {
   return referencedNames
 }
 
-function removeSetupReturnProperties(ast: BabelFile, removableNames: Set<string>) {
-  if (!removableNames.size) {
-    return false
-  }
-
-  let changed = false
-  traverse(ast, {
-    ObjectMethod(path) {
-      if (!path.parentPath?.isObjectExpression() || !isScriptSetupReturnedObject(path.parentPath)) {
-        return
-      }
-      if (path.node.computed || !t.isIdentifier(path.node.key)) {
-        return
-      }
-      const name = path.node.key.name
-      if (!removableNames.has(name)) {
-        return
-      }
-      if (path.node.kind !== 'get') {
-        return
-      }
-      const getter = path.node.body.body.find(statement => t.isReturnStatement(statement))
-      if (!getter || !t.isReturnStatement(getter) || !t.isIdentifier(getter.argument, { name })) {
-        return
-      }
-      path.remove()
-      changed = true
-    },
-    ObjectProperty(path) {
-      if (!path.parentPath?.isObjectExpression() || !isScriptSetupReturnedObject(path.parentPath)) {
-        return
-      }
-      if (path.node.computed || !t.isIdentifier(path.node.value)) {
-        return
-      }
-      const name = path.node.value.name
-      if (!removableNames.has(name)) {
-        return
-      }
-      if (
-        !t.isIdentifier(path.node.key, { name })
-        && !t.isStringLiteral(path.node.key, { value: name })
-      ) {
-        return
-      }
-      path.remove()
-      changed = true
-    },
-  })
-  return changed
-}
-
-function removeOptionsApiComponentRegistrations(ast: BabelFile, removableNames: Set<string>) {
-  if (!removableNames.size) {
-    return false
-  }
-
-  let changed = false
-  traverse(ast, {
-    ObjectProperty(path) {
-      if (
-        !path.parentPath?.isObjectExpression()
-        || !isOptionsApiComponentsObject(path.parentPath)
-        || !t.isIdentifier(path.node.value)
-        || !removableNames.has(path.node.value.name)
-      ) {
-        return
-      }
-      path.remove()
-      changed = true
-    },
-  })
-  traverse(ast, {
-    ObjectProperty(path) {
-      if (
-        !t.isObjectExpression(path.node.value)
-        || !isStaticPropertyNamed(path.node, 'components')
-        || path.node.value.properties.length > 0
-        || !path.parentPath?.isObjectExpression()
-      ) {
-        return
-      }
-      const optionsParent = path.parentPath.parentPath
-      const isDefaultExport = optionsParent?.isExportDefaultDeclaration()
-        || (
-          optionsParent?.isCallExpression()
-          && optionsParent.node.arguments[0] === path.parentPath.node
-          && optionsParent.parentPath?.isExportDefaultDeclaration()
-        )
-      if (isDefaultExport) {
-        path.remove()
-      }
-    },
-  })
-  return changed
-}
-
 export function pruneTemplateComponentMeta(
   ast: BabelFile,
   templateComponentMeta: Record<string, string>,
 ): boolean {
-  if (!Object.keys(templateComponentMeta).length) {
+  const candidateKeys = Object.keys(templateComponentMeta)
+  if (!candidateKeys.length) {
     return false
   }
 
-  const metaMap = templateComponentMeta
-  const candidateNames = new Set(Object.keys(metaMap))
+  const candidateNames = new Set(candidateKeys)
   const referencedNames = collectReferencedNames(ast, candidateNames)
-  const removableNames = new Set([...candidateNames].filter(name => !referencedNames.has(name)))
+  const removableNames = new Set<string>()
+  for (const name of candidateNames) {
+    if (!referencedNames.has(name)) {
+      removableNames.add(name)
+    }
+  }
+  if (!removableNames.size) {
+    return false
+  }
+
   let changed = false
 
+  // 单趟合并清理 import、setup 返回对象属性/getter 及 Options API components 注册项。
   traverse(ast, {
     ImportDeclaration(path) {
       if (!path.node.specifiers.length) {
@@ -252,10 +165,8 @@ export function pruneTemplateComponentMeta(
         if (!('local' in specifier) || !t.isIdentifier(specifier.local)) {
           return true
         }
-        const localName = specifier.local.name
-        return !removableNames.has(localName)
+        return !removableNames.has(specifier.local.name)
       })
-
       if (kept.length !== path.node.specifiers.length) {
         changed = true
         if (kept.length === 0) {
@@ -265,10 +176,76 @@ export function pruneTemplateComponentMeta(
         path.node.specifiers = kept
       }
     },
+    ObjectMethod(path) {
+      if (!path.parentPath?.isObjectExpression() || !isScriptSetupReturnedObject(path.parentPath)) {
+        return
+      }
+      if (path.node.computed || !t.isIdentifier(path.node.key) || path.node.kind !== 'get') {
+        return
+      }
+      const name = path.node.key.name
+      if (!removableNames.has(name)) {
+        return
+      }
+      const getter = path.node.body.body.find(statement => t.isReturnStatement(statement))
+      if (!getter || !t.isReturnStatement(getter) || !t.isIdentifier(getter.argument, { name })) {
+        return
+      }
+      path.remove()
+      changed = true
+    },
+    ObjectProperty: {
+      enter(path) {
+        const parent = path.parentPath
+        if (!parent?.isObjectExpression()) {
+          return
+        }
+        if (
+          isScriptSetupReturnedObject(parent)
+          && !path.node.computed
+          && t.isIdentifier(path.node.value)
+        ) {
+          const name = path.node.value.name
+          if (
+            removableNames.has(name)
+            && (t.isIdentifier(path.node.key, { name }) || t.isStringLiteral(path.node.key, { value: name }))
+          ) {
+            path.remove()
+            changed = true
+            return
+          }
+        }
+        if (
+          isOptionsApiComponentsObject(parent)
+          && t.isIdentifier(path.node.value)
+          && removableNames.has(path.node.value.name)
+        ) {
+          path.remove()
+          changed = true
+        }
+      },
+      exit(path) {
+        if (
+          !t.isObjectExpression(path.node.value)
+          || !isStaticPropertyNamed(path.node, 'components')
+          || path.node.value.properties.length > 0
+          || !path.parentPath?.isObjectExpression()
+        ) {
+          return
+        }
+        const optionsParent = path.parentPath.parentPath
+        const isDefaultExport = optionsParent?.isExportDefaultDeclaration()
+          || (
+            optionsParent?.isCallExpression()
+            && optionsParent.node.arguments[0] === path.parentPath.node
+            && optionsParent.parentPath?.isExportDefaultDeclaration()
+          )
+        if (isDefaultExport) {
+          path.remove()
+        }
+      },
+    },
   })
-
-  changed = removeSetupReturnProperties(ast, removableNames) || changed
-  changed = removeOptionsApiComponentRegistrations(ast, removableNames) || changed
 
   return changed
 }

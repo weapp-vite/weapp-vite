@@ -1,4 +1,3 @@
-import type { Stats } from 'node:fs'
 import type PQueue from 'p-queue'
 import type {
   RolldownOutput,
@@ -9,8 +8,7 @@ import type { InlineConfig } from 'vite'
 import type { BuildTarget, CompilerContext, MutableCompilerContext } from '../../context'
 import type { DevModuleGraphChange, DevModuleGraphProvider } from '../../moduleGraph/devProvider'
 import type { PublicAssetOptions } from '../../plugins/asset/publicSources'
-import type { ChangeEvent, SubPackageMetaValue } from '../../types'
-import type { HmrProfileRecordMetadata, HmrProfileSourceEvent } from '../../utils/hmrProfile/provenance'
+import type { SubPackageMetaValue } from '../../types'
 import type { HmrRuntimeDecision } from '../hmrRuntime'
 import type { HmrOutputGeneration } from '../hmrRuntimeSession'
 import type { StatefulHmrProfileHandoff } from '../statefulHmr/profile'
@@ -20,10 +18,11 @@ import type { ClassicConfigWatcher } from './classicConfigWatcher'
 import type { DevBuildWatcherController } from './devBuildWatcher'
 import type { DevWatcherSession } from './devWatcherSession'
 import type { InitialBuildRouteEvidence } from './initialBuildChanges'
-import { randomUUID } from 'node:crypto'
-import { appendFile, mkdir } from 'node:fs/promises'
-import process from 'node:process'
-import { removeExtensionDeep } from '@weapp-core/shared'
+import type {
+  DevWatcherCleanup,
+  SnapshotBuildBatch,
+  SnapshotBuildReason,
+} from './snapshotSidecarHelpers'
 import { fs } from '@weapp-core/shared/node'
 import path from 'pathe'
 import { build } from 'vite'
@@ -41,17 +40,15 @@ import { mayUseSubpackageAssetNames } from '../../plugins/subpackageOutput/templ
 import { invalidateFileCache } from '../../plugins/utils/cache'
 import {
   configSuffixes,
-  defaultIgnoredDirNames,
   isSidecarFile,
   watchedCssExts,
   watchedCssSuffixes,
-  watchedTemplateExts,
 } from '../../plugins/utils/invalidateEntry/shared'
 import { isLayoutSourcePath } from '../../plugins/utils/layoutSourcePath'
 import { readCompilerInput } from '../../plugins/utils/sourceSnapshot'
 import { isAppVueFile } from '../../plugins/vue/transform/appShell'
 import { changeFileExtension } from '../../utils/file'
-import { createHmrProfileEventId, recordHmrProfileDuration, resolveActiveHmrProfileJsonPath } from '../../utils/hmrProfile'
+import { createHmrProfileEventId, recordHmrProfileDuration } from '../../utils/hmrProfile'
 import { resolveCompilerOutputExtensions } from '../../utils/outputExtensions'
 import { isPathInside } from '../../utils/path'
 import { syncProjectConfigToOutput } from '../../utils/projectConfig'
@@ -81,9 +78,7 @@ import { createFileWatcher } from '../watch/fileWatcher'
 import { createNativeWatchBridge } from '../watch/nativeWatch'
 import {
   assertDevOutputDirectory,
-  createDevConfigDependencyFiles,
   createDevConfigWatchFiles,
-  createDevEnvWatchFiles,
   createDevOutputMatcher,
   isDevConfigWatchFile,
 } from '../watch/options'
@@ -96,7 +91,7 @@ import { createClassicConfigWatcher } from './classicConfigWatcher'
 import { createDevBuildWatcher } from './devBuildWatcher'
 import { createDevWatcherSession } from './devWatcherSession'
 import { captureEntryTopology } from './entryTopology'
-import { createHmrProfileMetricsPlugin } from './hmrProfileMetricsPlugin'
+import { createHmrProfileReporter } from './hmrProfileReporter'
 import { createIndependentBuilder } from './independent'
 import { getInitialBuildInputObservation } from './initialBuildChanges'
 import { configureNpmPublication, usesBundlerNpmPublication } from './npmPublication'
@@ -104,11 +99,23 @@ import { cleanOutputs, isOutputRootInsideOutDir, resetEmittedOutputCaches, shoul
 import { assertPluginProjectOutput, createPluginProjectSession, isPluginProjectClosing, runPluginProjectRestart, setPluginProjectBuildOptions } from './pluginProject'
 import { bindClassicSettlement } from './settlement'
 import { createSnapshotBuildConfig } from './snapshotConfig'
+import {
+  attachSidecarWatcherToWatcherClose,
+  closeWatcherEventResult,
+  collectStatefulHmrEntryIds,
+  containsFailure,
+  createSnapshotSidecarIgnoredMatcher,
+  createSnapshotSidecarWatchPatterns,
+  isStyleOnlyHmrUpdate,
+  resolveSnapshotSidecarDirtySummary,
+  shouldHandleSnapshotSidecarFile,
+  SNAPSHOT_BUILD_BATCH_DELAY_MS,
+} from './snapshotSidecarHelpers'
 import { refreshSnapshotSources } from './snapshotSources'
 import { observeClassicSourceChange } from './sourceObservation'
 import { beginClassicSourcePublication } from './sourcePublication'
 import { republishExistingAppAsset, republishExistingOutputScripts, resolveTouchAppWxssEnabled, touchExistingAppStyle, touchExistingOutputStyles } from './touchAppWxss'
-import { buildWithManagedViteWatch, closeViteWatchResult } from './viteWatch'
+import { buildWithManagedViteWatch } from './viteWatch'
 import { withVueStyleDependencySnapshot } from './vueStyleSnapshot'
 import { observeWorkerSources, ownsWorkerSource } from './workerPlan'
 import { checkWorkersOptions } from './workers'
@@ -126,311 +133,8 @@ export interface BuildService {
   invalidateIndependentOutput: (root: string) => void
 }
 
-/** 同一资源可能经局部释放和整体 drain 重复返回原错，聚合时只保留一次。 */
-function containsFailure(error: unknown, failure: unknown): boolean {
-  if (error === failure) {
-    return true
-  }
-  if (failure instanceof AggregateError) {
-    return failure.errors.every((item: unknown) => containsFailure(error, item))
-  }
-  return error instanceof AggregateError && error.errors.some((item: unknown) => containsFailure(item, failure))
-}
-
-function isStyleOnlyHmrUpdate(dirtyReasonSummary?: readonly string[]) {
-  if (!dirtyReasonSummary?.length) {
-    return false
-  }
-  return dirtyReasonSummary.every(reason => /^(?:style-sidecar|entry-style-only|css-importer|css-importer-fallback):/.test(reason))
-}
-
-interface HmrProfileJsonSample extends HmrProfileRecordMetadata {
-  pipeline: 'standard'
-  timestamp: string
-  totalMs: number
-  eventId?: string
-  event?: string
-  file?: string
-  relativeFile?: string
-  sourceRootFile?: string
-  buildCoreMs?: number
-  buildStartMs?: number
-  pluginResolveMs?: number
-  transformMs?: number
-  coreTransformMs?: number
-  wevuTransformMs?: number
-  vueTransformMs?: number
-  vueReadSourceMs?: number
-  vueCompileMs?: number
-  vueFinalizeCompiledMs?: number
-  vueFinalizeCodeMs?: number
-  vueGenerateBundleMs?: number
-  vueBundleRefreshMs?: number
-  vueBundleAssetsMs?: number
-  coreLoadMs?: number
-  entryLoadMs?: number
-  entryCodeReadMs?: number
-  entrySidecarResolveMs?: number
-  entryJsonReadMs?: number
-  entryVueConfigMs?: number
-  entryTemplateScanMs?: number
-  entryScriptSetupMs?: number
-  entryVueSignatureMs?: number
-  entryAutoImportMs?: number
-  entryPrepareMs?: number
-  entryEmitOutputMs?: number
-  entryStyleScanMs?: number
-  entryStyleReadMs?: number
-  entryResolveMs?: number
-  entryChunkEmitMs?: number
-  entryChunkLoadMs?: number
-  entryChunkEmitFileMs?: number
-  entryLayoutMs?: number
-  requestGlobalsMs?: number
-  weapiResolveMs?: number
-  bundlerMs?: number
-  renderStartMs?: number
-  generateBundleMs?: number
-  generateSharedMs?: number
-  generateRewriteMs?: number
-  generateRewritePrepareMs?: number
-  generateRewriteAnalysisMs?: number
-  generateRewriteNpmMs?: number
-  generateRewritePlatformMs?: number
-  generateRewriteRequestGlobalsMs?: number
-  generateRewritePreludeMs?: number
-  generateRewriteRuntimeMs?: number
-  generateModuleGraphMs?: number
-  snapshotResolveMs?: number
-  snapshotBuildMs?: number
-  writeMs?: number
-  /** Tailwind 六个连续输出阶段均包含在 writeMs 中，不能与 writeMs 再次相加。 */
-  tailwindPrepareMs?: number
-  tailwindGenerateMs?: number
-  tailwindCssMs?: number
-  tailwindTemplateMs?: number
-  tailwindJavaScriptMs?: number
-  tailwindFinalizeMs?: number
-  /** 来源解析与磁盘生成是 tailwindGenerateMs 的累计子项，多 root 可重叠，不能当作连续阶段相加。 */
-  tailwindSourceResolveMs?: number
-  tailwindDiskGenerateMs?: number
-  finalizePrepareMs?: number
-  finalizeTemplateMs?: number
-  finalizePublishMs?: number
-  publicationValidateMs?: number
-  publicationIndependentMs?: number
-  publicationPruneMs?: number
-  watchToDirtyMs?: number
-  emitMs?: number
-  sharedChunkResolveMs?: number
-  chunkEmitCount?: number
-  loadCount?: number
-  resolveCount?: number
-  skippedLoadedCount?: number
-  dirtyCount?: number
-  pendingCount?: number
-  emittedCount?: number
-  vueBundleEligibleCount?: number
-  vueBundleEmittedCount?: number
-  vueBundleCacheHitCount?: number
-  vueBundleRecompileCount?: number
-  vueBundleStyleOnlyCount?: number
-  vueBundleFallbackCount?: number
-  rewriteAnalysisCacheHitCount?: number
-  rewriteAnalysisCacheMissCount?: number
-  dirtyReasonSummary?: string[]
-  pendingReasonSummary?: string[]
-}
-
-interface HmrPhaseRegressionCandidate {
-  label: 'build-core'
-    | 'build-start'
-    | 'plugin-resolve'
-    | 'transform'
-    | 'core-transform'
-    | 'wevu-transform'
-    | 'vue-transform'
-    | 'vue-read'
-    | 'vue-compile'
-    | 'vue-finalize-compiled'
-    | 'vue-finalize-code'
-    | 'core-load'
-    | 'entry-load'
-    | 'entry-code-read'
-    | 'entry-sidecar-resolve'
-    | 'entry-json-read'
-    | 'entry-vue-config'
-    | 'entry-template-scan'
-    | 'entry-script-setup'
-    | 'entry-vue-signature'
-    | 'entry-auto-import'
-    | 'entry-prepare'
-    | 'entry-emit-output'
-    | 'entry-style-scan'
-    | 'entry-style-read'
-    | 'entry-resolve'
-    | 'entry-chunk-emit'
-    | 'entry-chunk-load'
-    | 'entry-chunk-emit-file'
-    | 'entry-layout'
-    | 'request-globals'
-    | 'weapi-resolve'
-    | 'render-start'
-    | 'generate'
-    | 'generate-shared'
-    | 'generate-rewrite'
-    | 'module-graph'
-    | 'snapshot-resolve'
-    | 'snapshot-build'
-    | 'watch->dirty'
-    | 'emit'
-    | 'shared'
-    | 'write'
-  currentMs: number
-  averageMs: number
-  ratio: number
-}
-
-interface SnapshotBuildReason {
-  bypassBuildWatchFilter?: boolean
-  verifyInitialInput?: boolean
-  verifyInitialSidecarCreation?: () => boolean
-  initialSidecarSource?: string
-  verifyInitialModuleOwner?: boolean
-  initialRoute?: InitialBuildRouteEvidence
-  routeDirectory?: boolean
-  sourceEvent?: HmrProfileSourceEvent
-  event?: ChangeEvent
-  file?: string
-  forceFullRescan?: boolean
-  independentOutput?: boolean
-  independentRoots?: string[]
-  independentMetadata?: boolean
-}
-
-interface SnapshotBuildBatch {
-  reasons: SnapshotBuildReason[]
-  startedAt: number
-}
-
-interface DevWatcherCleanup {
-  releaseSession: () => void
-}
-
-function collectStatefulHmrEntryIds(
-  initialEntryIds: Iterable<string>,
-): Set<string> {
-  // Only resolved logical entries are safe stateful-HMR patch boundaries.
-  // Modules discovered inside emitted chunks are dependencies and must not be
-  // promoted to entries, otherwise dependency changes bypass full rebuilds.
-  return new Set(Array.from(initialEntryIds, id => normalizeFsResolvedId(id)))
-}
-
-function resolveSnapshotSidecarDirtySummary(
-  filePath: string,
-  affectedEntries?: Iterable<string>,
-) {
-  const normalizedFile = normalizeFsResolvedId(filePath)
-  const configSuffix = configSuffixes.find(suffix => normalizedFile.endsWith(suffix))
-  if (configSuffix) {
-    return 'json-sidecar:1'
-  }
-  const ext = path.extname(normalizedFile)
-  if (ext && watchedCssExts.has(ext)) {
-    const styleBase = removeExtensionDeep(normalizedFile)
-    const isDirectStyleSidecar = affectedEntries
-      ? Array.from(affectedEntries).some((entryId) => {
-          return removeExtensionDeep(normalizeFsResolvedId(entryId)) === styleBase
-        })
-      : true
-    return isDirectStyleSidecar ? 'style-sidecar:1' : 'css-importer:1'
-  }
-  if (ext && watchedTemplateExts.has(ext)) {
-    return 'sidecar-direct:1'
-  }
-  return 'importer-graph:1'
-}
-
-type ActiveConfigService = NonNullable<MutableCompilerContext['configService']>
-const SNAPSHOT_BUILD_BATCH_DELAY_MS = 8
-
-function shouldHandleSnapshotSidecarFile(filePath: string, ctx: MutableCompilerContext) {
-  const configService = ctx.configService!
-  if (isSidecarFile(filePath, configService.platform)) {
-    return true
-  }
-  const normalizedFile = normalizeFsResolvedId(filePath)
-  const normalizedSrcRoot = normalizeFsResolvedId(configService.absoluteSrcRoot)
-  if (normalizedFile === normalizedSrcRoot || normalizedFile.startsWith(`${normalizedSrcRoot}/`)) {
-    return ctx.runtimeState.build.hmr.sharedChunkSourceModuleIds.has(normalizedFile)
-  }
-  return path.extname(filePath) !== ''
-}
-
-function createSnapshotSidecarWatchPatterns(
-  configService: ActiveConfigService,
-  buildWatchFilter: ReturnType<typeof createBuildWatchFilter>,
-  includeConfigDependencies = true,
-) {
-  return [...new Set([
-    // 监听器不展开 glob；目录监听才能覆盖尚未进入主依赖图的独立包 sidecar。
-    configService.absoluteSrcRoot,
-    ...(includeConfigDependencies ? createDevConfigDependencyFiles(configService) : []),
-    ...createDevEnvWatchFiles(configService).filter(file => !isPathInside(configService.absoluteSrcRoot, file)),
-    ...buildWatchFilter.targets,
-  ].map(pattern => path.normalize(pattern)))]
-}
-
-function createSnapshotSidecarIgnoredMatcher(
-  ctx: MutableCompilerContext,
-  buildWatchFilter: ReturnType<typeof createBuildWatchFilter>,
-) {
-  const configService = ctx.configService
-  if (!configService) {
-    return undefined
-  }
-  const ignoredRoots = new Set<string>()
-  const watchRoot = normalizeFsResolvedId(configService.absoluteSrcRoot)
-  for (const dirName of defaultIgnoredDirNames) {
-    ignoredRoots.add(normalizeFsResolvedId(path.join(configService.absoluteSrcRoot, dirName)))
-  }
-  ignoredRoots.add(normalizeFsResolvedId(configService.outDir))
-  if (configService.mpDistRoot) {
-    ignoredRoots.add(normalizeFsResolvedId(path.resolve(configService.cwd, configService.mpDistRoot)))
-  }
-  return (candidate: string, stats?: Stats) => {
-    const normalized = normalizeFsResolvedId(candidate)
-    if (buildWatchFilter.ignored(normalized, stats)) {
-      return true
-    }
-    if (normalized === watchRoot) {
-      return false
-    }
-    for (const ignored of ignoredRoots) {
-      if (normalized === ignored || normalized.startsWith(`${ignored}/`)) {
-        return true
-      }
-    }
-    return false
-  }
-}
-
-async function closeWatcherEventResult(event: Extract<RolldownWatcherEvent, { code: 'BUNDLE_END' | 'ERROR' }>) {
-  try {
-    if (typeof event.result?.close === 'function') {
-      await closeViteWatchResult(event.result)
-    }
-  }
-  catch (error) {
-    logger.warn('[weapp-vite] 关闭构建结果失败：', error)
-  }
-}
-
 export function createBuildService(ctx: MutableCompilerContext): BuildService {
-  const profileSessionId = randomUUID()
-  let profileBuildSequence = 0
-  let profileWriteChain = Promise.resolve()
-  let lastHmrSlowTipProfileCount = 0
+  const hmrProfile = createHmrProfileReporter(ctx)
   let devHmrDecision: HmrRuntimeDecision | undefined
   let devHmrRuntimeNoticeLogged = false
   let skylineHmrFallbackApplied = false
@@ -484,764 +188,6 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
     return true
   }
 
-  function createHmrProfileJsonSample(totalMs: number): HmrProfileJsonSample {
-    const profile = ctx.runtimeState.build.hmr.profile
-    const relativeFile = profile.file && ctx.configService
-      ? ctx.configService.relativeCwd(profile.file)
-      : undefined
-    const sourceRootFile = profile.file && ctx.configService
-      ? ctx.configService.relativeAbsoluteSrcRoot(profile.file)
-      : undefined
-    return {
-      schemaVersion: 1,
-      pipeline: 'standard',
-      sessionId: profileSessionId,
-      buildId: profile.buildId,
-      batchId: profile.batchId,
-      sourceEvents: profile.sourceEvents?.map(event => ({ ...event })),
-      batchWaitMs: profile.batchWaitMs,
-      queueWaitMs: profile.queueWaitMs,
-      clock: { durations: 'performance.now', timestamp: 'UTC', timeOrigin: performance.timeOrigin },
-      correlation: profile.sourceEvents?.length ? 'known' : 'unknown',
-      estimates: { buildCoreMs: 'residual-overlapping-phases' },
-      status: 'complete',
-      timestamp: new Date().toISOString(),
-      totalMs,
-      eventId: profile.eventId,
-      event: profile.event,
-      file: profile.file,
-      relativeFile,
-      sourceRootFile,
-      buildCoreMs: profile.buildCoreMs,
-      buildStartMs: profile.buildStartMs,
-      pluginResolveMs: profile.pluginResolveMs,
-      transformMs: profile.transformMs,
-      coreTransformMs: profile.coreTransformMs,
-      wevuTransformMs: profile.wevuTransformMs,
-      vueTransformMs: profile.vueTransformMs,
-      vueReadSourceMs: profile.vueReadSourceMs,
-      vueCompileMs: profile.vueCompileMs,
-      vueFinalizeCompiledMs: profile.vueFinalizeCompiledMs,
-      vueFinalizeCodeMs: profile.vueFinalizeCodeMs,
-      vueGenerateBundleMs: profile.vueGenerateBundleMs,
-      vueBundleRefreshMs: profile.vueBundleRefreshMs,
-      vueBundleAssetsMs: profile.vueBundleAssetsMs,
-      coreLoadMs: profile.coreLoadMs,
-      entryLoadMs: profile.entryLoadMs,
-      entryCodeReadMs: profile.entryCodeReadMs,
-      entrySidecarResolveMs: profile.entrySidecarResolveMs,
-      entryJsonReadMs: profile.entryJsonReadMs,
-      entryVueConfigMs: profile.entryVueConfigMs,
-      entryTemplateScanMs: profile.entryTemplateScanMs,
-      entryScriptSetupMs: profile.entryScriptSetupMs,
-      entryVueSignatureMs: profile.entryVueSignatureMs,
-      entryAutoImportMs: profile.entryAutoImportMs,
-      entryPrepareMs: profile.entryPrepareMs,
-      entryEmitOutputMs: profile.entryEmitOutputMs,
-      entryStyleScanMs: profile.entryStyleScanMs,
-      entryStyleReadMs: profile.entryStyleReadMs,
-      entryResolveMs: profile.entryResolveMs,
-      entryChunkEmitMs: profile.entryChunkEmitMs,
-      entryChunkLoadMs: profile.entryChunkLoadMs,
-      entryChunkEmitFileMs: profile.entryChunkEmitFileMs,
-      entryLayoutMs: profile.entryLayoutMs,
-      requestGlobalsMs: profile.requestGlobalsMs,
-      weapiResolveMs: profile.weapiResolveMs,
-      bundlerMs: profile.bundlerMs,
-      renderStartMs: profile.renderStartMs,
-      generateBundleMs: profile.generateBundleMs,
-      generateSharedMs: profile.generateSharedMs,
-      generateRewriteMs: profile.generateRewriteMs,
-      generateRewritePrepareMs: profile.generateRewritePrepareMs,
-      generateRewriteAnalysisMs: profile.generateRewriteAnalysisMs,
-      generateRewriteNpmMs: profile.generateRewriteNpmMs,
-      generateRewritePlatformMs: profile.generateRewritePlatformMs,
-      generateRewriteRequestGlobalsMs: profile.generateRewriteRequestGlobalsMs,
-      generateRewritePreludeMs: profile.generateRewritePreludeMs,
-      generateRewriteRuntimeMs: profile.generateRewriteRuntimeMs,
-      generateModuleGraphMs: profile.generateModuleGraphMs,
-      snapshotResolveMs: profile.snapshotResolveMs,
-      snapshotBuildMs: profile.snapshotBuildMs,
-      writeMs: profile.writeMs,
-      tailwindPrepareMs: profile.tailwindPrepareMs,
-      tailwindGenerateMs: profile.tailwindGenerateMs,
-      tailwindCssMs: profile.tailwindCssMs,
-      tailwindTemplateMs: profile.tailwindTemplateMs,
-      tailwindJavaScriptMs: profile.tailwindJavaScriptMs,
-      tailwindFinalizeMs: profile.tailwindFinalizeMs,
-      tailwindSourceResolveMs: profile.tailwindSourceResolveMs,
-      tailwindDiskGenerateMs: profile.tailwindDiskGenerateMs,
-      finalizePrepareMs: profile.finalizePrepareMs,
-      finalizeTemplateMs: profile.finalizeTemplateMs,
-      finalizePublishMs: profile.finalizePublishMs,
-      publicationValidateMs: profile.publicationValidateMs,
-      publicationIndependentMs: profile.publicationIndependentMs,
-      publicationPruneMs: profile.publicationPruneMs,
-      watchToDirtyMs: profile.watchToDirtyMs,
-      emitMs: profile.emitMs,
-      sharedChunkResolveMs: profile.sharedChunkResolveMs,
-      chunkEmitCount: profile.chunkEmitCount,
-      loadCount: profile.loadCount,
-      resolveCount: profile.resolveCount,
-      skippedLoadedCount: profile.skippedLoadedCount,
-      dirtyCount: profile.dirtyCount,
-      pendingCount: profile.pendingCount,
-      emittedCount: profile.emittedCount,
-      vueBundleEligibleCount: profile.vueBundleEligibleCount,
-      vueBundleEmittedCount: profile.vueBundleEmittedCount,
-      vueBundleCacheHitCount: profile.vueBundleCacheHitCount,
-      vueBundleRecompileCount: profile.vueBundleRecompileCount,
-      vueBundleStyleOnlyCount: profile.vueBundleStyleOnlyCount,
-      vueBundleFallbackCount: profile.vueBundleFallbackCount,
-      rewriteAnalysisCacheHitCount: profile.rewriteAnalysisCacheHitCount,
-      rewriteAnalysisCacheMissCount: profile.rewriteAnalysisCacheMissCount,
-      dirtyReasonSummary: profile.dirtyReasonSummary?.slice(),
-      pendingReasonSummary: profile.pendingReasonSummary?.slice(),
-    }
-  }
-
-  function recordHmrProfile(totalMs: number) {
-    const hmrState = ctx.runtimeState.build.hmr
-    hmrState.recentProfiles.push(createHmrProfileJsonSample(totalMs))
-    if (hmrState.recentProfiles.length > 5) {
-      hmrState.recentProfiles.splice(0, hmrState.recentProfiles.length - 5)
-    }
-  }
-
-  function resetHmrProfile() {
-    ctx.runtimeState.build.hmr.profile = {}
-  }
-
-  function resolveHmrProfileJsonPath() {
-    return resolveActiveHmrProfileJsonPath({
-      cwd: ctx.configService?.cwd ?? process.cwd(),
-      option: ctx.configService?.weappViteConfig.hmr?.profileJson,
-    })
-  }
-
-  function finalizeHmrProfile(totalMs: number) {
-    const profile = ctx.runtimeState.build.hmr.profile
-    const measuredMs = [
-      profile.transformMs,
-      profile.buildStartMs,
-      profile.pluginResolveMs,
-      profile.coreLoadMs,
-      profile.renderStartMs,
-      profile.generateBundleMs,
-      profile.watchToDirtyMs,
-      profile.emitMs,
-      profile.writeMs,
-    ].reduce<number>((sum, value) => sum + (typeof value === 'number' ? value : 0), 0)
-    profile.buildCoreMs = Math.max(0, totalMs - measuredMs)
-  }
-
-  function appendHmrMetricsPlugin(config: InlineConfig) {
-    if (!ctx.configService?.isDev) {
-      return config
-    }
-    const plugins = config.plugins
-    return {
-      ...config,
-      plugins: [
-        ...(plugins ? (Array.isArray(plugins) ? plugins : [plugins]) : []),
-        createHmrProfileMetricsPlugin(ctx),
-      ],
-    } satisfies InlineConfig
-  }
-
-  function formatReasonLabel(reason: string) {
-    if (reason.startsWith('entry-direct:')) {
-      return 'entry'
-    }
-    if (reason.startsWith('sidecar-direct:')) {
-      return 'sidecar'
-    }
-    if (reason.startsWith('importer-graph:')) {
-      return 'importer'
-    }
-    if (reason.startsWith('layout-self:')) {
-      return 'layout-self'
-    }
-    if (reason.startsWith('layout-dependent:')) {
-      return 'layout-dependent'
-    }
-    if (reason.startsWith('layout-propagation:')) {
-      return 'layout'
-    }
-    if (reason.startsWith('layout-fallback-full:')) {
-      return 'layout-full'
-    }
-    if (reason.startsWith('auto-routes-topology:')) {
-      return 'routes-topology'
-    }
-    if (reason.startsWith('shared-chunk(')) {
-      const countMatch = reason.match(/\+(\d+):/)
-      return countMatch ? `shared+${countMatch[1]}` : 'shared'
-    }
-    return reason
-  }
-
-  function formatReasonSummary(reasons?: string[]) {
-    if (!reasons?.length) {
-      return undefined
-    }
-    const labels = reasons.map(formatReasonLabel)
-    const [first, ...rest] = labels
-    return rest.length ? `${first}+${rest.length}` : first
-  }
-
-  function formatHmrRecentSummary() {
-    const recentProfiles = ctx.runtimeState.build.hmr.recentProfiles
-    if (recentProfiles.length < 2) {
-      return ''
-    }
-
-    const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
-    const totalValues = recentProfiles.map(item => item.totalMs)
-    const segments = [
-      `近${recentProfiles.length}次 avg ${average(totalValues).toFixed(0)} ms`,
-      `max ${Math.max(...totalValues).toFixed(2)} ms`,
-    ]
-
-    return `；${segments.join('，')}`
-  }
-
-  function resolveHmrLogLevel() {
-    return ctx.configService?.weappViteConfig.hmr?.logLevel ?? 'default'
-  }
-
-  function formatHmrLogLine(durationMs: number) {
-    const duration = durationMs.toFixed(2)
-    const profile = ctx.runtimeState.build.hmr.profile
-    const logLevel = resolveHmrLogLevel()
-
-    if (logLevel === 'default') {
-      return `小程序已重新构建（${duration} ms）`
-    }
-
-    if (logLevel === 'concise') {
-      const conciseSegments = [
-        typeof profile.buildCoreMs === 'number' ? `build-core ${profile.buildCoreMs.toFixed(2)} ms` : undefined,
-        typeof profile.buildStartMs === 'number' ? `build-start ${profile.buildStartMs.toFixed(2)} ms` : undefined,
-        typeof profile.pluginResolveMs === 'number' ? `plugin-resolve ${profile.pluginResolveMs.toFixed(2)} ms` : undefined,
-        typeof profile.bundlerMs === 'number' ? `bundler ${profile.bundlerMs.toFixed(2)} ms` : undefined,
-        typeof profile.renderStartMs === 'number' ? `render-start ${profile.renderStartMs.toFixed(2)} ms` : undefined,
-        typeof profile.generateBundleMs === 'number' ? `generate ${profile.generateBundleMs.toFixed(2)} ms` : undefined,
-        typeof profile.generateSharedMs === 'number' ? `generate-shared ${profile.generateSharedMs.toFixed(2)} ms` : undefined,
-        typeof profile.generateRewriteMs === 'number' ? `generate-rewrite ${profile.generateRewriteMs.toFixed(2)} ms` : undefined,
-        typeof profile.generateModuleGraphMs === 'number' ? `module-graph ${profile.generateModuleGraphMs.toFixed(2)} ms` : undefined,
-        typeof profile.snapshotResolveMs === 'number' ? `snapshot-resolve ${profile.snapshotResolveMs.toFixed(2)} ms` : undefined,
-        typeof profile.snapshotBuildMs === 'number' ? `snapshot-build ${profile.snapshotBuildMs.toFixed(2)} ms` : undefined,
-        typeof profile.coreLoadMs === 'number' ? `core-load ${profile.coreLoadMs.toFixed(2)} ms` : undefined,
-        typeof profile.entryLoadMs === 'number' ? `entry-load ${profile.entryLoadMs.toFixed(2)} ms` : undefined,
-        typeof profile.entryEmitOutputMs === 'number' ? `entry-emit-output ${profile.entryEmitOutputMs.toFixed(2)} ms` : undefined,
-        typeof profile.entryTemplateScanMs === 'number' ? `entry-template-scan ${profile.entryTemplateScanMs.toFixed(2)} ms` : undefined,
-        typeof profile.entryAutoImportMs === 'number' ? `entry-auto-import ${profile.entryAutoImportMs.toFixed(2)} ms` : undefined,
-        typeof profile.entryScriptSetupMs === 'number' ? `entry-script-setup ${profile.entryScriptSetupMs.toFixed(2)} ms` : undefined,
-        typeof profile.entryVueSignatureMs === 'number' ? `entry-vue-signature ${profile.entryVueSignatureMs.toFixed(2)} ms` : undefined,
-        typeof profile.entrySidecarResolveMs === 'number' ? `entry-sidecar-resolve ${profile.entrySidecarResolveMs.toFixed(2)} ms` : undefined,
-        typeof profile.entryJsonReadMs === 'number' ? `entry-json-read ${profile.entryJsonReadMs.toFixed(2)} ms` : undefined,
-        typeof profile.entryVueConfigMs === 'number' ? `entry-vue-config ${profile.entryVueConfigMs.toFixed(2)} ms` : undefined,
-        typeof profile.entryPrepareMs === 'number' ? `entry-prepare ${profile.entryPrepareMs.toFixed(2)} ms` : undefined,
-        typeof profile.entryResolveMs === 'number' ? `entry-resolve ${profile.entryResolveMs.toFixed(2)} ms` : undefined,
-        typeof profile.entryStyleScanMs === 'number' ? `entry-style-scan ${profile.entryStyleScanMs.toFixed(2)} ms` : undefined,
-        typeof profile.entryStyleReadMs === 'number' ? `entry-style-read ${profile.entryStyleReadMs.toFixed(2)} ms` : undefined,
-        typeof profile.entryCodeReadMs === 'number' ? `entry-code-read ${profile.entryCodeReadMs.toFixed(2)} ms` : undefined,
-        typeof profile.entryChunkEmitMs === 'number' ? `entry-chunk-emit ${profile.entryChunkEmitMs.toFixed(2)} ms` : undefined,
-        typeof profile.entryChunkLoadMs === 'number' ? `entry-chunk-load ${profile.entryChunkLoadMs.toFixed(2)} ms` : undefined,
-        typeof profile.entryChunkEmitFileMs === 'number' ? `entry-chunk-emit-file ${profile.entryChunkEmitFileMs.toFixed(2)} ms` : undefined,
-        typeof profile.entryLayoutMs === 'number' ? `entry-layout ${profile.entryLayoutMs.toFixed(2)} ms` : undefined,
-        typeof profile.requestGlobalsMs === 'number' ? `request-globals ${profile.requestGlobalsMs.toFixed(2)} ms` : undefined,
-        typeof profile.weapiResolveMs === 'number' ? `weapi-resolve ${profile.weapiResolveMs.toFixed(2)} ms` : undefined,
-        typeof profile.transformMs === 'number' ? `transform ${profile.transformMs.toFixed(2)} ms` : undefined,
-        typeof profile.vueReadSourceMs === 'number' ? `vue-read ${profile.vueReadSourceMs.toFixed(2)} ms` : undefined,
-        typeof profile.vueCompileMs === 'number' ? `vue-compile ${profile.vueCompileMs.toFixed(2)} ms` : undefined,
-        typeof profile.vueFinalizeCompiledMs === 'number' ? `vue-finalize-compiled ${profile.vueFinalizeCompiledMs.toFixed(2)} ms` : undefined,
-        typeof profile.vueFinalizeCodeMs === 'number' ? `vue-finalize-code ${profile.vueFinalizeCodeMs.toFixed(2)} ms` : undefined,
-        typeof profile.writeMs === 'number' ? `write ${profile.writeMs.toFixed(2)} ms` : undefined,
-      ].filter((segment): segment is string => Boolean(segment))
-
-      return conciseSegments.length
-        ? `小程序已重新构建（${duration} ms，${conciseSegments.join('，')}）`
-        : `小程序已重新构建（${duration} ms）`
-    }
-
-    const verboseSegments: string[] = []
-    if (profile.buildCoreMs !== undefined) {
-      verboseSegments.push(`build-core ${profile.buildCoreMs.toFixed(2)} ms`)
-    }
-    if (profile.transformMs !== undefined) {
-      verboseSegments.push(`transform ${profile.transformMs.toFixed(2)} ms`)
-    }
-    if (profile.vueReadSourceMs !== undefined) {
-      verboseSegments.push(`vue-read ${profile.vueReadSourceMs.toFixed(2)} ms`)
-    }
-    if (profile.vueCompileMs !== undefined) {
-      verboseSegments.push(`vue-compile ${profile.vueCompileMs.toFixed(2)} ms`)
-    }
-    if (profile.vueFinalizeCompiledMs !== undefined) {
-      verboseSegments.push(`vue-finalize-compiled ${profile.vueFinalizeCompiledMs.toFixed(2)} ms`)
-    }
-    if (profile.vueFinalizeCodeMs !== undefined) {
-      verboseSegments.push(`vue-finalize-code ${profile.vueFinalizeCodeMs.toFixed(2)} ms`)
-    }
-    if (profile.buildStartMs !== undefined) {
-      verboseSegments.push(`build-start ${profile.buildStartMs.toFixed(2)} ms`)
-    }
-    if (profile.pluginResolveMs !== undefined) {
-      verboseSegments.push(`plugin-resolve ${profile.pluginResolveMs.toFixed(2)} ms`)
-    }
-    if (profile.bundlerMs !== undefined) {
-      verboseSegments.push(`bundler ${profile.bundlerMs.toFixed(2)} ms`)
-    }
-    if (profile.coreLoadMs !== undefined) {
-      verboseSegments.push(`core-load ${profile.coreLoadMs.toFixed(2)} ms`)
-    }
-    if (profile.entryLoadMs !== undefined) {
-      verboseSegments.push(`entry-load ${profile.entryLoadMs.toFixed(2)} ms`)
-    }
-    if (profile.entryEmitOutputMs !== undefined) {
-      verboseSegments.push(`entry-emit-output ${profile.entryEmitOutputMs.toFixed(2)} ms`)
-    }
-    if (profile.entryTemplateScanMs !== undefined) {
-      verboseSegments.push(`entry-template-scan ${profile.entryTemplateScanMs.toFixed(2)} ms`)
-    }
-    if (profile.entryAutoImportMs !== undefined) {
-      verboseSegments.push(`entry-auto-import ${profile.entryAutoImportMs.toFixed(2)} ms`)
-    }
-    if (profile.entryScriptSetupMs !== undefined) {
-      verboseSegments.push(`entry-script-setup ${profile.entryScriptSetupMs.toFixed(2)} ms`)
-    }
-    if (profile.entryVueSignatureMs !== undefined) {
-      verboseSegments.push(`entry-vue-signature ${profile.entryVueSignatureMs.toFixed(2)} ms`)
-    }
-    if (profile.entrySidecarResolveMs !== undefined) {
-      verboseSegments.push(`entry-sidecar-resolve ${profile.entrySidecarResolveMs.toFixed(2)} ms`)
-    }
-    if (profile.entryJsonReadMs !== undefined) {
-      verboseSegments.push(`entry-json-read ${profile.entryJsonReadMs.toFixed(2)} ms`)
-    }
-    if (profile.entryVueConfigMs !== undefined) {
-      verboseSegments.push(`entry-vue-config ${profile.entryVueConfigMs.toFixed(2)} ms`)
-    }
-    if (profile.entryPrepareMs !== undefined) {
-      verboseSegments.push(`entry-prepare ${profile.entryPrepareMs.toFixed(2)} ms`)
-    }
-    if (profile.entryResolveMs !== undefined) {
-      verboseSegments.push(`entry-resolve ${profile.entryResolveMs.toFixed(2)} ms`)
-    }
-    if (profile.entryStyleScanMs !== undefined) {
-      verboseSegments.push(`entry-style-scan ${profile.entryStyleScanMs.toFixed(2)} ms`)
-    }
-    if (profile.entryStyleReadMs !== undefined) {
-      verboseSegments.push(`entry-style-read ${profile.entryStyleReadMs.toFixed(2)} ms`)
-    }
-    if (profile.entryCodeReadMs !== undefined) {
-      verboseSegments.push(`entry-code-read ${profile.entryCodeReadMs.toFixed(2)} ms`)
-    }
-    if (profile.entryChunkEmitMs !== undefined) {
-      verboseSegments.push(`entry-chunk-emit ${profile.entryChunkEmitMs.toFixed(2)} ms`)
-    }
-    if (profile.entryChunkLoadMs !== undefined) {
-      verboseSegments.push(`entry-chunk-load ${profile.entryChunkLoadMs.toFixed(2)} ms`)
-    }
-    if (profile.entryChunkEmitFileMs !== undefined) {
-      verboseSegments.push(`entry-chunk-emit-file ${profile.entryChunkEmitFileMs.toFixed(2)} ms`)
-    }
-    if (profile.entryLayoutMs !== undefined) {
-      verboseSegments.push(`entry-layout ${profile.entryLayoutMs.toFixed(2)} ms`)
-    }
-    if (profile.requestGlobalsMs !== undefined) {
-      verboseSegments.push(`request-globals ${profile.requestGlobalsMs.toFixed(2)} ms`)
-    }
-    if (profile.weapiResolveMs !== undefined) {
-      verboseSegments.push(`weapi-resolve ${profile.weapiResolveMs.toFixed(2)} ms`)
-    }
-    if (profile.renderStartMs !== undefined) {
-      verboseSegments.push(`render-start ${profile.renderStartMs.toFixed(2)} ms`)
-    }
-    if (profile.generateBundleMs !== undefined) {
-      verboseSegments.push(`generate ${profile.generateBundleMs.toFixed(2)} ms`)
-    }
-    if (profile.generateSharedMs !== undefined) {
-      verboseSegments.push(`generate-shared ${profile.generateSharedMs.toFixed(2)} ms`)
-    }
-    if (profile.generateRewriteMs !== undefined) {
-      verboseSegments.push(`generate-rewrite ${profile.generateRewriteMs.toFixed(2)} ms`)
-    }
-    if (profile.generateModuleGraphMs !== undefined) {
-      verboseSegments.push(`module-graph ${profile.generateModuleGraphMs.toFixed(2)} ms`)
-    }
-    if (profile.snapshotResolveMs !== undefined) {
-      verboseSegments.push(`snapshot-resolve ${profile.snapshotResolveMs.toFixed(2)} ms`)
-    }
-    if (profile.snapshotBuildMs !== undefined) {
-      verboseSegments.push(`snapshot-build ${profile.snapshotBuildMs.toFixed(2)} ms`)
-    }
-    if (profile.writeMs !== undefined) {
-      verboseSegments.push(`write ${profile.writeMs.toFixed(2)} ms`)
-    }
-    if (profile.watchToDirtyMs !== undefined) {
-      verboseSegments.push(`watch->dirty ${profile.watchToDirtyMs.toFixed(2)} ms`)
-    }
-    if (profile.emitMs !== undefined) {
-      verboseSegments.push(`emit ${profile.emitMs.toFixed(2)} ms`)
-    }
-    if (profile.sharedChunkResolveMs !== undefined) {
-      verboseSegments.push(`shared ${profile.sharedChunkResolveMs.toFixed(2)} ms`)
-    }
-    if (
-      profile.loadCount !== undefined
-      || profile.resolveCount !== undefined
-      || profile.chunkEmitCount !== undefined
-      || profile.skippedLoadedCount !== undefined
-    ) {
-      verboseSegments.push(`load/resolve/chunk/skip ${profile.loadCount ?? 0}/${profile.resolveCount ?? 0}/${profile.chunkEmitCount ?? 0}/${profile.skippedLoadedCount ?? 0}`)
-    }
-    if (
-      profile.dirtyCount !== undefined
-      || profile.pendingCount !== undefined
-      || profile.emittedCount !== undefined
-    ) {
-      verboseSegments.push(`d/p/e ${profile.dirtyCount ?? 0}/${profile.pendingCount ?? 0}/${profile.emittedCount ?? 0}`)
-    }
-    const dirtyReason = formatReasonSummary(profile.dirtyReasonSummary)
-    const pendingReason = formatReasonSummary(profile.pendingReasonSummary)
-    if (dirtyReason || pendingReason) {
-      verboseSegments.push(`cause ${dirtyReason ?? '-'} -> ${pendingReason ?? '-'}`)
-    }
-
-    return verboseSegments.length
-      ? `小程序已重新构建（${duration} ms，${verboseSegments.join('，')}${formatHmrRecentSummary()}）`
-      : `小程序已重新构建（${duration} ms）`
-  }
-
-  function formatHmrPhaseRegressionHint(
-    currentProfile: NonNullable<MutableCompilerContext['runtimeState']>['build']['hmr']['recentProfiles'][number],
-    previousProfiles: NonNullable<MutableCompilerContext['runtimeState']>['build']['hmr']['recentProfiles'],
-  ) {
-    const candidates: HmrPhaseRegressionCandidate[] = []
-    const phasePriority: Record<HmrPhaseRegressionCandidate['label'], number> = {
-      'emit': 0,
-      'shared': 1,
-      'write': 2,
-      'build-start': 3,
-      'plugin-resolve': 4,
-      'transform': 5,
-      'core-transform': 6,
-      'wevu-transform': 7,
-      'vue-transform': 8,
-      'vue-read': 9,
-      'vue-compile': 10,
-      'vue-finalize-compiled': 11,
-      'vue-finalize-code': 12,
-      'core-load': 13,
-      'entry-load': 14,
-      'entry-emit-output': 15,
-      'entry-template-scan': 16,
-      'entry-auto-import': 17,
-      'entry-script-setup': 18,
-      'entry-vue-signature': 19,
-      'entry-sidecar-resolve': 20,
-      'entry-json-read': 21,
-      'entry-vue-config': 22,
-      'entry-prepare': 23,
-      'entry-resolve': 24,
-      'entry-style-scan': 25,
-      'entry-style-read': 26,
-      'entry-code-read': 27,
-      'entry-chunk-emit': 28,
-      'entry-chunk-load': 29,
-      'entry-chunk-emit-file': 30,
-      'entry-layout': 31,
-      'request-globals': 32,
-      'weapi-resolve': 33,
-      'render-start': 34,
-      'generate': 35,
-      'generate-shared': 36,
-      'generate-rewrite': 37,
-      'module-graph': 38,
-      'snapshot-resolve': 39,
-      'snapshot-build': 40,
-      'watch->dirty': 41,
-      'build-core': 42,
-    }
-    const phases = [
-      {
-        key: 'buildCoreMs',
-        label: 'build-core',
-      },
-      {
-        key: 'transformMs',
-        label: 'transform',
-      },
-      {
-        key: 'buildStartMs',
-        label: 'build-start',
-      },
-      {
-        key: 'pluginResolveMs',
-        label: 'plugin-resolve',
-      },
-      {
-        key: 'coreTransformMs',
-        label: 'core-transform',
-      },
-      {
-        key: 'wevuTransformMs',
-        label: 'wevu-transform',
-      },
-      {
-        key: 'vueTransformMs',
-        label: 'vue-transform',
-      },
-      {
-        key: 'vueReadSourceMs',
-        label: 'vue-read',
-      },
-      {
-        key: 'vueCompileMs',
-        label: 'vue-compile',
-      },
-      {
-        key: 'vueFinalizeCompiledMs',
-        label: 'vue-finalize-compiled',
-      },
-      {
-        key: 'vueFinalizeCodeMs',
-        label: 'vue-finalize-code',
-      },
-      {
-        key: 'coreLoadMs',
-        label: 'core-load',
-      },
-      {
-        key: 'entryLoadMs',
-        label: 'entry-load',
-      },
-      {
-        key: 'entryEmitOutputMs',
-        label: 'entry-emit-output',
-      },
-      {
-        key: 'entryTemplateScanMs',
-        label: 'entry-template-scan',
-      },
-      {
-        key: 'entryAutoImportMs',
-        label: 'entry-auto-import',
-      },
-      {
-        key: 'entryScriptSetupMs',
-        label: 'entry-script-setup',
-      },
-      {
-        key: 'entryVueSignatureMs',
-        label: 'entry-vue-signature',
-      },
-      {
-        key: 'entrySidecarResolveMs',
-        label: 'entry-sidecar-resolve',
-      },
-      {
-        key: 'entryJsonReadMs',
-        label: 'entry-json-read',
-      },
-      {
-        key: 'entryVueConfigMs',
-        label: 'entry-vue-config',
-      },
-      {
-        key: 'entryPrepareMs',
-        label: 'entry-prepare',
-      },
-      {
-        key: 'entryResolveMs',
-        label: 'entry-resolve',
-      },
-      {
-        key: 'entryStyleScanMs',
-        label: 'entry-style-scan',
-      },
-      {
-        key: 'entryStyleReadMs',
-        label: 'entry-style-read',
-      },
-      {
-        key: 'entryCodeReadMs',
-        label: 'entry-code-read',
-      },
-      {
-        key: 'entryChunkEmitMs',
-        label: 'entry-chunk-emit',
-      },
-      {
-        key: 'entryChunkLoadMs',
-        label: 'entry-chunk-load',
-      },
-      {
-        key: 'entryChunkEmitFileMs',
-        label: 'entry-chunk-emit-file',
-      },
-      {
-        key: 'entryLayoutMs',
-        label: 'entry-layout',
-      },
-      {
-        key: 'requestGlobalsMs',
-        label: 'request-globals',
-      },
-      {
-        key: 'weapiResolveMs',
-        label: 'weapi-resolve',
-      },
-      {
-        key: 'renderStartMs',
-        label: 'render-start',
-      },
-      {
-        key: 'generateBundleMs',
-        label: 'generate',
-      },
-      {
-        key: 'generateSharedMs',
-        label: 'generate-shared',
-      },
-      {
-        key: 'generateRewriteMs',
-        label: 'generate-rewrite',
-      },
-      {
-        key: 'generateModuleGraphMs',
-        label: 'module-graph',
-      },
-      {
-        key: 'snapshotResolveMs',
-        label: 'snapshot-resolve',
-      },
-      {
-        key: 'snapshotBuildMs',
-        label: 'snapshot-build',
-      },
-      {
-        key: 'watchToDirtyMs',
-        label: 'watch->dirty',
-      },
-      {
-        key: 'emitMs',
-        label: 'emit',
-      },
-      {
-        key: 'sharedChunkResolveMs',
-        label: 'shared',
-      },
-      {
-        key: 'writeMs',
-        label: 'write',
-      },
-    ] as const
-
-    for (const phase of phases) {
-      const currentValue = currentProfile[phase.key]
-      if (currentValue === undefined || currentValue < 5) {
-        continue
-      }
-      const previousValues = previousProfiles.flatMap<number>((item) => {
-        const value = item[phase.key]
-        return value === undefined ? [] : [value]
-      })
-      if (!previousValues.length) {
-        continue
-      }
-      const averageMs = previousValues.reduce<number>((sum, value) => sum + value, 0) / previousValues.length
-      if (averageMs <= 0) {
-        continue
-      }
-      candidates.push({
-        label: phase.label,
-        currentMs: currentValue,
-        averageMs,
-        ratio: currentValue / averageMs,
-      })
-    }
-
-    const bestCandidate = candidates
-      .filter(candidate => candidate.currentMs >= 10 && candidate.ratio >= 1.3)
-      .sort((left, right) => {
-        return right.ratio - left.ratio
-          || right.currentMs - left.currentMs
-          || phasePriority[left.label] - phasePriority[right.label]
-      })[0]
-
-    if (!bestCandidate) {
-      return ''
-    }
-
-    return `；疑似慢段 ${bestCandidate.label} ${bestCandidate.currentMs.toFixed(2)} ms（近${previousProfiles.length}次均值 ${bestCandidate.averageMs.toFixed(2)} ms）`
-  }
-
-  function shouldLogSlowHmrTip() {
-    const outputPath = resolveHmrProfileJsonPath()
-    if (!outputPath) {
-      return false
-    }
-
-    const recentProfiles = ctx.runtimeState.build.hmr.recentProfiles
-    if (recentProfiles.length < 4) {
-      return false
-    }
-    if (recentProfiles.length - lastHmrSlowTipProfileCount < 3) {
-      return false
-    }
-
-    const currentProfile = recentProfiles[recentProfiles.length - 1]
-    if (!currentProfile) {
-      return false
-    }
-
-    const previousProfiles = recentProfiles.slice(0, -1)
-    const previousAverage = previousProfiles.reduce((sum, item) => sum + item.totalMs, 0) / previousProfiles.length
-
-    if (currentProfile.totalMs < 120) {
-      return false
-    }
-    if (currentProfile.totalMs < previousAverage * 1.5) {
-      return false
-    }
-
-    lastHmrSlowTipProfileCount = recentProfiles.length
-    logger.info(
-      `检测到 HMR 重建明显变慢：当前 ${currentProfile.totalMs.toFixed(2)} ms，近${previousProfiles.length}次均值 ${previousAverage.toFixed(2)} ms${formatHmrPhaseRegressionHint(currentProfile, previousProfiles)}；建议运行 weapp-vite analyze --hmr-profile 查看阶段统计。`,
-    )
-    return true
-  }
-
-  async function writeHmrProfileJsonSample(totalMs: number, status: HmrProfileRecordMetadata['status'] = 'complete', reason?: string) {
-    const outputPath = resolveHmrProfileJsonPath()
-    if (!outputPath) {
-      return
-    }
-
-    // 发布边界即刻序列化，目录创建和写盘不能重新读取下一轮的可变 profile。
-    const sample = createHmrProfileJsonSample(totalMs)
-    const payload = JSON.stringify(status === 'complete'
-      ? sample
-      : {
-          ...sample,
-          status,
-          reason,
-          totalMs: undefined,
-          buildCoreMs: undefined,
-          elapsedMs: Number.isFinite(totalMs) && totalMs >= 0 ? totalMs : undefined,
-        })
-    const write = profileWriteChain.then(async () => {
-      await mkdir(path.dirname(outputPath), { recursive: true })
-      await appendFile(outputPath, `${payload}\n`, 'utf8')
-    })
-    profileWriteChain = write.catch(() => {})
-    await write
-  }
-
   function assertRuntimeServices(target: MutableCompilerContext): asserts target is MutableCompilerContext & {
     configService: NonNullable<MutableCompilerContext['configService']>
     watcherService: NonNullable<MutableCompilerContext['watcherService']>
@@ -1257,51 +203,6 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
 
   const { configService, watcherService, npmService, scanService } = ctx
 
-  function attachSidecarWatcherToWatcherClose(options: {
-    watcher: RolldownWatcher
-    registeredWatcher: RolldownWatcher
-    watcherRoot: string
-    sidecarRoot: string
-    ownedSidecarWatcher: SidecarWatcher
-    waitForPendingSnapshotBuilds: () => Promise<unknown>
-    markClosed: () => void
-    releaseResources?: () => Promise<void>
-  }) {
-    const { watcher, watcherRoot, sidecarRoot, ownedSidecarWatcher, waitForPendingSnapshotBuilds, markClosed } = options
-    const originalClose = watcher.close.bind(watcher)
-    let closePromise: Promise<void> | undefined
-
-    watcher.close = () => {
-      if (!closePromise) {
-        closePromise = (async () => {
-          const errors: unknown[] = []
-          const release = async (close: () => void | Promise<unknown>) => {
-            try {
-              await close()
-            }
-            catch (error) {
-              errors.push(error)
-            }
-          }
-          await release(markClosed)
-          await release(waitForPendingSnapshotBuilds)
-          if (watcherService.sidecarWatcherMap.get(sidecarRoot) === ownedSidecarWatcher) {
-            watcherService.sidecarWatcherMap.delete(sidecarRoot)
-          }
-          await release(async () => await ownedSidecarWatcher.close())
-          if (watcherService.rollupWatcherMap.get(watcherRoot) === options.registeredWatcher) {
-            watcherService.rollupWatcherMap.delete(watcherRoot)
-          }
-          await release(originalClose)
-          await release(async () => await options.releaseResources?.())
-          if (errors.length) {
-            throw errors.length === 1 ? errors[0] : new AggregateError(errors, 'Development watcher cleanup failed')
-          }
-        })()
-      }
-      return closePromise
-    }
-  }
   const buildState = ctx.runtimeState.build
   const { queue } = buildState
   const requestedConfigRestartBuilds = new Set<BuildTarget>()
@@ -1510,7 +411,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
           publicAssets = { publicDir: config.publicDir, copyPublicDir: config.build.copyPublicDir }
         },
       }]
-      return appendHmrMetricsPlugin(options)
+      return hmrProfile.appendMetricsPlugin(options)
     }
     let buildOptions = createDevBuildOptions()
     buildOptions.build = {
@@ -1570,7 +471,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
         const handoff = await takeStatefulHmrSnapshot(ctx)
         profile = handoff?.profile
         const snapshot = handoff?.snapshot
-          ?? prepareStatefulHmrSnapshot(await buildStatefulHmrSnapshot(configService.loadOptions, appendHmrMetricsPlugin, ctx))
+          ?? prepareStatefulHmrSnapshot(await buildStatefulHmrSnapshot(configService.loadOptions, hmrProfile.appendMetricsPlugin, ctx))
         let inputFiles = snapshot.inputFiles ?? []
         const initialSnapshot = snapshot.output
         const initialEntryIds = collectStatefulHmrEntryIds(
@@ -1612,7 +513,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
               invalidateFileCache(file)
             }
             const snapshot = prepareStatefulHmrSnapshot(await buildStatefulHmrSnapshot(configService.loadOptions, (options) => {
-              const snapshotOptions = appendHmrMetricsPlugin(options)
+              const snapshotOptions = hmrProfile.appendMetricsPlugin(options)
               snapshotOptions.build = { ...(snapshotOptions.build ?? {}), emptyOutDir: false }
               return snapshotOptions
             }, ctx, sources, files.length && files.every(file => watchedCssExts.has(path.extname(file))) ? undefined : inputFiles))
@@ -1763,7 +664,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
         outputRoot: path.resolve(configService.outDir),
         outputGenerations: hmrRuntimeSession.outputGenerations,
         profile: () => ctx.runtimeState.build.hmr.profile,
-        buildId: `${profileSessionId}:${++profileBuildSequence}`,
+        buildId: hmrProfile.nextBuildId(),
         batchId: createHmrProfileEventId,
       })
       sourcePublication = publication
@@ -2149,8 +1050,8 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
             }
             if (!requiresFullRescan && batchReasons.length && batchReasons.every(batchReason => batchReason.event === 'update')) {
               // 未触发构建的批次也要结束观测所有权；不能污染下一轮或混入成功耗时。
-              const recorded = writeHmrProfileJsonSample(performance.now() - queuedAt, 'incomplete', 'no-affected-entries')
-              resetHmrProfile()
+              const recorded = hmrProfile.writeJsonSample(performance.now() - queuedAt, 'incomplete', 'no-affected-entries')
+              hmrProfile.reset()
               await recorded
               return
             }
@@ -2285,7 +1186,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       }
       const batchReason = resolveSnapshotBatchReason(batch)
       void runSnapshotBuild(batchReason, batch.reasons, batch.startedAt).catch((error) => {
-        resetHmrProfile()
+        hmrProfile.reset()
         logger.error(error)
       })
     }
@@ -2353,7 +1254,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
     const settlement = target === 'app'
       ? bindClassicSettlement(ctx, {
           flush: flushPendingSnapshotBuild,
-          read: () => ({ build: latestSnapshotBuild, completion: settlementEventCompletion, profile: profileWriteChain, pending: Boolean(pendingSnapshotBatch) }),
+          read: () => ({ build: latestSnapshotBuild, completion: settlementEventCompletion, profile: hmrProfile.getWriteChain(), pending: Boolean(pendingSnapshotBatch) }),
           isActive: () => !devWatcherClosed && !snapshotConfigRestartRequested,
         })
       : undefined
@@ -2969,7 +1870,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
         }
       }
       settleHmrStyleUpdatePlan(configService, completedStylePlan, false)
-      resetHmrProfile()
+      hmrProfile.reset()
       logger.error(failure)
       rejectWatcher(failure)
       throw failure
@@ -2994,7 +1895,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       if (e.code === 'START') {
         if (target !== 'app') {
           startTime = performance.now()
-          ctx.runtimeState.build.hmr.profile.buildId = `${profileSessionId}:${++profileBuildSequence}`
+          ctx.runtimeState.build.hmr.profile.buildId = hmrProfile.nextBuildId()
         }
       }
       else if (e.code === 'END') {
@@ -3068,8 +1969,8 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
               appShellTopologyChanged = false
             }
             // 样式收尾属于本次发布；完成证据不能早于任何仍可能失败的宿主刷新。
-            finalizeHmrProfile(bundlerDurationMs)
-            recordHmrProfile(durationMs)
+            hmrProfile.finalize(bundlerDurationMs)
+            hmrProfile.record(durationMs)
           }
           else {
             firstBuildCompleted = true
@@ -3080,20 +1981,20 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
             hmrRuntimeSession.markClassic()
           }
           if (isRebuild) {
-            logger.success(formatHmrLogLine(durationMs))
-            shouldLogSlowHmrTip()
+            logger.success(hmrProfile.formatLogLine(durationMs))
+            hmrProfile.shouldLogSlowTip()
           }
           completedSourcePublication?.finish(true)
           if (isRebuild || hasInheritedSources) {
             // 重启冷构只补来源完成证据，不进入普通 HMR 性能样本和慢构建基线。
             if (hasInheritedSources) {
-              finalizeHmrProfile(bundlerDurationMs)
+              hmrProfile.finalize(bundlerDurationMs)
             }
-            void writeHmrProfileJsonSample(durationMs).catch((error) => {
+            void hmrProfile.writeJsonSample(durationMs).catch((error) => {
               debug?.(`write hmr profile json failed: ${String(error)}`)
             })
           }
-          resetHmrProfile()
+          hmrProfile.reset()
           resolveWatcher(e)
         })().catch(async (error) => {
           completedSourcePublication?.finish(false)
@@ -3105,11 +2006,11 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
           if (!shouldRestart) {
             reportDevModuleGraphBuild(ctx, false)
             // 先冻结并写出失败归属，再释放 profile；原始收尾异常仍由当前发布向外传播。
-            await writeHmrProfileJsonSample(Math.max(0, performance.now() - startTime), 'failed').catch((profileError) => {
+            await hmrProfile.writeJsonSample(Math.max(0, performance.now() - startTime), 'failed').catch((profileError) => {
               debug?.(`write failed hmr profile json failed: ${String(profileError)}`)
             })
           }
-          resetHmrProfile()
+          hmrProfile.reset()
           logger.error(error)
           rejectWatcher(error)
           throw error
@@ -3126,14 +2027,14 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       else if (e.code === 'ERROR') {
         sourcePublication?.finish(false)
         reportDevModuleGraphBuild(ctx, false)
-        void writeHmrProfileJsonSample(Math.max(0, performance.now() - startTime), 'failed').catch((error) => {
+        void hmrProfile.writeJsonSample(Math.max(0, performance.now() - startTime), 'failed').catch((error) => {
           debug?.(`write failed hmr profile json: ${String(error)}`)
         })
-        settlementEventCompletion = profileWriteChain.then(() => {
+        settlementEventCompletion = hmrProfile.getWriteChain().then(() => {
           throw e.error
         })
         void settlementEventCompletion.catch(() => {})
-        resetHmrProfile()
+        hmrProfile.reset()
         if (target !== 'app') {
           rejectWatcher(e)
         }
@@ -3191,7 +2092,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       else {
         assetWatcher = watchAssetSources(configService, assetOptions)
       }
-      attachSidecarWatcherToWatcherClose({
+      attachSidecarWatcherToWatcherClose(watcherService, {
         watcher,
         registeredWatcher,
         watcherRoot,
@@ -3200,7 +2101,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
         ownedSidecarWatcher: snapshotSidecar.resource,
         async waitForPendingSnapshotBuilds() {
           await snapshotBuildChain
-          await profileWriteChain
+          await hmrProfile.getWriteChain()
         },
         markClosed: markSnapshotClosed,
         releaseResources: releaseWatcherResources?.releaseResources,

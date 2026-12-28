@@ -339,15 +339,10 @@ export function normalizePortableComponentPropType(type: string) {
       ...BABEL_TS_MODULE_PARSER_OPTIONS,
       errorRecovery: false,
     })
-    let typeNode: t.TSType | undefined
-    traverse(ast, {
-      TSTypeAliasDeclaration(path) {
-        if (path.node.id.name === PORTABLE_TYPE_ALIAS_NAME) {
-          typeNode = path.node.typeAnnotation
-          path.stop()
-        }
-      },
-    })
+    const firstStmt = ast.program.body[0]
+    const typeNode = firstStmt && t.isTSTypeAliasDeclaration(firstStmt) && firstStmt.id.name === PORTABLE_TYPE_ALIAS_NAME
+      ? firstStmt.typeAnnotation
+      : undefined
     if (!typeNode) {
       return 'unknown'
     }

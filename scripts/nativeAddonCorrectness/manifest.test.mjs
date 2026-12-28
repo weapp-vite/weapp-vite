@@ -25,6 +25,9 @@ describe('candidate native correctness manifest', () => {
       'test/vueSfcSignature.fuzz.test.ts',
       'test/reservedPropsParity.test.ts',
       'test/defaultExportParity.test.ts',
+      'test/scriptAnalysis.fuzz.test.ts',
+      'test/compilerAnalysis.fuzz.test.ts',
+      'test/npmChunks.fuzz.test.ts',
     ]))
     expect(before.suites.find(suite => suite.file === 'test/scriptAnalysisParity.test.ts')?.minimumAssertions).toBe(25)
     expect(before.requiredExports).toContain('analyzeNpmChunksNative')
