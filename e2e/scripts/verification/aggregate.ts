@@ -64,7 +64,17 @@ export async function aggregateVerificationReports(plan: VerificationPlan, value
   const timings = reports.flatMap(report => readReportTimings(report.timings))
   assertE2ETimings([...timings, ...reports.flatMap(report => report.tasks.flatMap(task => readReportTimings(task.timings)))])
   if (reports.length !== plan.shardTotal) {
-    throw new Error('Missing or duplicate verification shard reports')
+    const shardIndexes = reports.map(report => report.execution.shardIndex).filter((index): index is number => Number.isInteger(index))
+    const expected = Array.from({ length: plan.shardTotal }, (_, index) => index + 1)
+    const missing = expected.filter(index => !shardIndexes.includes(index))
+    const duplicates = shardIndexes.filter((index, position) => shardIndexes.indexOf(index) !== position)
+    throw new Error([
+      'Missing or duplicate verification shard reports',
+      `Expected ${plan.shardTotal} reports, received ${reports.length}`,
+      `Received shard indexes: ${shardIndexes.length ? shardIndexes.join(', ') : 'none'}`,
+      `Missing shard indexes: ${missing.length ? missing.join(', ') : 'none'}`,
+      `Duplicate shard indexes: ${duplicates.length ? [...new Set(duplicates)].join(', ') : 'none'}`,
+    ].join('\n'))
   }
   const seenShards = new Set<number>()
   const seenTasks = new Set<string>()

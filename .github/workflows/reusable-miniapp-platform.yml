@@ -212,8 +212,19 @@ jobs:
         with:
           pattern: ${{ matrix.reports }}
           path: ${{ matrix.reports_path }}
+      - name: Collect verification job diagnostics
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPOSITORY: ${{ github.repository }}
+          GH_RUN_ID: ${{ github.run_id }}
+        run: |
+          mkdir -p .tmp/verification-aggregate
+          gh api --paginate "repos/${GH_REPOSITORY}/actions/runs/${GH_RUN_ID}/jobs?per_page=100" \
+            --jq '.jobs[] | {id, name, status, conclusion, started_at, completed_at, runner_name}' \
+            > .tmp/verification-aggregate/job-diagnostics.json
       - name: Verify frozen aggregate bundle and complete original evidence
-        run: node .github/scripts/run-verification-aggregate.mjs --bundle=.tmp/verification-plan/${{ matrix.bundle }} --plan=.tmp/verification-plan/${{ matrix.plan }} --reports=${{ matrix.reports_path }} --output=${{ matrix.output }} --sha="$BUILD_ARTIFACT_EXPECTED_COMMIT"
+        run: node .github/scripts/run-verification-aggregate.mjs --bundle=.tmp/verification-plan/${{ matrix.bundle }} --plan=.tmp/verification-plan/${{ matrix.plan }} --reports=${{ matrix.reports_path }} --output=${{ matrix.output }} --diagnostics=.tmp/verification-aggregate/job-diagnostics.json --sha="$BUILD_ARTIFACT_EXPECTED_COMMIT"
       - name: Upload complete ${{ matrix.verdict }} verdict
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

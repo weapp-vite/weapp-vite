@@ -1,6 +1,6 @@
 import type * as RolldownExperimental from 'rolldown/experimental'
 import { readFileSync } from 'node:fs'
-import { createRequire, findPackageJSON } from 'node:module'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
@@ -33,12 +33,24 @@ function resolveCliHost() {
   if (!entry || path.basename(entry) !== 'vite.js' || path.basename(path.dirname(entry)) !== 'bin') {
     return
   }
-  const manifest = findPackageJSON(pathToFileURL(entry))
-  if (manifest) {
-    const { name } = readIdentity(manifest)
-    if (name === 'vite' || name === '@voidzero-dev/vite-plus-core') {
-      return manifest
+  // Bun 1.4 没有 Node 的 findPackageJSON 命名导出，从 CLI 入口向上查找包清单，保持跨运行时兼容。
+  let directory = path.dirname(path.dirname(entry))
+  for (;;) {
+    const manifest = path.join(directory, 'package.json')
+    try {
+      const { name } = readIdentity(manifest)
+      if (name === 'vite' || name === '@voidzero-dev/vite-plus-core') {
+        return manifest
+      }
     }
+    catch {
+      // Keep walking when an ancestor has no package manifest or an unrelated one.
+    }
+    const parent = path.dirname(directory)
+    if (parent === directory) {
+      return
+    }
+    directory = parent
   }
 }
 

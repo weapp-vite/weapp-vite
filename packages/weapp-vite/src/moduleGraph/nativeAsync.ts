@@ -1,3 +1,5 @@
+import { normalizeFsResolvedId } from '../utils/resolvedId'
+
 interface NativeAsyncGraph {
   targets: Map<string, Set<string>>
   importers: Map<string, Set<string>>
@@ -9,6 +11,7 @@ const outputs = new WeakMap<object, { graph: NativeAsyncGraph, targetId: string,
 
 /** 原生异步调用没有 Rolldown import 边，按插件实例保留调用方与目标的多对多关系。 */
 export function replaceNativeAsyncDependencies(scope: object, importerId: string, targetIds: Iterable<string>) {
+  importerId = normalizeFsResolvedId(importerId)
   let graph = graphs.get(scope)
   const previous = graph?.targets.get(importerId)
   if (previous && graph) {
@@ -22,7 +25,8 @@ export function replaceNativeAsyncDependencies(scope: object, importerId: string
     graph.targets.delete(importerId)
   }
   let targets: Set<string> | undefined
-  for (const id of targetIds) {
+  for (const rawId of targetIds) {
+    const id = normalizeFsResolvedId(rawId)
     if (!graph) {
       graph = { targets: new Map(), importers: new Map() }
       graphs.set(scope, graph)
@@ -43,14 +47,14 @@ export function replaceNativeAsyncDependencies(scope: object, importerId: string
 
 /** 查询调用方用于失效传播，不把异步访问变成同步导入。 */
 export function getNativeAsyncImporters(scope: object, targetId: string): ReadonlySet<string> | undefined {
-  return graphs.get(scope)?.importers.get(targetId)
+  return graphs.get(scope)?.importers.get(normalizeFsResolvedId(targetId))
 }
 
 /** 只有成功发射的入口才能成为固定落位的消费者。 */
 export function bindNativeAsyncOutput(scope: object, targetId: string, meta: object, fileName: string) {
   const graph = graphs.get(scope)
   if (graph) {
-    outputs.set(meta, { graph, targetId, fileName })
+    outputs.set(meta, { graph, targetId: normalizeFsResolvedId(targetId), fileName })
   }
 }
 
