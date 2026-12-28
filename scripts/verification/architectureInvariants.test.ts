@@ -100,4 +100,33 @@ describe('architectureInvariants', () => {
       ])
     })
   })
+
+  it('enforces per-file legacy ratchet baselines while blocking regressions above them', async () => {
+    await withTempRepo(async (root) => {
+      const srcDir = path.join(root, 'packages/weapp-vite/src/runtime')
+      await mkdir(srcDir, { recursive: true })
+      await writeFile(
+        path.join(srcDir, 'legacyOk.ts'),
+        `${Array.from({ length: 14 }, (_, i) => `export const ok${i} = ${i}`).join('\n')}\n`,
+      )
+      await writeFile(
+        path.join(srcDir, 'legacyRegressed.ts'),
+        `${Array.from({ length: 16 }, (_, i) => `export const bad${i} = ${i}`).join('\n')}\n`,
+      )
+
+      const violations = await collectArchitectureInvariantViolations(root, {
+        maxSourceLines: 10,
+        legacyFileLineBudgets: {
+          'packages/weapp-vite/src/runtime/legacyOk.ts': 15,
+          'packages/weapp-vite/src/runtime/legacyRegressed.ts': 15,
+        },
+      })
+      expect(violations).toEqual([
+        expect.objectContaining({
+          rule: 'core-file-line-budget',
+          file: 'packages/weapp-vite/src/runtime/legacyRegressed.ts',
+        }),
+      ])
+    })
+  })
 })
