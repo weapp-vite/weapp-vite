@@ -260,6 +260,7 @@
     "verify:plan": "node --import tsx scripts/verification/cli.ts plan",
     "verify": "node --import tsx scripts/verification/cli.ts run",
     "verify:push": "node --import tsx scripts/verification/prePush/index.ts",
+    "verify:arch": "node --import tsx scripts/verification/checkArchitectureInvariants.ts",
     "verify:tla": "node scripts/tla/verify.mjs",
     "verify:tla:affected": "node scripts/tla/verify.mjs --affected",
     "verify:tla:drift": "node scripts/tla/verify.mjs --drift",

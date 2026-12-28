@@ -192,7 +192,7 @@ async function checkCoreSourceHygiene(
   return violations.sort((a, b) => a.file.localeCompare(b.file) || a.rule.localeCompare(b.rule))
 }
 
-/** 收集仓库级 Poteto 静态架构不变量违例（供本地与 CI 门禁复用）。 */
+/** 收集仓库级静态架构不变量违例（供本地与 CI 门禁复用）。 */
 export async function collectArchitectureInvariantViolations(
   root: string,
   options: ArchitectureInvariantOptions = {},
