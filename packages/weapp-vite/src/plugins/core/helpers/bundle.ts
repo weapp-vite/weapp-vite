@@ -1131,6 +1131,9 @@ export function stabilizeWevuRuntimeChunkAccess(
   bundle: OutputBundle,
   snapshot = createBundleChunkSnapshot(bundle),
 ) {
+  if (!snapshot.wevuChunks.length) {
+    return
+  }
   runStabilizeWevuRuntimeChunkAccess(snapshot, resolveWevuBaseChunk(snapshot), {
     stripQuotes,
     resolveRelativeImport,

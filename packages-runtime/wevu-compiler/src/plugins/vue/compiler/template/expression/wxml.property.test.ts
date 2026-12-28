@@ -121,4 +121,18 @@ describe('normalizeWxmlExpression property-based invariants', () => {
       { seed: PBT_SEED, numRuns: PBT_RUNS },
     )
   })
+
+  it('lowers nested optional chains inside $slots computed properties without leaving ?.', () => {
+    const nestedCases = [
+      '$slots?.[obj?.key]',
+      '$slots?.[getKey?.()]',
+      '$slots?.[a?.b?.c]',
+    ]
+    for (const expr of nestedCases) {
+      const normalized = normalizeWxmlExpression(expr)
+      expect(normalized).not.toContain('?.')
+      expect(normalized).not.toContain('$slots')
+      expect(normalizeWxmlExpression(normalized)).toBe(normalized)
+    }
+  })
 })

@@ -110,6 +110,9 @@ function collectDirectMacroCalls(
     rejectInvalidReferences?: boolean
   } = {},
 ) {
+  if (parsed.block.content && !parsed.block.content.includes(macro.name) && !parsed.block.content.includes('\\u')) {
+    return []
+  }
   const calls: PageDeclarationCall[] = []
   const isGlobalMacro = (path: NodePath, name: string) =>
     name === macro.name
@@ -229,6 +232,18 @@ function collectCrossBlockCalls(
     }
     if (!importedFromOtherBlock.size) {
       continue
+    }
+    if (parsed.block.content && !parsed.block.content.includes('\\u')) {
+      let hasCandidateInText = false
+      for (const localName of importedFromOtherBlock.keys()) {
+        if (parsed.block.content.includes(localName)) {
+          hasCandidateInText = true
+          break
+        }
+      }
+      if (!hasCandidateInText) {
+        continue
+      }
     }
 
     const rejectCrossBlockWrite = (path: NodePath) => {

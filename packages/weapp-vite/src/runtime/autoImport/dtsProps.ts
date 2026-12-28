@@ -236,7 +236,7 @@ export function extractComponentPropsFromDts(code: string): ComponentPropMap {
 
 export function extractInlinePropsTypeFromCode(code: string): ComponentPropMap {
   const props: ComponentPropMap = new Map()
-  if (!code.includes('defineProps')) {
+  if (!code.includes('defineProps') && !code.includes('\\u')) {
     return props
   }
   const ast = parse(code, {
