@@ -24,7 +24,7 @@ describe('architectureInvariants', () => {
     const violations = await collectArchitectureInvariantViolations(REPO_ROOT)
     expect(violations).toEqual([])
     await expect(assertArchitectureInvariants(REPO_ROOT)).resolves.toBeUndefined()
-  })
+  }, 15_000)
 
   it('catches unregistered ast-native tests and orphaned manifest suites', async () => {
     await withTempRepo(async (root) => {

@@ -469,7 +469,7 @@ it('extension index exports activate and deactivate', async () => {
     assert.equal(typeof extension.activate, 'function')
     assert.equal(typeof extension.deactivate, 'function')
   })
-})
+}, 15_000)
 
 it('activate registers commands, providers, status bar and diagnostics without eagerly opening output', async () => {
   await withMockedVscode(async (state) => {

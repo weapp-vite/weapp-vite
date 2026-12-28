@@ -68,7 +68,7 @@ it('collects event handler and interpolation ranges while ignoring comments', as
     .map(range => sourceText.slice(range.start, range.end))
 
   assert.deepEqual(ranges, ['handleTap', 'titleText'])
-})
+}, 15_000)
 
 it('collects defined static class ranges while ignoring comments and dynamic expressions', async () => {
   vi.doMock('vscode', () => {

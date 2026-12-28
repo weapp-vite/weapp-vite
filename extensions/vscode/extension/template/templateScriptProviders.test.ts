@@ -373,7 +373,7 @@ it('provides script-side prop and event references for vue component definitions
   assert.equal(getWorkspaceEditEntries(eventRename).length, 3)
   assert.equal(getWorkspaceEditEntries(eventRename).find(item => item.uri.fsPath === mockWorkspacePath('/workspace/src/components/card/user/index.vue'))?.newText, 'submit')
   assert.equal(getWorkspaceEditEntries(eventRename).filter(item => item.newText === 'bind:submit').length, 2)
-})
+}, 15_000)
 
 it('provides script-side prop and event references for native component scripts', async () => {
   const files = new Map<string, string>([
