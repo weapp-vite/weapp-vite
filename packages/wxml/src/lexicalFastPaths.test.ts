@@ -42,3 +42,7 @@ it('keeps XML entity decoding independent from plain values and disabled decodin
   expect(decodeAttribute('a&amp;b', 'xml')).toBe('a&b')
   expect(decodeAttribute('a&amp;b', 'xml', false)).toBe('a&amp;b')
 })
+
+it.each(['legacy', 'xml'] as const)('reports a stray closing brace before the interpolation terminator in %s', (syntax) => {
+  expect(() => expressionEnd('{{ item } }}', 0, true, syntax)).toThrow(/^不匹配的表达式括号$/)
+})

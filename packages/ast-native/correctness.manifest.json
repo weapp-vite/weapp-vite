@@ -51,6 +51,18 @@
     {
       "file": "test/defaultExportParity.test.ts",
       "minimumAssertions": 13
+    },
+    {
+      "file": "test/scriptAnalysis.fuzz.test.ts",
+      "minimumAssertions": 3
+    },
+    {
+      "file": "test/compilerAnalysis.fuzz.test.ts",
+      "minimumAssertions": 2
+    },
+    {
+      "file": "test/npmChunks.fuzz.test.ts",
+      "minimumAssertions": 2
     }
   ]
 }

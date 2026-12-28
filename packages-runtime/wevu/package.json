@@ -357,6 +357,7 @@
     "vue": "catalog:"
   },
   "devDependencies": {
+    "fast-check": "^5.0.1",
     "pinia": "4.1.1"
   }
 }

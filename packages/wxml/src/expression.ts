@@ -4,8 +4,6 @@ import { attributeSourceError, attributeSourcePosition, legacyAttributeEnd, lega
 import { TokenContext } from './context'
 import { findLineEnd, isSpaceCode, isWordCode, TemplateLexicalError } from './lexical'
 
-const fastInterpolation = /\{\{[^{}[\]()"'`\x2F&]*\}\}/y
-
 function encodedQuoteAt(source: string, start: number) {
   if (source.charCodeAt(start) !== 38) {
     return undefined
@@ -102,12 +100,24 @@ function regexpEnd(source: string, start: number, limit: number) {
 }
 
 function scanExpression(source: string, start: number, mustache: boolean, syntax: Syntax, limit = source.length, entityQuotes = true): number {
-  if (mustache) {
-    // 无字符串、运算符或括号的成员路径无需创建 JS 词法上下文。
-    fastInterpolation.lastIndex = start
-    const fast = fastInterpolation.exec(source)
-    if (fast && fast.index + fast[0].length <= limit) {
-      return fast.index + fast[0].length
+  if (mustache && source.charCodeAt(start) === 123 && source.charCodeAt(start + 1) === 123) {
+    // 无字符串、运算符或括号的成员路径无需创建 JS 词法上下文，也避免正则匹配数组分配。
+    let idx = start + 2
+    while (idx < limit) {
+      const ch = source.charCodeAt(idx)
+      if (ch === 125) {
+        if (idx + 1 < limit && source.charCodeAt(idx + 1) === 125) {
+          return idx + 2
+        }
+        break
+      }
+      if (
+        ch === 123 || ch === 91 || ch === 93 || ch === 40 || ch === 41
+        || ch === 34 || ch === 39 || ch === 96 || ch === 47 || ch === 38
+      ) {
+        break
+      }
+      idx++
     }
   }
   const context = new TokenContext(true)

@@ -124,7 +124,80 @@ async function snapshotScheduler(machine) {
   }
 }
 
+async function snapshotSidecarHelpers(machine) {
+  const { attachSidecarWatcherToWatcherClose } = await tsImport('../../packages/weapp-vite/src/runtime/buildPlugin/snapshotSidecarHelpers.ts', import.meta.url)
+  const drain = Promise.withResolvers()
+  const sidecarDone = Promise.withResolvers()
+  const sidecarError = new Error('sidecar close failed')
+  const resourceError = new Error('release resources failed')
+  const sidecarWatcher = {
+    close: async () => {
+      await sidecarDone.promise
+      throw sidecarError
+    },
+  }
+  const replacementSidecar = { close: async () => {} }
+  let originalCloseCalls = 0
+  const watcher = {
+    close: async () => {
+      originalCloseCalls++
+    },
+  }
+  const watcherService = {
+    sidecarWatcherMap: new Map([['sidecar-root', sidecarWatcher]]),
+    rollupWatcherMap: new Map([['watcher-root', watcher]]),
+  }
+  let markClosedCalls = 0
+  let releaseCalls = 0
+
+  attachSidecarWatcherToWatcherClose(watcherService, {
+    watcher,
+    registeredWatcher: watcher,
+    watcherRoot: 'watcher-root',
+    sidecarRoot: 'sidecar-root',
+    ownedSidecarWatcher: sidecarWatcher,
+    waitForPendingSnapshotBuilds: () => drain.promise,
+    markClosed: () => {
+      markClosedCalls++
+    },
+    releaseResources: async () => {
+      releaseCalls++
+      throw resourceError
+    },
+  })
+
+  // 新代接管 sidecarWatcherMap，关闭旧代时绝不能误删
+  watcherService.sidecarWatcherMap.set('sidecar-root', replacementSidecar)
+  let state = machine.step(machine.initial, 'replaceSidecarMapOwner', [])
+
+  const firstClose = watcher.close()
+  state = machine.step(state, 'callClose', [])
+  const secondClose = watcher.close()
+  state = machine.step(state, 'callClose', [])
+  assert.equal(secondClose, firstClose, '并发 close 必须复用同一个 Promise')
+
+  state = machine.step(state, 'finishMarkClosed', [false])
+  assert.equal(markClosedCalls, state.markClosedCalls)
+
+  drain.resolve()
+  state = machine.step(state, 'finishDrainPending', [false])
+  sidecarDone.resolve()
+  const [settled] = await Promise.allSettled([firstClose])
+  state = machine.step(state, 'finishSidecarClose', [true])
+  state = machine.step(state, 'finishOriginalClose', [false])
+  state = machine.step(state, 'finishReleaseResources', [true])
+
+  assert.equal(watcherService.sidecarWatcherMap.get('sidecar-root'), replacementSidecar, '不得误删新代 sidecar')
+  assert.equal(watcherService.rollupWatcherMap.has('watcher-root'), false, '归属本代的 rollupWatcherMap 必须被清理')
+  assert.equal(originalCloseCalls, state.originalCloseCalls)
+  assert.equal(releaseCalls, state.releaseResourcesCalls)
+  assert.equal(settled.status, 'rejected')
+  assert(settled.reason instanceof AggregateError, '多个清理失败必须聚合为 AggregateError')
+  assert.deepEqual(settled.reason.errors, [sidecarError, resourceError])
+}
+
 export const probes = new Map([
+  ['packages/weapp-vite/src/runtime/buildPlugin/snapshotSidecarHelpers.tla.ts', snapshotSidecarHelpers],
   ['packages/agent-core/src/session.tla.ts', session],
   ['packages/devtools-runtime/src/lease/directoryLease.tla.ts', directoryLease],
   ['packages/devtools-runtime/src/lease/machineRecovery.tla.ts', machineRecovery],
