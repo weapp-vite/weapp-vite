@@ -4,10 +4,10 @@ import * as fc from 'fast-check'
 import { posix as path } from 'pathe'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { findChunkImporters } from './bundle'
-import { resolveSubPackagePrefix } from './collector'
 import {
   __clearSharedChunkDiagnosticsForTest,
   applySharedChunkStrategy,
+  assertBundleInvariants,
   markTakeModuleImporter,
   resolveSharedChunkName,
   SHARED_CHUNK_VIRTUAL_PREFIX,
@@ -419,20 +419,8 @@ describe('chunkStrategy property tests', () => {
           // 1. 虚拟共享块不应残留被子包直接引用
           expect(findChunkImporters(bundle, virtualShared)).toEqual([])
 
-          // 2. 每个子包内的 chunk 均无跨普通分包引用，且导入目标都在 bundle 中存在
-          for (const [fileName, item] of Object.entries(bundle)) {
-            if (item.type !== 'chunk') {
-              continue
-            }
-            const ownerRoot = resolveSubPackagePrefix(fileName, roots)
-            for (const imported of item.imports) {
-              expect(bundle[imported]).toBeDefined()
-              const targetRoot = resolveSubPackagePrefix(imported, roots)
-              if (ownerRoot && targetRoot) {
-                expect(targetRoot).toBe(ownerRoot)
-              }
-            }
-          }
+          // 2. 通过统一的 Post-emit Invariant Checker 校验导入闭包与零跨分包泄漏
+          assertBundleInvariants(bundle, { subPackageRoots: roots })
 
           // 3. 两个分包都应获得本地化副本
           const emittedSharedFiles = Object.keys(bundle).filter(name => name.includes(`/${SUB_PACKAGE_SHARED_DIR}/`))

@@ -2,6 +2,12 @@ import type { ViteDevServer } from 'vite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { waitForHostWatcherStartup } from './vite'
 
+const sample = vi.hoisted(() => vi.fn<() => Promise<void>>().mockResolvedValue(undefined))
+vi.mock('node:fs/promises', async (original) => {
+  const actual = await original<typeof import('node:fs/promises')>()
+  return { ...actual, stat: sample }
+})
+
 interface HostWatcher {
   options: {
     cwd: string
@@ -31,6 +37,7 @@ function createWatcher(ready: boolean | undefined, watched: Record<string, strin
 describe('host watcher startup readiness', () => {
   afterEach(() => {
     vi.useRealTimers()
+    sample.mockClear()
   })
 
   it('waits for the initial scan when the host only registered an empty root', async () => {
@@ -56,6 +63,25 @@ describe('host watcher startup readiness', () => {
     const assertion = expect(waiting).rejects.toThrow('未完成首轮文件登记')
     await vi.advanceTimersByTimeAsync(30_000)
     await assertion
+  })
+
+  it('does not count a congested filesystem queue as elapsed polling time', async () => {
+    vi.useFakeTimers()
+    const pending = Promise.withResolvers<void>()
+    sample.mockReturnValueOnce(pending.promise)
+    const server = createServer({}, createWatcher(true, {}, { usePolling: true, interval: 100 }))
+    let ready = false
+    const startup = waitForHostWatcherStartup(server).then(() => {
+      ready = true
+    })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(ready).toBe(false)
+    pending.resolve()
+    await vi.advanceTimersByTimeAsync(99)
+    expect(ready).toBe(false)
+    await vi.advanceTimersByTimeAsync(30)
+    await startup
+    expect(ready).toBe(true)
   })
 
   it('waits a full polling interval longer than one second after registration', async () => {

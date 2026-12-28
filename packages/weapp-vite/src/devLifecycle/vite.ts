@@ -1,6 +1,7 @@
 import type { InlineConfig, Plugin, ResolvedConfig, ViteDevServer } from 'vite'
 import type { DevServerCloseRecord } from './server'
 import { existsSync, unwatchFile, watchFile } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import { createServer, mergeConfig, resolveConfig } from 'vite'
 import { addHostWatchTargets } from '../runtime/watch/nativeWatch'
@@ -183,6 +184,9 @@ export async function waitForHostWatcherStartup(server: ViteDevServer) {
   const polling = watcherOptions.usePolling
     ?? (typeof watch === 'object' && watch.usePolling === true)
   if (polling) {
+    // Chokidar ready 只代表已注册 watchFile。先让同一 libuv 文件队列处理首轮 stat，
+    // 避免线程池拥塞时，整个稳定窗口在首次采样开始前就已耗尽。
+    await stat(root)
     // 使用 Vite 实际解析后的选项。首轮扫描结束后，轮询采样、Chokidar change 节流和写入稳定窗口仍可能在事件队列中。
     const interval = typeof watcherOptions.interval === 'number' && Number.isFinite(watcherOptions.interval)
       ? watcherOptions.interval

@@ -1,0 +1,228 @@
+import { readdir, readFile } from 'node:fs/promises'
+import path from 'node:path'
+
+/** 静态架构不变量规则标识。 */
+export type ArchitectureInvariantRule
+  = | 'native-manifest-coverage'
+    | 'tla-model-registration'
+    | 'no-machine-specific-paths'
+    | 'core-file-line-budget'
+
+/** 静态架构不变量违例描述。 */
+export interface ArchitectureInvariantViolation {
+  rule: ArchitectureInvariantRule
+  file: string
+  message: string
+}
+
+/** 静态架构不变量检查配置。 */
+export interface ArchitectureInvariantOptions {
+  /** 核心包单文件最大行数预算（默认 2500 行，防止巨型单文件回潮）。 */
+  maxSourceLines?: number
+  /** 需要受行数预算与机器路径守卫约束的核心源码目录。 */
+  coreSourceRoots?: readonly string[]
+}
+
+const DEFAULT_MAX_SOURCE_LINES = 2_500
+const DEFAULT_CORE_SOURCE_ROOTS = [
+  'packages/weapp-vite/src',
+  'packages-runtime/wevu/src',
+  'packages-runtime/wevu-compiler/src',
+] as const
+
+const IGNORED_DIRS = new Set(['node_modules', 'dist', 'target', '__tests__', '__fixtures__', '.git'])
+const MACHINE_PATH_PATTERN = /\/Users\/[\w.-]+\/|\/home\/[\w.-]+\/|[A-Z]:\\Users\\[\w.-]+\\/
+
+function toPosixRelative(root: string, absolutePath: string): string {
+  return path.relative(root, absolutePath).split(path.sep).join('/')
+}
+
+async function walkFiles(dir: string, predicate: (entryName: string) => boolean): Promise<string[]> {
+  let entries
+  try {
+    entries = await readdir(dir, { withFileTypes: true })
+  }
+  catch {
+    return []
+  }
+
+  const results: string[] = []
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      if (IGNORED_DIRS.has(entry.name)) {
+        continue
+      }
+      results.push(...await walkFiles(path.join(dir, entry.name), predicate))
+    }
+    else if (entry.isFile() && predicate(entry.name)) {
+      results.push(path.join(dir, entry.name))
+    }
+  }
+  return results
+}
+
+function isProductionTsFile(fileName: string): boolean {
+  return fileName.endsWith('.ts')
+    && !fileName.endsWith('.test.ts')
+    && !fileName.endsWith('.spec.ts')
+    && !fileName.endsWith('.d.ts')
+}
+
+async function checkNativeManifestCoverage(root: string): Promise<ArchitectureInvariantViolation[]> {
+  const manifestRel = 'packages/ast-native/correctness.manifest.json'
+  const manifestPath = path.join(root, manifestRel)
+  const testDir = path.join(root, 'packages/ast-native/test')
+
+  let rawManifest: string
+  try {
+    rawManifest = await readFile(manifestPath, 'utf8')
+  }
+  catch {
+    return []
+  }
+
+  const manifest = JSON.parse(rawManifest) as { suites?: Array<{ file: string }> }
+  const registered = new Set((manifest.suites ?? []).map(suite => suite.file))
+  const diskTestFiles = await walkFiles(testDir, name => name.endsWith('.test.ts'))
+  const diskSuiteRefs = new Set(
+    diskTestFiles.map(file => toPosixRelative(path.join(root, 'packages/ast-native'), file)),
+  )
+
+  const violations: ArchitectureInvariantViolation[] = []
+  for (const suiteRef of [...diskSuiteRefs].sort()) {
+    if (!registered.has(suiteRef)) {
+      violations.push({
+        rule: 'native-manifest-coverage',
+        file: `packages/ast-native/${suiteRef}`,
+        message: `Native correctness 测试未登记在 ${manifestRel} 的 suites 中`,
+      })
+    }
+  }
+  for (const suiteRef of [...registered].sort()) {
+    if (!diskSuiteRefs.has(suiteRef)) {
+      violations.push({
+        rule: 'native-manifest-coverage',
+        file: manifestRel,
+        message: `${manifestRel} 登记了不存在的测试套件: ${suiteRef}`,
+      })
+    }
+  }
+  return violations
+}
+
+async function checkTlaModelRegistration(root: string): Promise<ArchitectureInvariantViolation[]> {
+  const reviewedRel = 'scripts/tla/reviewed.json'
+  const semanticsRel = 'scripts/tla/semantics.json'
+
+  let reviewedRaw: string
+  let semanticsRaw: string
+  try {
+    ;[reviewedRaw, semanticsRaw] = await Promise.all([
+      readFile(path.join(root, reviewedRel), 'utf8'),
+      readFile(path.join(root, semanticsRel), 'utf8'),
+    ])
+  }
+  catch {
+    return []
+  }
+
+  const reviewed = JSON.parse(reviewedRaw) as Record<string, unknown>
+  const semantics = JSON.parse(semanticsRaw) as Record<string, unknown>
+  const modelFiles = (await Promise.all([
+    walkFiles(path.join(root, 'packages'), name => name.endsWith('.tla.ts')),
+    walkFiles(path.join(root, 'packages-runtime'), name => name.endsWith('.tla.ts')),
+  ])).flat()
+
+  const violations: ArchitectureInvariantViolation[] = []
+  for (const absPath of modelFiles.sort()) {
+    const relPath = toPosixRelative(root, absPath)
+    if (!(relPath in reviewed)) {
+      violations.push({
+        rule: 'tla-model-registration',
+        file: relPath,
+        message: `TLA 模型未登记在 ${reviewedRel} 中，请执行 pnpm run tla:review`,
+      })
+    }
+    if (!(relPath in semantics)) {
+      violations.push({
+        rule: 'tla-model-registration',
+        file: relPath,
+        message: `TLA 模型未登记在 ${semanticsRel} 中，请执行 pnpm run tla:review:semantic`,
+      })
+    }
+  }
+  return violations
+}
+
+async function checkCoreSourceHygiene(
+  root: string,
+  coreSourceRoots: readonly string[],
+  maxSourceLines: number,
+): Promise<ArchitectureInvariantViolation[]> {
+  const files = (await Promise.all(
+    coreSourceRoots.map(relDir => walkFiles(path.join(root, relDir), isProductionTsFile)),
+  )).flat()
+
+  const violations: ArchitectureInvariantViolation[] = []
+  await Promise.all(files.sort().map(async (absPath) => {
+    const content = await readFile(absPath, 'utf8')
+    const relPath = toPosixRelative(root, absPath)
+    const lines = content.split('\n')
+
+    if (lines.length > maxSourceLines) {
+      violations.push({
+        rule: 'core-file-line-budget',
+        file: relPath,
+        message: `核心源码文件共 ${lines.length} 行，超过 ${maxSourceLines} 行模块化预算，请先拆分纯辅助模块`,
+      })
+    }
+
+    for (let index = 0; index < lines.length; index++) {
+      if (MACHINE_PATH_PATTERN.test(lines[index]!)) {
+        violations.push({
+          rule: 'no-machine-specific-paths',
+          file: relPath,
+          message: `第 ${index + 1} 行包含本机绝对路径，违反 AGENTS.md 公共产物脱敏约束`,
+        })
+        break
+      }
+    }
+  }))
+
+  return violations.sort((a, b) => a.file.localeCompare(b.file) || a.rule.localeCompare(b.rule))
+}
+
+/** 收集仓库级 Poteto 静态架构不变量违例（供本地与 CI 门禁复用）。 */
+export async function collectArchitectureInvariantViolations(
+  root: string,
+  options: ArchitectureInvariantOptions = {},
+): Promise<ArchitectureInvariantViolation[]> {
+  const maxSourceLines = options.maxSourceLines ?? DEFAULT_MAX_SOURCE_LINES
+  const coreSourceRoots = options.coreSourceRoots ?? DEFAULT_CORE_SOURCE_ROOTS
+
+  const [nativeViolations, tlaViolations, hygieneViolations] = await Promise.all([
+    checkNativeManifestCoverage(root),
+    checkTlaModelRegistration(root),
+    checkCoreSourceHygiene(root, coreSourceRoots, maxSourceLines),
+  ])
+
+  return [
+    ...nativeViolations,
+    ...tlaViolations,
+    ...hygieneViolations,
+  ]
+}
+
+/** 断言仓库满足所有静态架构不变量；存在违例时抛出带明细的错误。 */
+export async function assertArchitectureInvariants(
+  root: string,
+  options: ArchitectureInvariantOptions = {},
+): Promise<void> {
+  const violations = await collectArchitectureInvariantViolations(root, options)
+  if (violations.length > 0) {
+    const details = violations
+      .map(v => `- [${v.rule}] ${v.file}: ${v.message}`)
+      .join('\n')
+    throw new Error(`静态架构不变量检查失败 (${violations.length} 项):\n${details}`)
+  }
+}
