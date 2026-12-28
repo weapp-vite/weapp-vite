@@ -1,5 +1,64 @@
 # weapp-vite
 
+## 7.16.1
+
+### Patch Changes
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, ai, diff, rolldown, stylelint, tailwind-variants, tsdown, vite, vite-plus, weapp-tailwindcss。命名 catalog 变更键：weapp-tailwindcss-fixed(weapp-tailwindcss)。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@devframes/agentic, @devframes/hub, @devframes/hub-ui, @devframes/json-render, devframe, vue-router。命名 catalog 变更键：无。
+
+- perf: 优化 WXML 解析、import.meta 转换和构建插件的运行时处理。
+
+- fix(weapp-vite): 补齐原生异步分包入口的依赖追踪，保留主包和独立分包共同使用的静态资源。
+
+  `wv analyze --json` 可分别查看原生异步目标与同步依赖。监听构建中，主包新增或撤销原路径引用时不再遗漏资源或保留多余副本。
+
+  生产构建中，分包已使用本地运行时且主包不再引用时，移除多余的主包 Rolldown 运行时。
+
+  普通分包入口独占的动态模块按需加载到分包。主包入口已依赖运行时辅助块时，普通分包可复用它，减少重复文件。
+
+- perf(hmr): 没有使用 `@config` 的 Tailwind 样式保持原生扫描模式，避免首次保存时重建编译引擎。存在配置文件时仍复用经依赖校验的扫描规则。同一轮构建内复用共享模块的样式依赖读取，对没有外部样式的组件减少额外解析。开发时按文件和原始内容复用未修改组件的热更新签名，避免因组件属性 `required` 和虚拟模块路径里的空字符转义触发无关脚本分析。
+
+- perf: 减少模板组件元数据清理时的 AST 遍历和 wevu 数据转换时的路径拼接，整理有状态热更新的会话处理。
+
+- perf: 合并 WXML 表达式规范化和预加载扫描中的重复遍历，跳过无关脚本的处理。
+
+- perf: 合并页面布局分析中的重复遍历，减少自动导入类型生成时的冗余计算，并整理样式构建逻辑。
+
+- perf: 减少 wevu 类名和样式归一化的临时分配，优化组件导入与页面宏扫描，修复嵌套可选链转换。
+
+- fix(weapp-vite): 修复 Vite+ 与工作区 Vite 使用不同版本的 Rolldown 时，`vp dev` 无法启动状态保持热更新的问题。
+
+- Updated dependencies:
+  - @mpcore/test@1.4.2
+  - @weapp-core/constants@0.6.8
+  - @weapp-core/init@6.1.12
+  - @weapp-core/logger@3.2.12
+  - @weapp-core/schematics@6.3.12
+  - @weapp-core/shared@3.6.4
+  - @weapp-vite/acceptance@0.3.4
+  - @weapp-vite/ast@7.16.1
+  - @weapp-vite/eslint@0.3.12
+  - @weapp-vite/hmr@0.3.12
+  - @weapp-vite/i18n@0.3.13
+  - @weapp-vite/language-service@0.1.13
+  - @weapp-vite/mcp@2.2.13
+  - @weapp-vite/miniprogram-automator@1.6.1
+  - @weapp-vite/tailwindcss@1.1.12
+  - @weapp-vite/upload@0.0.2
+  - @weapp-vite/volar@2.2.12
+  - @weapp-vite/web@2.4.1
+  - @weapp-vite/wxml@0.0.10
+  - @wevu/api@0.4.12
+  - @wevu/web-apis@1.6.4
+  - rolldown-require@2.1.12
+  - vite-plugin-performance@2.1.12
+  - weapp-ide-cli@6.4.12
+  - wevu@7.16.1
+
 ## 7.16.0
 
 ### Patch Changes
