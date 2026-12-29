@@ -1,6 +1,6 @@
 import type * as RolldownExperimental from 'rolldown/experimental'
 import { readFileSync } from 'node:fs'
-import { createRequire, findPackageJSON } from 'node:module'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
@@ -33,12 +33,24 @@ function resolveCliHost() {
   if (!entry || path.basename(entry) !== 'vite.js' || path.basename(path.dirname(entry)) !== 'bin') {
     return
   }
-  const manifest = findPackageJSON(pathToFileURL(entry))
-  if (manifest) {
-    const { name } = readIdentity(manifest)
-    if (name === 'vite' || name === '@voidzero-dev/vite-plus-core') {
-      return manifest
+  // Bun 不提供 findPackageJSON。只认入口最近的包，不能穿过其他包绑定到上层 Vite。
+  let directory = path.dirname(path.resolve(entry))
+  while (path.basename(directory) !== 'node_modules') {
+    const manifest = path.join(directory, 'package.json')
+    try {
+      const { name } = readIdentity(manifest)
+      return name === 'vite' || name === '@voidzero-dev/vite-plus-core' ? manifest : undefined
     }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw error
+      }
+    }
+    const parent = path.dirname(directory)
+    if (parent === directory) {
+      return
+    }
+    directory = parent
   }
 }
 

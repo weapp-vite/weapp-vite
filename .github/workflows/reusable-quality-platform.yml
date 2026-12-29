@@ -120,6 +120,9 @@ jobs:
       consume_build_artifact: ${{ inputs.shared_build_artifact || format('quality-{0}-node-{1}-build', inputs.runs_on, inputs.node_version) }}
       main_command: |-
         pnpm test:dependency-contracts
+        if [[ '${{ inputs.runs_on }}' == 'windows-latest' && '${{ inputs.run_coverage }}' != 'true' ]]; then
+          pnpm --filter weapp-vite exec vitest run src/moduleGraph/nativeAsync.test.ts src/plugins/core/requireAnalysis.ownership.test.ts
+        fi
         if [[ '${{ inputs.runs_on }}' == 'ubuntu-latest' ]]; then
           pnpm exec vitest run --config scripts/vitest.config.mjs scripts/coverageShards scripts/testFixtures scripts/consumerArtifacts scripts/ci-timing.test.mjs scripts/ci-topology.test.mjs scripts/verification-history.test.mjs scripts/verificationBenchmark/ci/archive.test.mjs scripts/ci-types.test.mjs
         fi

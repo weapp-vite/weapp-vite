@@ -57,6 +57,10 @@ jobs:
             node: "${{ fromJSON(needs.pr-context.outputs.pr_context).isPr && 'lts' || 'lts-1' }}"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # 无数据传输时让 checkout 在作业预算内重试，避免一次 fetch 耗尽浏览器验收时间。
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1'
+          GIT_HTTP_LOW_SPEED_TIME: '120'
         with:
           ref: ${{ (fromJSON(needs.pr-context.outputs.pr_context).checkoutSha) }}
           persist-credentials: false

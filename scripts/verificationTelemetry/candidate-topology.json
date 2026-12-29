@@ -551,6 +551,12 @@
       "secrets": "inherit"
     },
     "miniapp-platform": {
+      "permissions": {
+        "contents": "read",
+        "pull-requests": "read",
+        "actions": "read",
+        "checks": "read"
+      },
       "name": "Miniapp (${{ matrix.os }} / Node ${{ matrix.node-version }})",
       "if": "${{ !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full') }}",
       "strategy": {
@@ -669,6 +675,10 @@
         {
           "name": "Check out code",
           "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "env": {
+            "GIT_HTTP_LOW_SPEED_LIMIT": "1",
+            "GIT_HTTP_LOW_SPEED_TIME": "120"
+          },
           "with": {
             "ref": "${{ env.BUILD_ARTIFACT_EXPECTED_COMMIT }}",
             "fetch-depth": "${{ inputs.fetch_depth }}",
@@ -1022,7 +1032,7 @@
         "node_version": "${{ inputs.node_version }}",
         "timeout_minutes": 40,
         "consume_build_artifact": "${{ inputs.shared_build_artifact || format('quality-{0}-node-{1}-build', inputs.runs_on, inputs.node_version) }}",
-        "main_command": "pnpm test:dependency-contracts\nif [[ '${{ inputs.runs_on }}' == 'ubuntu-latest' ]]; then\n  pnpm exec vitest run --config scripts/vitest.config.mjs scripts/coverageShards scripts/testFixtures scripts/consumerArtifacts scripts/ci-timing.test.mjs scripts/ci-topology.test.mjs scripts/verification-history.test.mjs scripts/verificationBenchmark/ci/archive.test.mjs scripts/ci-types.test.mjs\nfi",
+        "main_command": "pnpm test:dependency-contracts\nif [[ '${{ inputs.runs_on }}' == 'windows-latest' && '${{ inputs.run_coverage }}' != 'true' ]]; then\n  pnpm --filter weapp-vite exec vitest run src/moduleGraph/nativeAsync.test.ts src/plugins/core/requireAnalysis.ownership.test.ts\nfi\nif [[ '${{ inputs.runs_on }}' == 'ubuntu-latest' ]]; then\n  pnpm exec vitest run --config scripts/vitest.config.mjs scripts/coverageShards scripts/testFixtures scripts/consumerArtifacts scripts/ci-timing.test.mjs scripts/ci-topology.test.mjs scripts/verification-history.test.mjs scripts/verificationBenchmark/ci/archive.test.mjs scripts/ci-types.test.mjs\nfi",
         "artifact_name": "dependency-contracts-${{ inputs.runs_on }}-node-${{ inputs.node_version }}",
         "artifact_path": ".tmp/dependency-contracts",
         "timing_artifact_name": "timing-contracts-${{ inputs.runs_on }}-${{ inputs.node_version }}"
@@ -1209,6 +1219,10 @@
       "steps": [
         {
           "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "env": {
+            "GIT_HTTP_LOW_SPEED_LIMIT": "1",
+            "GIT_HTTP_LOW_SPEED_TIME": "60"
+          },
           "with": {
             "ref": "${{ github.workflow_sha }}",
             "persist-credentials": false
@@ -1379,6 +1393,12 @@
       "secrets": "inherit"
     },
     "aggregate": {
+      "permissions": {
+        "contents": "read",
+        "pull-requests": "read",
+        "actions": "read",
+        "checks": "read"
+      },
       "name": "Require every planned ${{ matrix.label }}",
       "needs": [
         "vm-admission",
@@ -1455,7 +1475,21 @@
         },
         {
           "name": "Verify frozen aggregate bundle and complete original evidence",
+          "id": "aggregate",
           "run": "node .github/scripts/run-verification-aggregate.mjs --bundle=.tmp/verification-plan/${{ matrix.bundle }} --plan=.tmp/verification-plan/${{ matrix.plan }} --reports=${{ matrix.reports_path }} --output=${{ matrix.output }} --sha=\"$BUILD_ARTIFACT_EXPECTED_COMMIT\""
+        },
+        {
+          "name": "Diagnose failed verification shards",
+          "if": "${{ !cancelled() && steps.aggregate.outcome == 'failure' }}",
+          "timeout-minutes": 2,
+          "env": {
+            "GITHUB_TOKEN": "${{ github.token }}",
+            "SHARD_PLATFORM": "${{ inputs.runs_on }}",
+            "SHARD_NODE": "${{ inputs.node_version }}",
+            "SHARD_BUNDLE": "${{ matrix.bundle }}",
+            "SHARD_REPORT": "${{ matrix.output }}"
+          },
+          "run": "node .github/scripts/diagnose-verification-shards.mjs"
         },
         {
           "name": "Upload complete ${{ matrix.verdict }} verdict",

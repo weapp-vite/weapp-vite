@@ -206,6 +206,10 @@ jobs:
         run: git config --system core.longpaths true
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # 限制无数据传输的 fetch，让 checkout 在作业超时前重试。
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1'
+          GIT_HTTP_LOW_SPEED_TIME: '120'
         with:
           ref: ${{ env.BUILD_ARTIFACT_EXPECTED_COMMIT }}
           fetch-depth: ${{ inputs.fetch_depth }}
