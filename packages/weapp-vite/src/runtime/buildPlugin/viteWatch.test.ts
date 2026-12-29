@@ -10,8 +10,10 @@ it.each([false, true])('waits for the first Vite closeBundle before END (rejects
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'weapp-vite-watch-close-')))
   const entry = path.join(root, 'entry.js')
   const gate = Promise.withResolvers<void>()
+  const closing = Promise.withResolvers<void>()
   const failure = new Error('fixture closeBundle failure')
   const closeBundle = vi.fn(async () => {
+    closing.resolve()
     await gate.promise
     if (rejects) {
       throw failure
@@ -44,7 +46,8 @@ it.each([false, true])('waits for the first Vite closeBundle before END (rejects
     }
   })
   try {
-    await vi.waitFor(() => expect(closeBundle).toHaveBeenCalledOnce())
+    await closing.promise
+    expect(closeBundle).toHaveBeenCalledOnce()
     expect(observedClose).not.toHaveBeenCalled()
     expect(end).not.toHaveBeenCalled()
     gate.resolve()
@@ -72,9 +75,14 @@ it('closes a failed build result when the controller owns its first close', asyn
   const entry = path.join(root, 'entry.js')
   const gate = Promise.withResolvers<void>()
   const startBuild = Promise.withResolvers<void>()
-  const closeBundle = vi.fn(() => gate.promise)
+  const closeStarted = Promise.withResolvers<void>()
+  const errorLogged = Promise.withResolvers<void>()
+  const closeBundle = vi.fn(() => {
+    closeStarted.resolve()
+    return gate.promise
+  })
   const logger = createLogger('info', { allowClearScreen: false })
-  const logged = vi.spyOn(logger, 'error').mockImplementation(() => {})
+  const logged = vi.spyOn(logger, 'error').mockImplementation(() => errorLogged.resolve())
   await writeFile(entry, 'export const value = 1')
   const watcher = await buildWithManagedViteWatch({
     root,
@@ -111,8 +119,9 @@ it('closes a failed build result when the controller owns its first close', asyn
   })
   try {
     startBuild.resolve()
-    await vi.waitFor(() => expect(logged).toHaveBeenCalledWith(expect.stringContaining('fixture generateBundle failed'), expect.anything()))
-    await vi.waitFor(() => expect(closeBundle).toHaveBeenCalledOnce())
+    await Promise.all([errorLogged.promise, closeStarted.promise])
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('fixture generateBundle failed'), expect.anything())
+    expect(closeBundle).toHaveBeenCalledOnce()
     expect(controllerClosing).toBeDefined()
     const closing = controllerClosing!
     const finished = vi.fn()

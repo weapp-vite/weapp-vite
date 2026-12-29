@@ -21,8 +21,6 @@ async function withTempRepo(run: (root: string) => Promise<void>): Promise<void>
 
 describe('architectureInvariants', () => {
   it('passes all static architecture invariants on the live repository', async () => {
-    const violations = await collectArchitectureInvariantViolations(REPO_ROOT)
-    expect(violations).toEqual([])
     await expect(assertArchitectureInvariants(REPO_ROOT)).resolves.toBeUndefined()
   }, 15_000)
 
