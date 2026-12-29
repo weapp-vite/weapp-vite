@@ -39,8 +39,10 @@ export async function bundleFile(
   if (moduleSyncEnabled && !conditionNames.includes('module-sync')) {
     conditionNames.push('module-sync')
   }
+  const { tsconfigFilename, ...restResolve } = userResolve ?? {}
+  const tsconfig = options.tsconfig ?? tsconfigFilename ?? restRolldownInputOptions.tsconfig
   const resolveOptions = {
-    ...userResolve,
+    ...restResolve,
     mainFields: ['main'],
     ...(conditionNames.length ? { conditionNames } : {}),
   }
@@ -49,7 +51,7 @@ export async function bundleFile(
     ...restRolldownInputOptions,
     input: fileName,
     platform: 'node',
-    ...(options.tsconfig !== undefined ? { tsconfig: options.tsconfig } : {}),
+    tsconfig,
     resolve: resolveOptions,
     transform: { ...userTransform, define: transformDefine },
     // disable treeshake to include files that is not sideeffectful to `moduleIds`

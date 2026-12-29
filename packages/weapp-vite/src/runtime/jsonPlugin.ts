@@ -84,8 +84,12 @@ function createJsonService(ctx: MutableCompilerContext): JsonService {
             ...(pinned === undefined && inlinedContent === scriptContent ? {} : { source: inlinedContent }),
             rolldownOptions: {
               input: {
-                // @ts-ignore
-                define: configService.importMetaDefineEntries,
+                transform: {
+                  define: Object.fromEntries(Object.entries(configService.importMetaDefineEntries).map(([key, value]) => [
+                    key,
+                    typeof value === 'string' ? value : JSON.stringify(value) ?? 'undefined',
+                  ])),
+                },
               },
               output: {
                 exports: 'named',
