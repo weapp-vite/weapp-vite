@@ -152,6 +152,7 @@ export function transformForElement(
     warn(context, 'v-for 列表表达式无法解析。', forDirective.exp.loc, 'template', 'WV2001')
     return ''
   }
+  const scopedSlotSourceAst = context.rewriteScopedSlot ? listExpAst : undefined
   let listExp = normalizeWxmlExpressionWithContext(rawListExp, context)
   let rangeBinding: string | undefined
   if (runtime || needsRangeBinding(listExpAst, forInfo, rawKeyExp, nativeKeyValue, context)) {
@@ -198,6 +199,7 @@ export function transformForElement(
     listExp,
     rawListExp,
     listExpAst,
+    scopedSlotSourceAst,
     rawListExpAst: rawListExpAst ?? undefined,
   }
   const scopeNames = [

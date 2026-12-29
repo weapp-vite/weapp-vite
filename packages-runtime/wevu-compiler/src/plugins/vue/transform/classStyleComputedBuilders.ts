@@ -109,7 +109,7 @@ function shouldReportForSourceError(info: ForParseResult) {
   const listExp = info.listExp?.trim() ?? ''
   return !listExp.startsWith(`${WEVU_SLOT_PROPS_DATA_KEY}.`)
     && !listExp.startsWith(`${WEVU_SLOT_OWNER_KEY}.`)
-    && !isScopedSlotOwnerBinding(info.listExpAst)
+    && !isScopedSlotOwnerBinding(info.scopedSlotSourceAst ?? info.listExpAst)
 }
 
 function createDataPropsFallbackExpression(fallback: t.Expression) {

@@ -328,23 +328,22 @@ describe('classStyleComputed', () => {
     expect(readableCode).toContain('模板运行时表达式执行失败: __wv_bind_0 = item.label')
   })
 
-  it('keeps scoped slot owner v-for source missing values silent during initialization', () => {
+  it.each([false, true])('keeps scoped slot owner v-for sources silent during initialization (bound: %s)', (bound) => {
+    const source = t.memberExpression(
+      t.memberExpression(t.thisExpression(), t.identifier('__wvOwnerProxy')),
+      t.identifier('tabItems'),
+    )
     const bindings: any = [
       {
         name: '__wv_bind_0',
         type: 'bind',
         exp: 'tabItems',
-        expAst: t.memberExpression(
-          t.memberExpression(t.thisExpression(), t.identifier('__wvOwnerProxy')),
-          t.identifier('tabItems'),
-        ),
+        expAst: source,
         forStack: [
           {
             listExp: '__wv_bind_0',
-            listExpAst: t.memberExpression(
-              t.memberExpression(t.thisExpression(), t.identifier('__wvOwnerProxy')),
-              t.identifier('tabItems'),
-            ),
+            listExpAst: bound ? t.memberExpression(t.thisExpression(), t.identifier('__wv_bind_0')) : source,
+            scopedSlotSourceAst: bound ? source : undefined,
             item: '__wv_item_0',
             index: '__wv_index_0',
             itemAliases: {
@@ -362,8 +361,9 @@ describe('classStyleComputed', () => {
     })
 
     expect(code).toContain('this.__wvOwnerProxy.tabItems')
-    expect(code).not.toContain('模板 v-for 数据源表达式执行失败: __wv_bind_0')
-    expect(code).not.toContain('模板运行时表达式执行失败: __wv_bind_0 = tabItems')
+    const readableCode = restoreEscapedUnicode(code ?? '')
+    expect(readableCode).not.toContain('模板 v-for 数据源表达式执行失败: __wv_bind_0')
+    expect(readableCode).not.toContain('模板运行时表达式执行失败: __wv_bind_0 = tabItems')
     expect(code).toContain('return this.__wvOwnerProxy.tabItems')
   })
 })

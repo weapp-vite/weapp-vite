@@ -183,6 +183,8 @@ export interface ForParseResult {
   listExp?: string
   rawListExp?: string
   listExpAst?: Expression
+  /** 作用域插槽改用计算绑定后，仍需通过原表达式识别尚未就绪的 owner。 */
+  scopedSlotSourceAst?: Expression
   /** 保留祖先循环原始项访问，供 key 投影计算遍历使用。 */
   rawListExpAst?: Expression
   projectedListExp?: string

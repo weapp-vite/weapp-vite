@@ -18,7 +18,7 @@ export function registerGithubIssuesBuildCase() {
     const pageJs = await fs.readFile(pageJsPath, 'utf-8')
 
     expect(pageWxml).toContain('issue-581 reactive array flush')
-    expect(pageWxml).toContain('wx:for="{{back.state}}"')
+    expect(pageWxml).toMatch(/wx:for="\{\{[\w$]+ \|\| \(back\.state\)\}\}" wx:for-item="value"/)
     expect(pageWxml).toContain('data-issue581-name="{{value.name}}"')
     expect(pageWxml).toContain('data-loading="{{back.loading ? \'true\' : \'false\'}}"')
     expect(pageWxml).toContain('data-row-count="{{back.state.length}}"')

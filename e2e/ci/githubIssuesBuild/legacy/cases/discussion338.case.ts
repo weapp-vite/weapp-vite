@@ -23,7 +23,7 @@ export function registerGithubIssuesBuildCase() {
     expect(pageWxml).toContain('<text class="span issue338-title">{{title}}</text>')
     expect(pageWxml).toContain('<image class="img issue338-cover" src="{{cover}}" mode="aspectFit" />')
     expect(pageWxml).toContain('<view class="section issue338-links">')
-    expect(pageWxml).toContain('<navigator class="a issue338-link" wx:for="{{links}}"')
+    expect(pageWxml).toMatch(/<navigator class="a issue338-link" wx:for="\{\{[\w$]+ \|\| \(links\)\}\}" wx:for-item="link"/)
     expect(pageWxml).toContain('url="{{\'/pages/\'+link+\'/index\'}}"')
     expect(pageWxml).not.toContain('<div')
     expect(pageWxml).not.toContain('<span')
