@@ -1,4 +1,4 @@
-import type { InputOptions, OutputChunk, OutputOptions } from 'rolldown'
+import type { OutputChunk, OutputOptions } from 'rolldown'
 import type { InternalOptions } from './types'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -19,94 +19,60 @@ export async function bundleFile(
   const dirnameVarName = '__vite_injected_original_dirname'
   const filenameVarName = '__vite_injected_original_filename'
   const importMetaUrlVarName = '__vite_injected_original_import_meta_url'
-  const rolldownInputOptions = options?.rolldownOptions?.input || {}
   const {
     transform: userTransform,
     resolve: userResolve,
     ...restRolldownInputOptions
-  } = rolldownInputOptions as InputOptions
+  } = options.rolldownOptions?.input ?? {}
 
   const transformDefine = {
-    ...((userTransform as any)?.define ?? {}),
+    ...userTransform?.define,
     '__dirname': dirnameVarName,
     '__filename': filenameVarName,
     'import.meta.url': importMetaUrlVarName,
     'import.meta.dirname': dirnameVarName,
     'import.meta.filename': filenameVarName,
   }
-  const transformOptions = {
-    ...(userTransform ?? {}),
-    define: transformDefine,
-  }
 
   const moduleSyncEnabled = await getModuleSyncConditionEnabled()
-  const userConditionNames = userResolve?.conditionNames as string[] | undefined
-  const conditionNames = [...(userConditionNames ?? [])]
+  const conditionNames = [...(userResolve?.conditionNames ?? [])]
   if (moduleSyncEnabled && !conditionNames.includes('module-sync')) {
     conditionNames.push('module-sync')
   }
+  const { tsconfigFilename, ...restResolve } = userResolve ?? {}
+  const tsconfig = options.tsconfig ?? tsconfigFilename ?? restRolldownInputOptions.tsconfig
   const resolveOptions = {
-    ...(userResolve ?? {}),
+    ...restResolve,
     mainFields: ['main'],
-    ...(typeof options.tsconfig === 'string'
-      ? { tsconfigFilename: options.tsconfig }
-      : {}),
     ...(conditionNames.length ? { conditionNames } : {}),
   }
 
-  /* eslint-disable no-console */
-  const originalConsoleWarn = console.warn
-  console.warn = (...args: any[]) => {
-    const message = typeof args[0] === 'string' ? args[0] : ''
-    if (
-      message.includes('resolve.tsconfigFilename')
-      || message.includes('Invalid input options')
-      || message.includes('top-level "define" option is deprecated')
-    ) {
-      return
-    }
-    originalConsoleWarn(...args)
-  }
-
-  let bundle: Awaited<ReturnType<typeof rolldown>>
-  try {
-    bundle = await rolldown({
-      ...restRolldownInputOptions,
-      input: fileName,
-      platform: 'node',
-      ...(options.tsconfig !== undefined ? { tsconfig: options.tsconfig } : {}),
-      resolve: resolveOptions,
-      // @ts-ignore
-      define: transformDefine,
-      transform: transformOptions as any,
-      // disable treeshake to include files that is not sideeffectful to `moduleIds`
-      treeshake: false,
-      plugins: [
-        createEntrySourcePlugin({
-          fileName,
-          source: options.source,
-        }),
-        createExternalizeDepsPlugin({
-          entryFile: fileName,
-          isESM,
-        }),
-        createFileScopeVariablesPlugin({
-          dirnameVarName,
-          filenameVarName,
-          importMetaUrlVarName,
-        }),
-      ],
-      external: options.external,
-    })
-  }
-  finally {
-    console.warn = originalConsoleWarn
-  }
-  /* eslint-enable no-console */
-
-  if (!bundle) {
-    throw new Error('Failed to initialize bundler')
-  }
+  const bundle = await rolldown({
+    ...restRolldownInputOptions,
+    input: fileName,
+    platform: 'node',
+    tsconfig,
+    resolve: resolveOptions,
+    transform: { ...userTransform, define: transformDefine },
+    // disable treeshake to include files that is not sideeffectful to `moduleIds`
+    treeshake: false,
+    plugins: [
+      createEntrySourcePlugin({
+        fileName,
+        source: options.source,
+      }),
+      createExternalizeDepsPlugin({
+        entryFile: fileName,
+        isESM,
+      }),
+      createFileScopeVariablesPlugin({
+        dirnameVarName,
+        filenameVarName,
+        importMetaUrlVarName,
+      }),
+    ],
+    external: options.external,
+  })
 
   const rolldownOutputOptions = options?.rolldownOptions?.output || {}
   const { codeSplitting: _codeSplitting, ...normalizedOutputOptions } = rolldownOutputOptions as OutputOptions & {

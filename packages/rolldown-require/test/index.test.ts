@@ -14,21 +14,24 @@ it('main', async () => {
   // assert.deepEqual(dependencies, ['test/fixture/a.ts', 'test/fixture/input.ts'])
 })
 
-it('does not emit inlineDynamicImports deprecation warnings', async () => {
+it('loads user defines without invalid or deprecated Rolldown options', async () => {
   const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {
-    await bundleRequire({
+    const { mod } = await bundleRequire({
       cwd: __dirname,
       filepath: './fixture/input.ts',
+      source: 'export default { value: __CONFIG_VALUE__, filename: __filename }',
+      rolldownOptions: {
+        input: { transform: { define: { __CONFIG_VALUE__: '42' } } },
+      },
     })
+    expect(mod.default.value).toBe(42)
+    expect(mod.default.filename.endsWith('input.ts')).toBe(true)
+    expect(warnSpy.mock.calls.flat().join('\n')).not.toMatch(/inlineDynamicImports|Unknown input options/)
   }
   finally {
     warnSpy.mockRestore()
   }
-  const warned = warnSpy.mock.calls
-    .map(call => String(call[0] ?? ''))
-    .some(message => message.includes('inlineDynamicImports'))
-  expect(warned).toBe(false)
 })
 
 it('preserveTemporaryFile', async () => {
@@ -61,12 +64,20 @@ it('ignore node_modules', async () => {
   }
 })
 
-it('resolve tsconfig paths', async () => {
-  const { mod } = await bundleRequire({
-    filepath: path.join(__dirname, './fixture/resolve-tsconfig-paths/input.ts'),
-    cwd: path.join(__dirname, './fixture/resolve-tsconfig-paths'),
-  })
+it('resolves tsconfig paths even with a conflicting legacy resolve option', async () => {
+  const cwd = path.join(__dirname, './fixture/resolve-tsconfig-paths')
+  const options = { cwd, filepath: './input.ts' }
+  const { mod } = await bundleRequire(options)
   assert.equal(mod.foo, 'foo')
+
+  const resolve = { tsconfigFilename: path.resolve(__dirname, '../tsconfig.json') }
+  const explicit = await bundleRequire({
+    ...options,
+    tsconfig: path.join(cwd, 'tsconfig.json'),
+    rolldownOptions: { input: { resolve } },
+  })
+  expect(explicit.mod.foo).toBe('foo')
+  expect(resolve.tsconfigFilename).toBe(path.resolve(__dirname, '../tsconfig.json'))
 })
 
 it('collects nested dependencies', async () => {

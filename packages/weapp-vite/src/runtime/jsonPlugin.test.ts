@@ -67,7 +67,7 @@ describe('runtime/jsonPlugin', () => {
     expect((await ctx.jsonService.read(file)).window.navigationBarTitleText).toBe('second')
   })
 
-  it('reads app.json.ts script config as plain object', async () => {
+  it('loads script JSON without option warnings and applies import.meta.env defines', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-json-plugin-'))
     tempRoots.push(root)
     const srcRoot = path.join(root, 'src')
@@ -76,12 +76,22 @@ describe('runtime/jsonPlugin', () => {
     await fs.writeFile(entry, `export default { pages: ['pages/index/index'] }\n`, 'utf8')
 
     const ctx = createTestContext(root)
+    const warn = vi.spyOn(console, 'warn')
     const result = await ctx.jsonService.read(entry)
+    expect(warn.mock.calls.flat().join('\n')).not.toMatch(/Unknown input options/)
 
     expect(result).toEqual({
       pages: ['pages/index/index'],
       subPackages: [],
     })
+
+    const page = path.join(srcRoot, 'index.json.ts')
+    ctx.configService.importMetaDefineEntries = {
+      'import.meta.env.PLATFORM': JSON.stringify('weapp'),
+      'import.meta.env.ENABLED': true,
+    }
+    await fs.writeFile(page, 'export default { navigationBarTitleText: import.meta.env.ENABLED ? import.meta.env.PLATFORM : "disabled" }')
+    expect(await ctx.jsonService.read(page)).toEqual({ navigationBarTitleText: 'weapp' })
   })
 
   it('normalizes legacy app.json subpackages without keeping both fields', async () => {
