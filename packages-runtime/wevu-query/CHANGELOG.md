@@ -1,5 +1,12 @@
 # @wevu/query
 
+## 0.1.15
+
+### Patch Changes
+
+- Updated dependencies:
+  - wevu@7.16.2
+
 ## 0.1.14
 
 ### Patch Changes

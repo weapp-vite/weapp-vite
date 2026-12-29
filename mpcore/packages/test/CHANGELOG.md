@@ -1,5 +1,12 @@
 # @mpcore/test
 
+## 1.4.3
+
+### Patch Changes
+
+- Updated dependencies:
+  - @mpcore/simulator@1.4.3
+
 ## 1.4.2
 
 ### Patch Changes

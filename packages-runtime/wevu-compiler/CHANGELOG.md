@@ -1,5 +1,21 @@
 # @wevu/compiler
 
+## 7.16.2
+
+### Patch Changes
+
+- fix(compiler): 修复页面调用 useAsyncPullDownRefresh 时未注入下拉刷新特性的问题
+
+  微信原生下拉刷新由页面事件触发一次。兼容宿主按页面处理同步和异步事件，缺少事件时补发，页面隐藏或卸载后取消补发。
+
+- fix(compiler): 修复 Vue 数字 v-for 的循环项和动态样式错位问题
+
+  数字范围的项从 1 开始，索引从 0 开始。非整数、负数和非有限数渲染空列表。模拟器中的原生 wx:for 保持微信的零起始行为。
+
+- Updated dependencies:
+  - @weapp-vite/ast@7.16.2
+  - rolldown-require@2.1.13
+
 ## 7.16.1
 
 ### Patch Changes

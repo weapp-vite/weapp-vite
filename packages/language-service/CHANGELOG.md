@@ -1,5 +1,12 @@
 # @weapp-vite/language-service
 
+## 0.1.14
+
+### Patch Changes
+
+- Updated dependencies:
+  - @weapp-vite/ast@7.16.2
+
 ## 0.1.13
 
 ### Patch Changes

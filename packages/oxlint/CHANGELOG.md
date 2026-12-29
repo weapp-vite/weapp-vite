@@ -1,5 +1,12 @@
 # @weapp-vite/oxlint
 
+## 0.1.14
+
+### Patch Changes
+
+- Updated dependencies:
+  - @weapp-vite/language-service@0.1.14
+
 ## 0.1.13
 
 ### Patch Changes

@@ -1,5 +1,7 @@
 # @weapp-vite/ast
 
+## 7.16.2
+
 ## 7.16.1
 
 ### Patch Changes
