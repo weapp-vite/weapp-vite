@@ -1,11 +1,10 @@
 import type { TemplateRefValue } from '@/runtime/types'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from '@/index'
 import { ref } from '@/reactivity'
 import { getCurrentPageStackSnapshot, getNavigationBarMetrics, useAsyncPullDownRefresh, useBoundingClientRect, useElementIntersectionObserver, useNavigationBarMetrics, usePageStack } from '@/runtime'
 import { setCurrentInstance, setCurrentSetupContext } from '@/runtime/hooks'
 import { callHookList } from '@/runtime/hooks/base'
-import { bindCurrentPageInstance, ensureMiniProgramGlobalPatched, releaseCurrentPageInstance } from '@/runtime/register/component/lifecycle/platform'
 import { updateTemplateRefs } from '@/runtime/templateRefs'
 import { useTemplateRef } from '@/runtime/vueCompat'
 
@@ -235,42 +234,135 @@ describe('runtime host composables', () => {
     expect(stopPullDownRefresh).toHaveBeenCalledOnce()
   })
 
-  it('dispatches once when startPullDownRefresh synchronously fires the page event', async () => {
-    const refresh = vi.fn()
-    const stopPullDownRefresh = vi.fn()
-    const register = vi.fn()
-    vi.stubGlobal('Component', register)
-    const instance = {}
-    try {
+  describe('programmatic pull-down refresh', () => {
+    const start = vi.fn()
+    const host = { startPullDownRefresh: start }
+    const unloadPages: (() => void)[] = []
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.stubGlobal('wx', host)
+    })
+
+    function mountPage() {
+      const refresh = vi.fn()
+      const stop = vi.fn()
+      const register = vi.fn()
+      vi.stubGlobal('Component', register)
       defineComponent({
         features: { enableOnPullDownRefresh: true },
         setup() {
-          useAsyncPullDownRefresh(refresh, { stopPullDownRefresh })
+          useAsyncPullDownRefresh(refresh, { stopPullDownRefresh: stop })
         },
       })
       const page = register.mock.calls[0]![0]
+      const instance = {}
       page.lifetimes.attached.call(instance)
-      const start = vi.fn().mockImplementationOnce(() => page.onPullDownRefresh.call(instance))
-      const host = { startPullDownRefresh: start }
-      vi.stubGlobal('wx', host)
-      ensureMiniProgramGlobalPatched()
-      bindCurrentPageInstance(instance)
-
-      host.startPullDownRefresh()
-      await flushAsyncHooks()
-      expect(refresh).toHaveBeenCalledOnce()
-      expect(stopPullDownRefresh).toHaveBeenCalledOnce()
-
-      // 宿主未分发页面事件时，仍由运行时补发。
-      host.startPullDownRefresh()
-      await flushAsyncHooks()
-      expect(refresh).toHaveBeenCalledTimes(2)
-      expect(stopPullDownRefresh).toHaveBeenCalledTimes(2)
+      page.onShow.call(instance)
+      unloadPages.push(() => page.onUnload.call(instance))
+      return {
+        refresh,
+        stop,
+        pull: () => page.methods.onPullDownRefresh.call(instance),
+        hide: () => page.onHide.call(instance),
+        show: () => page.onShow.call(instance),
+      }
     }
-    finally {
-      releaseCurrentPageInstance(instance)
+
+    afterEach(() => {
+      unloadPages.splice(0).reverse().forEach(unload => unload())
+      vi.useRealTimers()
       vi.unstubAllGlobals()
-    }
+      start.mockReset()
+    })
+
+    it.each(['sync', 'microtask', 'next task', 'delayed', 'silent'] as const)('refreshes and stops once for a %s host', async (mode) => {
+      const page = mountPage()
+      const result = {}
+      const options = { success: vi.fn() }
+      start.mockImplementationOnce(() => {
+        if (mode === 'sync') {
+          page.pull()
+        }
+        else if (mode === 'microtask') {
+          void Promise.resolve().then(page.pull)
+        }
+        else if (mode !== 'silent') {
+          setTimeout(page.pull, mode === 'delayed' ? 20 : 0)
+        }
+        return result
+      })
+
+      expect(host.startPullDownRefresh(options)).toBe(result)
+      expect(start).toHaveBeenCalledWith(options)
+      expect(start.mock.contexts[0]).toBe(host)
+      await vi.runAllTimersAsync()
+      expect(page.refresh).toHaveBeenCalledOnce()
+      expect(page.stop).toHaveBeenCalledOnce()
+
+      page.pull()
+      await vi.runAllTimersAsync()
+      expect(page.refresh).toHaveBeenCalledTimes(2)
+      expect(page.stop).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps the active page fallback when another page receives a refresh', async () => {
+      const previous = mountPage()
+      previous.hide()
+      const active = mountPage()
+      start.mockImplementationOnce(previous.pull)
+      host.startPullDownRefresh()
+      await vi.runAllTimersAsync()
+      expect(previous.refresh).toHaveBeenCalledOnce()
+      expect(active.refresh).toHaveBeenCalledOnce()
+      expect(active.stop).toHaveBeenCalledOnce()
+    })
+
+    it('cancels pending refreshes on hide even when the same page is shown again', async () => {
+      const page = mountPage()
+      host.startPullDownRefresh()
+      page.hide()
+      page.show()
+      await vi.runAllTimersAsync()
+      expect(page.refresh).not.toHaveBeenCalled()
+      host.startPullDownRefresh()
+      await vi.runAllTimersAsync()
+      expect(page.refresh).toHaveBeenCalledOnce()
+    })
+
+    it('matches one event to only one of two pending requests', async () => {
+      const page = mountPage()
+      host.startPullDownRefresh()
+      host.startPullDownRefresh()
+      page.pull()
+      await vi.runAllTimersAsync()
+      expect(page.refresh).toHaveBeenCalledTimes(2)
+      expect(page.stop).toHaveBeenCalledTimes(2)
+    })
+
+    it('waits for a pending host promise and preserves its identity', async () => {
+      const page = mountPage()
+      const result = new Promise<void>(resolve => setTimeout(resolve, 500))
+      start.mockReturnValueOnce(result)
+      expect(host.startPullDownRefresh()).toBe(result)
+      void result.then(page.pull)
+      await vi.runAllTimersAsync()
+      expect(page.refresh).toHaveBeenCalledOnce()
+      expect(page.stop).toHaveBeenCalledOnce()
+    })
+
+    it('does not synthesize events after a throw or a rejection', async () => {
+      const page = mountPage()
+      const error = new Error('failed to start')
+      start.mockImplementationOnce(() => {
+        throw error
+      }).mockRejectedValueOnce(error)
+      expect(() => host.startPullDownRefresh()).toThrow(error)
+      await expect(host.startPullDownRefresh()).rejects.toBe(error)
+      await vi.runAllTimersAsync()
+      expect(page.refresh).not.toHaveBeenCalled()
+      expect(page.stop).not.toHaveBeenCalled()
+    })
   })
 
   it('reports pull-down refresh errors and still stops refresh state', async () => {

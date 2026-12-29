@@ -111,6 +111,35 @@ describe('e2e app: template-wevu-tdesign-regression runtime errors', { concurren
     })
   })
 
+  for (const trigger of ['onPullDownRefresh', 'startPullDownRefresh'] as const) {
+    it(`refreshes the homepage once through ${trigger}`, async (ctx) => {
+      const route = '/pages/index/index'
+      const acceptance = createDomAcceptance(ctx, TDESIGN_FIXTURE, [
+        { id: 'initial', route, action: '检查下拉刷新前的首页指标', nodes: dashboardNodes() },
+        { id: 'refreshed', route, action: '检查刷新提示和更新一次的指标', nodes: [...dashboardNodes(true), classText('t-toast__text', '指标已刷新')] },
+        { id: 'settled', route, action: '提示关闭后检查指标没有再次变化', nodes: [...dashboardNodes(true), { selector: xpathClass('t-toast__text'), query: 'xpath', count: 0 }] },
+      ])
+      const miniProgram = await getSharedMiniProgram()
+      await withFixtureCaseScope({
+        flush: flushRuntimeConsoleSessions,
+        attach: () => attachCaseCollectors(miniProgram),
+        verify: verifyCaseCollectors,
+        run: async () => {
+          const page = await relaunchTemplateWevuTdesignRegressionPage(ctx, miniProgram, route, trigger)
+          await acceptance.check('initial', miniProgram, page)
+          if (trigger === 'onPullDownRefresh') {
+            await page.callMethodWithOptions(trigger, { routeOnly: true, timeout: 10_000 })
+          }
+          else {
+            await miniProgram.callWxMethod(trigger)
+          }
+          await acceptance.check('refreshed', miniProgram, page)
+          await acceptance.check('settled', miniProgram, page)
+        },
+      })
+    })
+  }
+
   it('does not emit runtime console errors when homepage layout toast is triggered', async (ctx) => {
     const acceptance = createDomAcceptance(ctx, TDESIGN_FIXTURE, [
       { id: 'initial', route: '/pages/index/index', action: '检查刷新前的 KPI', nodes: dashboardNodes() },

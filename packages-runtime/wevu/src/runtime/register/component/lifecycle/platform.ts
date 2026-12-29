@@ -11,6 +11,7 @@ import {
 
 let miniProgramGlobalPatched = false
 let currentPageInstance: InternalRuntimeState | undefined
+const pendingPullDownRefreshes = new WeakMap<InternalRuntimeState, Set<() => void>>()
 type ShareMenuName = 'shareAppMessage' | 'shareTimeline'
 export function getCurrentPageInstance() {
   return currentPageInstance
@@ -21,6 +22,8 @@ export function bindCurrentPageInstance(target: InternalRuntimeState) {
 }
 
 export function releaseCurrentPageInstance(target: InternalRuntimeState) {
+  pendingPullDownRefreshes.get(target)?.forEach(cancel => cancel())
+  pendingPullDownRefreshes.delete(target)
   if (currentPageInstance === target) {
     currentPageInstance = undefined
   }
@@ -40,10 +43,47 @@ export function resolvePageOptions(target: InternalRuntimeState) {
   return {}
 }
 
-let pullDownRefreshDispatches = 0
+// 兼容未声明原生派发能力的宿主，给异步桥接留出时间，再为缺失的事件补发。
+const PULL_DOWN_REFRESH_FALLBACK_MS = 100
+
+function startPullDownRefreshWithFallback(page: InternalRuntimeState, start: () => any) {
+  const pending = pendingPullDownRefreshes.get(page) ?? new Set<() => void>()
+  pendingPullDownRefreshes.set(page, pending)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function cancel() {
+    pending.delete(cancel)
+    clearTimeout(timer)
+  }
+  function schedule() {
+    if (pending.has(cancel)) {
+      timer = setTimeout(() => {
+        if (pending.delete(cancel) && currentPageInstance === page) {
+          callHookList(page, 'onPullDownRefresh', [])
+        }
+      }, PULL_DOWN_REFRESH_FALLBACK_MS)
+    }
+  }
+  pending.add(cancel)
+  try {
+    const result = start()
+    if (typeof result?.then === 'function') {
+      result.then(schedule, cancel)
+    }
+    else {
+      schedule()
+    }
+    return result
+  }
+  catch (error) {
+    cancel()
+    throw error
+  }
+}
 
 export function dispatchPullDownRefresh(page: InternalRuntimeState, args: any[]) {
-  pullDownRefreshDispatches++
+  // 一个页面事件只抵消该页面最早的一次待补发请求。
+  const cancel = pendingPullDownRefreshes.get(page)?.values().next().value
+  cancel?.()
   callHookList(page, 'onPullDownRefresh', args)
 }
 
@@ -58,16 +98,14 @@ export function ensureMiniProgramGlobalPatched() {
   }
   if (supportsCurrentMiniProgramRuntimeCapability('pullDownRefreshApi')) {
     const rawStartPullDownRefresh = miniProgramGlobal.startPullDownRefresh as ((...args: any[]) => any) | undefined
-    if (typeof rawStartPullDownRefresh === 'function') {
+    // 微信原生 API 自行派发页面事件，不能根据 API 返回时机推断事件缺失。
+    const nativeRefresh = (import.meta as ImportMeta & { env?: { PLATFORM?: string } }).env?.PLATFORM === 'weapp'
+      && typeof miniProgramGlobal.canIUse === 'function'
+      && miniProgramGlobal.canIUse('startPullDownRefresh') === true
+    if (typeof rawStartPullDownRefresh === 'function' && !nativeRefresh) {
       miniProgramGlobal.startPullDownRefresh = function startPullDownRefreshPatched(...args: any[]) {
-        const page = currentPageInstance
-        const before = pullDownRefreshDispatches
-        const result = rawStartPullDownRefresh.apply(this, args)
-        // 部分宿主会在 startPullDownRefresh 返回前同步派发页面事件。
-        if (page && page === currentPageInstance && before === pullDownRefreshDispatches) {
-          callHookList(page, 'onPullDownRefresh', [])
-        }
-        return result
+        const start = () => rawStartPullDownRefresh.apply(this, args)
+        return currentPageInstance ? startPullDownRefreshWithFallback(currentPageInstance, start) : start()
       }
     }
   }
