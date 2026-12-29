@@ -1,3 +1,4 @@
+import type { NodePath } from '@weapp-vite/ast/babelTraverse'
 import type { File, FunctionDeclaration } from '@weapp-vite/ast/babelTypes'
 import type { StaticTemplateCompileResult, StaticTemplateRoot } from './types'
 import { BABEL_TS_MODULE_PARSER_OPTIONS, generate, parse, traverse } from '@weapp-vite/ast'
@@ -6,6 +7,12 @@ import { renderStaticTemplate } from './render'
 import { ReactStaticTemplateUnsupportedError } from './types'
 
 const REACT_RUNTIME_MODULE_ID = '@weapp-vite/react'
+const HOST_COMPONENT_TAGS = {
+  Button: 'button',
+  Input: 'input',
+  Text: 'text',
+  View: 'view',
+}
 
 export class ReactNativeBridgeStaticError extends Error {
   constructor(filename: string, cause: unknown) {
@@ -18,16 +25,27 @@ export class ReactNativeBridgeStaticError extends Error {
 function collectRuntimeImportNames(ast: File, importedName: string) {
   const names = new Set<string>()
   for (const statement of ast.program.body) {
-    if (!t.isImportDeclaration(statement) || statement.source.value !== REACT_RUNTIME_MODULE_ID) {
+    if (!t.isImportDeclaration(statement) || statement.importKind === 'type' || statement.source.value !== REACT_RUNTIME_MODULE_ID) {
       continue
     }
     for (const specifier of statement.specifiers) {
-      if (t.isImportSpecifier(specifier) && t.isIdentifier(specifier.imported, { name: importedName })) {
+      if (t.isImportSpecifier(specifier) && specifier.importKind !== 'type' && t.isIdentifier(specifier.imported, { name: importedName })) {
         names.add(specifier.local.name)
       }
     }
   }
   return names
+}
+
+/** 宿主组件由导入来源决定；同名的第三方或本地组件不是宿主元素。 */
+function collectHostComponentTags(ast: File) {
+  const tags = new Map<string, string>()
+  for (const [importedName, tag] of Object.entries(HOST_COMPONENT_TAGS)) {
+    for (const localName of collectRuntimeImportNames(ast, importedName)) {
+      tags.set(localName, tag)
+    }
+  }
+  return tags
 }
 
 function collectNativeComponentTags(ast: File, factoryNames: Set<string>) {
@@ -73,9 +91,10 @@ export function hasNativeComponentBridge(source: string) {
   return collectNativeBridgeContext(ast).nativeComponentTags.size > 0
 }
 
-function resolveViewComponent(ast: File, filename: string, componentName?: string): FunctionDeclaration {
+function resolveViewComponent(ast: File, filename: string, componentName?: string) {
   const unsupported = () => new ReactStaticTemplateUnsupportedError(`[react] ${filename} 无法确定静态模板根组件；视图模块的值导出必须指向同一个本地函数声明`)
   let component: FunctionDeclaration | undefined
+  let view: NodePath<FunctionDeclaration> | undefined
   traverse(ast, {
     Program(path) {
       function select(node: t.Node) {
@@ -99,7 +118,6 @@ function resolveViewComponent(ast: File, filename: string, componentName?: strin
           throw unsupported()
         }
         component = binding.path.node
-        path.stop()
         return
       }
       // 原生入口从视图模块导入组件；多个别名可以指向同一函数，但不能猜入口导入了哪一个值。
@@ -125,13 +143,20 @@ function resolveViewComponent(ast: File, filename: string, componentName?: strin
           throw unsupported()
         }
       }
+    },
+    FunctionDeclaration(path) {
+      if (path.node !== component) {
+        path.skip()
+        return
+      }
+      view = path
       path.stop()
     },
   })
-  if (!component) {
+  if (!view) {
     throw unsupported()
   }
-  return component
+  return view
 }
 
 function findReturnedTemplate(component: FunctionDeclaration): StaticTemplateRoot | undefined {
@@ -154,7 +179,7 @@ export function compileStaticReactPage(
   const ast = parse(source, BABEL_TS_MODULE_PARSER_OPTIONS) as File
   const bridgeContext = collectNativeBridgeContext(ast)
   try {
-    const component = resolveViewComponent(ast, filename, componentName)
+    const { node: component, scope } = resolveViewComponent(ast, filename, componentName)
     const root = findReturnedTemplate(component)
     if (!root) {
       throw new ReactStaticTemplateUnsupportedError(`static template 组件 ${component.id?.name ?? 'default'} 必须直接 return JSX`)
@@ -162,6 +187,9 @@ export function compileStaticReactPage(
 
     const context = {
       ...bridgeContext,
+      hostComponentTags: collectHostComponentTags(ast),
+      // 模板只接受函数体直接返回的 JSX，参数和局部声明会遮蔽模块级绑定。
+      isModuleBinding: (name: string) => scope.getBinding(name)?.scope.path.isProgram() === true,
       slots: [],
       slotSeed: 0,
       usedNativeComponents: new Set<string>(),

@@ -25,6 +25,7 @@ describe('React runtime benchmark build', { concurrent: false }, () => {
     expect(dynamicWxml).toContain('{{root:root}}')
     expect(staticWxml).toContain('{{slots.s3.text}}')
     expect(staticWxml).not.toContain('{{root:root}}')
+    expect(await fs.pathExists(path.join(APP_ROOT, 'dist/pages/index.wxml')), '共享的 src/pages/view.tsx 不是入口').toBe(false)
     expect(runnerSource).toContain('../../apps/runtime-bench-react')
     expect(updateSource).toContain('runtime.root.render')
   })

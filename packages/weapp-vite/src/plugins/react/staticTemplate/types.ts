@@ -17,6 +17,8 @@ export interface StaticTemplateCompileResult {
 }
 
 export interface StaticTemplateRenderContext {
+  hostComponentTags: Map<string, string>
+  isModuleBinding: (name: string) => boolean
   nativeComponentTags: Map<string, string>
   slots: StaticTemplateSlot[]
   slotSeed: number

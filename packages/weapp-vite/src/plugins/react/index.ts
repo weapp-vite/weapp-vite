@@ -13,19 +13,29 @@ import { ReactStaticTemplateUnsupportedError } from './staticTemplate/types'
 export const REACT_PLUGIN_NAME = 'weapp-vite:react'
 
 interface ReactTemplateAsset {
+  entryName: string
   nativeComponents: string[]
   source: string
 }
 
-function resolveStaticTemplateFileName(ctx: CompilerContext, id: string) {
+/** 视图模块 `view.tsx` 的模板归属同目录的 `index` 入口。 */
+function resolveTemplateOwnerName(relativePath: string) {
+  return relativePath
+    .replace(/\.(?:jsx|tsx)$/, '')
+    .replace(/\/view$/, '/index')
+}
+
+function resolveTemplateOwner(ctx: CompilerContext, id: string) {
   const cleanId = id.split('?', 1)[0] ?? id
-  const relative = ctx.configService.relativeOutputPath(cleanId)
-  let fileName = relative
-    .replace(/\.(?:jsx|tsx)$/, '.wxml')
-  if (fileName.endsWith('/view.wxml')) {
-    fileName = fileName.replace(/\/view\.wxml$/, '/index.wxml')
+  return {
+    entryName: resolveTemplateOwnerName(ctx.configService.relativeAbsoluteSrcRoot(cleanId)),
+    fileName: `${resolveTemplateOwnerName(ctx.configService.relativeOutputPath(cleanId))}.wxml`,
   }
-  return fileName
+}
+
+function isTemplateEntry(ctx: CompilerContext, entryName: string) {
+  const entry = ctx.runtimeState?.build?.hmr?.entriesMap.get(entryName)
+  return entry !== undefined && entry.type !== 'app'
 }
 
 function createDynamicTemplate(fileName: string) {
@@ -114,7 +124,7 @@ export function createReactPlugin(ctx: CompilerContext): Plugin[] {
       return
     }
     const cleanId = id.split('?', 1)[0] ?? id
-    const fileName = resolveStaticTemplateFileName(ctx, cleanId)
+    const { entryName, fileName } = resolveTemplateOwner(ctx, cleanId)
     if (event === 'delete') {
       templates.delete(fileName)
       return
@@ -123,6 +133,7 @@ export function createReactPlugin(ctx: CompilerContext): Plugin[] {
       const source = await readFile(cleanId, 'utf8')
       const compiled = compileStaticReactPage(source, cleanId)
       templates.set(fileName, {
+        entryName,
         nativeComponents: compiled.nativeComponents,
         source: compiled.template,
       })
@@ -132,6 +143,7 @@ export function createReactPlugin(ctx: CompilerContext): Plugin[] {
         throw error
       }
       templates.set(fileName, {
+        entryName,
         nativeComponents: [],
         source: createDynamicTemplate(fileName),
       })
@@ -159,10 +171,7 @@ export function createReactPlugin(ctx: CompilerContext): Plugin[] {
       observeReactSourceInput(ctx, source, id)
 
       let transformedSource = source
-      const fileName = resolveStaticTemplateFileName(
-        ctx,
-        id,
-      )
+      const { entryName, fileName } = resolveTemplateOwner(ctx, id)
       if (resolved.renderMode === 'dynamic' && hasNativeComponentBridge(source)) {
         throw new Error(`[react] ${id} 使用了原生组件 bridge，renderMode: 'dynamic' 不支持自定义组件`)
       }
@@ -170,6 +179,7 @@ export function createReactPlugin(ctx: CompilerContext): Plugin[] {
         try {
           const compiled = compileStaticReactPage(source, id)
           templates.set(fileName, {
+            entryName,
             nativeComponents: compiled.nativeComponents,
             source: compiled.template,
           })
@@ -180,6 +190,7 @@ export function createReactPlugin(ctx: CompilerContext): Plugin[] {
             throw error
           }
           templates.set(fileName, {
+            entryName,
             nativeComponents: [],
             source: createDynamicTemplate(fileName),
           })
@@ -190,6 +201,7 @@ export function createReactPlugin(ctx: CompilerContext): Plugin[] {
       }
       else {
         templates.set(fileName, {
+          entryName,
           nativeComponents: [],
           source: createDynamicTemplate(fileName),
         })
@@ -224,6 +236,10 @@ export function createReactPlugin(ctx: CompilerContext): Plugin[] {
       for (const [fileName, template] of templates) {
         if (template.nativeComponents.length > 0) {
           validateNativeBridgeConfiguration(ctx, bundle, fileName, template.nativeComponents)
+        }
+        // 入口可能晚于自身源码的 transform 登记，因此在产物阶段判断归属。
+        if (!isTemplateEntry(ctx, template.entryName)) {
+          continue
         }
         const existing = bundle[fileName]
         if (existing?.type === 'asset') {

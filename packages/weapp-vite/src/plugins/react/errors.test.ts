@@ -18,6 +18,10 @@ const unsupportedSources = [
   ['missing export', 'function Row() { return <button /> }'],
   ['member tag', 'export function View() { return <UI.View /> }'],
   ['dynamic component', 'export function View() { return <Custom /> }'],
+  ['shadowed host parameter', 'import { Button } from "@weapp-vite/react"; export function Page({ Button }) { return <Button /> }'],
+  ['shadowed host alias', 'import { View as Box } from "@weapp-vite/react"; export default function () { function Box() { return <view /> } return <Box /> }'],
+  ['shadowed slot', 'import { Slot } from "@weapp-vite/react"; export function Page({ Slot }) { return <Slot /> }'],
+  ['lowercase JSX alias', 'import { Text as label } from "@weapp-vite/react"; export function Page() { return <label /> }'],
   ['spread attributes', 'export function View(props) { return <view {...props} /> }'],
   ['unsupported event', 'export function View() { return <view onUnknown={() => {}} /> }'],
   ['dynamic children', 'export function View({ items }) { return <view>{items.map(item => <text>{item}</text>)}</view> }'],
@@ -39,9 +43,11 @@ async function createFixture(renderMode: 'auto' | 'static' = 'auto') {
   const plugin = createReactPlugin({
     configService: {
       cwd,
+      relativeAbsoluteSrcRoot: (file: string) => path.relative(path.join(cwd, 'src'), file).replaceAll('\\', '/'),
       relativeOutputPath: (file: string) => path.relative(path.join(cwd, 'src'), file).replaceAll('\\', '/'),
       weappViteConfig: { react: { renderMode } },
     },
+    runtimeState: { build: { hmr: { entriesMap: new Map([['pages/home/index', { type: 'page' }]]) } } },
   } as unknown as CompilerContext)[0]!
   const context = { warn: vi.fn() }
   await plugin.transform!.call(context as never, baseline, file)
