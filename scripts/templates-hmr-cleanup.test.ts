@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fixture = vi.hoisted(() => ({
   stop: vi.fn(),
+  closeOutputWatcher: vi.fn(),
   inspector: vi.fn(),
   measure: vi.fn(),
   completion: vi.fn(),
@@ -89,6 +90,10 @@ vi.mock('../e2e/utils/hmr-helpers', () => ({
   },
 }))
 vi.mock('./benchmarkTemplatesHmr/initialOutput', () => ({ waitForBenchmarkInitialOutputs: async () => {} }))
+// 产物读取已由下方替身完成，清理用例只验证监听器的释放，不依赖系统目录事件。
+vi.mock('./benchmarkTemplatesHmr/outputChanges', () => ({
+  createBenchmarkOutputChanges: () => ({ revision: 0, wait: vi.fn(), close: fixture.closeOutputWatcher }),
+}))
 vi.mock('./benchmarkTemplatesHmr/emittedOutput', () => ({
   createEmittedScriptReader: vi.fn(),
   waitForBenchmarkOutput: async () => {},
@@ -239,6 +244,8 @@ describe('template HMR benchmark cleanup', () => {
     fixture.stop.mockRejectedValue(stopError)
     fixture.logFailure = logError
     await expect(runBenchmark()).rejects.toMatchObject({ errors: [stopError, logError], cause: stopError })
+    expect(fixture.closeOutputWatcher).toHaveBeenCalledOnce()
+    expect(fixture.closeOutputWatcher).toHaveBeenCalledBefore(fixture.stop)
     await expectPreservedFixture()
   })
 
