@@ -8,6 +8,18 @@ const read = name => readWorkflowFixture(name)
 const prNodeSelector = expression(`fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1'`)
 
 describe('independent CI preparation with unchanged validation scope', () => {
+  it.each([
+    ['reusable-macos-admission.yml', 'admit', '60'],
+    ['reusable-node-command.yml', 'run', '120'],
+    ['ci-dimina.yml', 'web', '120'],
+  ])('bounds stalled fetches on the checkout step in %s', (file, job, seconds) => {
+    const checkout = read(file).jobs[job].steps.find(step => step.uses?.startsWith('actions/checkout@'))
+    expect(checkout.env).toMatchObject({
+      GIT_HTTP_LOW_SPEED_LIMIT: '1',
+      GIT_HTTP_LOW_SPEED_TIME: seconds,
+    })
+  })
+
   it('installs the build actual Node version in every coverage shard and merge', () => {
     const action = parse(readFileSync(new URL('../.github/actions/setup-node-pnpm/action.yml', import.meta.url), 'utf8'))
     const registryRetries = action.runs.steps.find(step => step.name === 'Configure package registry retries')

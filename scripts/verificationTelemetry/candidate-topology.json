@@ -675,6 +675,10 @@
         {
           "name": "Check out code",
           "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "env": {
+            "GIT_HTTP_LOW_SPEED_LIMIT": "1",
+            "GIT_HTTP_LOW_SPEED_TIME": "120"
+          },
           "with": {
             "ref": "${{ env.BUILD_ARTIFACT_EXPECTED_COMMIT }}",
             "fetch-depth": "${{ inputs.fetch_depth }}",
@@ -1215,6 +1219,10 @@
       "steps": [
         {
           "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "env": {
+            "GIT_HTTP_LOW_SPEED_LIMIT": "1",
+            "GIT_HTTP_LOW_SPEED_TIME": "60"
+          },
           "with": {
             "ref": "${{ github.workflow_sha }}",
             "persist-credentials": false
