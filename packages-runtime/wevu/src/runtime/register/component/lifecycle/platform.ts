@@ -40,6 +40,13 @@ export function resolvePageOptions(target: InternalRuntimeState) {
   return {}
 }
 
+let pullDownRefreshDispatches = 0
+
+export function dispatchPullDownRefresh(page: InternalRuntimeState, args: any[]) {
+  pullDownRefreshDispatches++
+  callHookList(page, 'onPullDownRefresh', args)
+}
+
 export function ensureMiniProgramGlobalPatched() {
   if (miniProgramGlobalPatched) {
     return
@@ -53,9 +60,12 @@ export function ensureMiniProgramGlobalPatched() {
     const rawStartPullDownRefresh = miniProgramGlobal.startPullDownRefresh as ((...args: any[]) => any) | undefined
     if (typeof rawStartPullDownRefresh === 'function') {
       miniProgramGlobal.startPullDownRefresh = function startPullDownRefreshPatched(...args: any[]) {
+        const page = currentPageInstance
+        const before = pullDownRefreshDispatches
         const result = rawStartPullDownRefresh.apply(this, args)
-        if (currentPageInstance) {
-          callHookList(currentPageInstance, 'onPullDownRefresh', [])
+        // 部分宿主会在 startPullDownRefresh 返回前同步派发页面事件。
+        if (page && page === currentPageInstance && before === pullDownRefreshDispatches) {
+          callHookList(page, 'onPullDownRefresh', [])
         }
         return result
       }

@@ -25,6 +25,13 @@ useScrollViewRestoration()
     expect([...unused]).toEqual([])
   })
 
+  it.each(['babel', 'oxc'] as const)('enables pull-down refresh only when the async helper is called with %s', (astEngine) => {
+    const imports = 'import { useAsyncPullDownRefresh } from \'wevu\''
+    const enabled = collectWevuPageFeatureFlagsFromCode(`${imports}\nuseAsyncPullDownRefresh(async () => {})`, { astEngine })
+    expect([...enabled]).toEqual(['enableOnPullDownRefresh'])
+    expect([...collectWevuPageFeatureFlagsFromCode(imports, { astEngine })]).toEqual([])
+  })
+
   it('collects flags from named and namespace hook calls', () => {
     const ast = parseJsLike(`
 import { onShareTimeline as onTimeline } from 'wevu'

@@ -1,9 +1,11 @@
 import type { TemplateRefValue } from '@/runtime/types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent } from '@/index'
 import { ref } from '@/reactivity'
 import { getCurrentPageStackSnapshot, getNavigationBarMetrics, useAsyncPullDownRefresh, useBoundingClientRect, useElementIntersectionObserver, useNavigationBarMetrics, usePageStack } from '@/runtime'
 import { setCurrentInstance, setCurrentSetupContext } from '@/runtime/hooks'
 import { callHookList } from '@/runtime/hooks/base'
+import { bindCurrentPageInstance, ensureMiniProgramGlobalPatched, releaseCurrentPageInstance } from '@/runtime/register/component/lifecycle/platform'
 import { updateTemplateRefs } from '@/runtime/templateRefs'
 import { useTemplateRef } from '@/runtime/vueCompat'
 
@@ -231,6 +233,44 @@ describe('runtime host composables', () => {
 
     expect(refresh).toHaveBeenCalledOnce()
     expect(stopPullDownRefresh).toHaveBeenCalledOnce()
+  })
+
+  it('dispatches once when startPullDownRefresh synchronously fires the page event', async () => {
+    const refresh = vi.fn()
+    const stopPullDownRefresh = vi.fn()
+    const register = vi.fn()
+    vi.stubGlobal('Component', register)
+    const instance = {}
+    try {
+      defineComponent({
+        features: { enableOnPullDownRefresh: true },
+        setup() {
+          useAsyncPullDownRefresh(refresh, { stopPullDownRefresh })
+        },
+      })
+      const page = register.mock.calls[0]![0]
+      page.lifetimes.attached.call(instance)
+      const start = vi.fn().mockImplementationOnce(() => page.onPullDownRefresh.call(instance))
+      const host = { startPullDownRefresh: start }
+      vi.stubGlobal('wx', host)
+      ensureMiniProgramGlobalPatched()
+      bindCurrentPageInstance(instance)
+
+      host.startPullDownRefresh()
+      await flushAsyncHooks()
+      expect(refresh).toHaveBeenCalledOnce()
+      expect(stopPullDownRefresh).toHaveBeenCalledOnce()
+
+      // 宿主未分发页面事件时，仍由运行时补发。
+      host.startPullDownRefresh()
+      await flushAsyncHooks()
+      expect(refresh).toHaveBeenCalledTimes(2)
+      expect(stopPullDownRefresh).toHaveBeenCalledTimes(2)
+    }
+    finally {
+      releaseCurrentPageInstance(instance)
+      vi.unstubAllGlobals()
+    }
   })
 
   it('reports pull-down refresh errors and still stops refresh state', async () => {

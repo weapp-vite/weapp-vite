@@ -9,6 +9,7 @@ export const WE_VU_PAGE_HOOK_TO_FEATURE = {
   onPageScroll: 'enableOnPageScroll',
   usePageScrollRestoration: 'enableOnPageScroll',
   onPullDownRefresh: 'enableOnPullDownRefresh',
+  useAsyncPullDownRefresh: 'enableOnPullDownRefresh',
   onReachBottom: 'enableOnReachBottom',
   onRouteDone: 'enableOnRouteDone',
   onTabItemTap: 'enableOnTabItemTap',

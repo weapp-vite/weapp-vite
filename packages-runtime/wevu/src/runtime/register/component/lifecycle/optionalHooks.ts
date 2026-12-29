@@ -5,6 +5,7 @@ import {
 } from '@weapp-core/constants'
 import { callHookList, callHookReturn } from '../../../hooks'
 import { callPageScrollHooks } from '../../../hooks/pageScroll'
+import { dispatchPullDownRefresh } from './platform'
 
 export interface OptionalPageLifecycleHookOptions {
   enableOnSaveExitState: boolean
@@ -69,7 +70,7 @@ export function attachOptionalPageLifecycleHooks(
   }
   if (enableOnPullDownRefresh) {
     pageLifecycleHooks.onPullDownRefresh = function onPullDownRefresh(this: InternalRuntimeState, ...args: any[]) {
-      callHookList(this, 'onPullDownRefresh', args)
+      dispatchPullDownRefresh(this, args)
       if (!hasHook(this, 'onPullDownRefresh')) {
         return effectiveOnPullDownRefresh.apply(this, args)
       }
