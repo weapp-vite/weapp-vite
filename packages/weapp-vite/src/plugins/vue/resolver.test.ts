@@ -12,9 +12,10 @@ import { createVueResolverPlugin, getVirtualModuleId } from './resolver'
 import { buildWeappVueStyleRequest } from './transform/styleRequest'
 
 const readFileMock = vi.hoisted(() => vi.fn())
+const pathExistsMock = vi.hoisted(() => vi.fn())
 vi.mock('../utils/cache', () => ({
   readFile: readFileMock,
-  pathExists: vi.fn(),
+  pathExists: pathExistsMock,
 }))
 
 describe('Vue resolver raw source ownership', () => {
@@ -104,6 +105,21 @@ describe('Vue resolver raw source ownership', () => {
       expect(await load(legacy ? getVirtualModuleId(filename) : filename)).toMatchObject({ code: pinned })
     })
     expect(readFileMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { react: false, existing: '.tsx', resolved: true },
+    { react: true, existing: '.tsx', resolved: false },
+    { react: true, existing: '.jsx', resolved: false },
+    { react: true, existing: '.vue', resolved: true },
+  ])('resolves an extensionless import to $existing with react=$react: $resolved', async ({ react, existing, resolved }) => {
+    const { ctx, filename } = createFixture()
+    const target = path.join(path.dirname(filename), `card${existing}`)
+    pathExistsMock.mockImplementation(async (file: string) => normalizeFsResolvedId(file) === normalizeFsResolvedId(target))
+    const plugin = createVueResolverPlugin(ctx, { react })
+    const resolveId = typeof plugin.resolveId === 'function' ? plugin.resolveId : plugin.resolveId!.handler
+    const id = await resolveId.call({} as any, './card', filename, {} as any)
+    expect(id && normalizeFsResolvedId(id as string)).toBe(resolved ? normalizeFsResolvedId(target) : null)
   })
 
   it('leaves custom virtual SFC and style subrequests to their source owners', async () => {

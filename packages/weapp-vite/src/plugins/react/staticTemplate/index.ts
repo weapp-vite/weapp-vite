@@ -6,6 +6,12 @@ import { renderStaticTemplate } from './render'
 import { ReactStaticTemplateUnsupportedError } from './types'
 
 const REACT_RUNTIME_MODULE_ID = '@weapp-vite/react'
+const HOST_COMPONENT_TAGS = {
+  Button: 'button',
+  Input: 'input',
+  Text: 'text',
+  View: 'view',
+}
 
 export class ReactNativeBridgeStaticError extends Error {
   constructor(filename: string, cause: unknown) {
@@ -28,6 +34,17 @@ function collectRuntimeImportNames(ast: File, importedName: string) {
     }
   }
   return names
+}
+
+/** 宿主组件由导入来源决定；同名的第三方或本地组件不是宿主元素。 */
+function collectHostComponentTags(ast: File) {
+  const tags = new Map<string, string>()
+  for (const [importedName, tag] of Object.entries(HOST_COMPONENT_TAGS)) {
+    for (const localName of collectRuntimeImportNames(ast, importedName)) {
+      tags.set(localName, tag)
+    }
+  }
+  return tags
 }
 
 function collectNativeComponentTags(ast: File, factoryNames: Set<string>) {
@@ -162,6 +179,7 @@ export function compileStaticReactPage(
 
     const context = {
       ...bridgeContext,
+      hostComponentTags: collectHostComponentTags(ast),
       slots: [],
       slotSeed: 0,
       usedNativeComponents: new Set<string>(),

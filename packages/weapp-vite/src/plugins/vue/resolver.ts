@@ -67,6 +67,8 @@ function ensureWevuInstalled(ctx: CompilerContext) {
 
 export function createVueResolverPlugin(ctx: CompilerContext, options: { react?: boolean } = {}): Plugin {
   let isBundledDev = false
+  // React 项目的 JSX/TSX 由 Vite 按标准扩展名顺序解析。
+  const extensionlessCandidates = options.react ? ['.vue'] : VUE_LIKE_EXTENSIONS
   const isWeappVueStyleVirtualId = (id: string) => {
     return id.startsWith(WEAPP_VUE_STYLE_VIRTUAL_PREFIX) || id.startsWith(LEGACY_WEAPP_VUE_STYLE_VIRTUAL_PREFIX)
   }
@@ -132,7 +134,7 @@ export function createVueResolverPlugin(ctx: CompilerContext, options: { react?:
       }
 
       // 检查 vue-like 文件是否存在
-      for (const ext of VUE_LIKE_EXTENSIONS) {
+      for (const ext of extensionlessCandidates) {
         const vueLikePath = `${absoluteId}${ext}`
         if (await pathExistsCached(vueLikePath, { ttlMs: getPathExistsTtlMs(configService) })) {
           ensureWevuInstalled(ctx)

@@ -9,7 +9,7 @@ import { compileStaticReactPage } from './index'
 
 const source = `
 import { useState } from 'react'
-import { Button, Input, Text, View } from '../../runtime/components'
+import { Button, Input, Text, View } from '@weapp-vite/react'
 
 export function ReactStaticPage() {
   const [count, setCount] = useState(0)
@@ -98,7 +98,7 @@ describe('static React template compiler', () => {
 
   it('serializes static output for both exparser and glass-easel', () => {
     const result = compileStaticReactPage(`
-      import { Text } from '../../runtime/components'
+      import { Text } from '@weapp-vite/react'
       export function EscapedText() {
         return <Text title={'A "B" & C < D'}>A & B {'<'}</Text>
       }
@@ -110,11 +110,30 @@ describe('static React template compiler', () => {
 
   it('fails unsupported dynamic structures explicitly', () => {
     expect(() => compileStaticReactPage(`
-      import { Text, View } from '../../runtime/components'
+      import { Text, View } from '@weapp-vite/react'
       export function ReactStaticPage({ visible }) {
         return <View>{visible && <Text>visible</Text>}</View>
       }
     `, 'dynamic.tsx')).toThrow('暂不支持动态结构表达式')
+  })
+
+  it.each([
+    ['第三方组件', `import { Button } from 'third-party-ui'`],
+    ['默认导入', `import Button from './button'`],
+    ['本地组件', 'function Button() { return <view /> }'],
+  ])('does not compile a same-named %s as a host element', (_name, declaration) => {
+    expect(() => compileStaticReactPage(`
+      ${declaration}
+      export function Page() { return <view><Button type="primary">Go</Button></view> }
+    `, 'same-name.tsx')).toThrow('暂不支持动态组件 <Button>')
+  })
+
+  it('resolves host elements through their imported names', () => {
+    const { template } = compileStaticReactPage(`
+      import { Text as Label, View as Button } from '@weapp-vite/react'
+      export function Page() { return <Button><Label>aliased</Label></Button> }
+    `, 'aliased.tsx')
+    expect(template).toBe('<view><text>aliased</text></view>')
   })
 
   it('compiles native component props, events and default slots', () => {

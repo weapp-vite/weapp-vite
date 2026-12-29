@@ -18,16 +18,7 @@ import * as t from '@weapp-vite/ast/babelTypes'
 import { compileStaticStyle } from './style'
 import { ReactStaticTemplateUnsupportedError } from './types'
 
-const HOST_TAGS: Record<string, string> = {
-  Button: 'button',
-  Input: 'input',
-  Text: 'text',
-  View: 'view',
-  button: 'button',
-  input: 'input',
-  text: 'text',
-  view: 'view',
-}
+const INTRINSIC_HOST_TAGS = new Set(['button', 'input', 'text', 'view'])
 
 const EVENT_NAMES: Record<string, string> = {
   onChange: 'bindchange',
@@ -53,7 +44,7 @@ function readTagName(node: JSXElement['openingElement']['name'], context: Static
   if (!t.isJSXIdentifier(node)) {
     throw new ReactStaticTemplateUnsupportedError('static template 暂不支持 member/namespaced JSX tag')
   }
-  const tag = HOST_TAGS[node.name]
+  const tag = INTRINSIC_HOST_TAGS.has(node.name) ? node.name : context.hostComponentTags.get(node.name)
   if (tag) {
     return { kind: 'host', tag }
   }

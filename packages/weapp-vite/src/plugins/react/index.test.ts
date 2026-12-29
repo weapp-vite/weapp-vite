@@ -5,6 +5,18 @@ import { parse, walk } from '@weapp-vite/wxml'
 import { describe, expect, it, vi } from 'vitest'
 import { createReactPlugin, isReactStaticTemplateSource, resolveReactConfigValue } from './index'
 
+function relativeToSrc(file: string) {
+  return path.relative('/project/src', file).replaceAll('\\', '/')
+}
+
+function createEntryState() {
+  return { build: { hmr: { entriesMap: new Map([
+    ['app', { type: 'app' }],
+    ['pages/home/index', { type: 'page' }],
+    ['components/leaf', { type: 'component' }],
+  ]) } } }
+}
+
 describe('react plugin', () => {
   it('resolves project-level defaults', () => {
     expect(resolveReactConfigValue(true)).toEqual({
@@ -20,7 +32,7 @@ describe('react plugin', () => {
 
   it('transforms TSX with the automatic React runtime', async () => {
     const plugin = createReactPlugin({
-      configService: { weappViteConfig: { react: true }, relativeOutputPath: (file: string) => path.relative('/project/src', file).replaceAll('\\', '/') },
+      configService: { weappViteConfig: { react: true }, relativeAbsoluteSrcRoot: relativeToSrc, relativeOutputPath: relativeToSrc },
     } as any)[0]
     const result = await plugin.transform!.call({
       warn: vi.fn(),
@@ -32,9 +44,11 @@ describe('react plugin', () => {
     const plugin = createReactPlugin({
       configService: {
         cwd: '/project',
-        relativeOutputPath: (file: string) => path.relative('/project/src', file).replaceAll('\\', '/'),
+        relativeAbsoluteSrcRoot: relativeToSrc,
+        relativeOutputPath: relativeToSrc,
         weappViteConfig: { react: true },
       },
+      runtimeState: createEntryState(),
     } as any)[0]
     await plugin.transform!.call({ warn: vi.fn() } as any, 'export function View() { return <view>hello</view> }', '/project/src/pages/home/view.tsx')
 
@@ -51,13 +65,39 @@ describe('react plugin', () => {
     }))
   })
 
+  it.each(['auto', 'static', 'dynamic'] as const)('emits WXML only for page and component entries in %s mode', async (renderMode) => {
+    const plugin = createReactPlugin({
+      configService: {
+        cwd: '/project',
+        relativeAbsoluteSrcRoot: relativeToSrc,
+        relativeOutputPath: relativeToSrc,
+        weappViteConfig: { react: { renderMode } },
+      },
+      runtimeState: createEntryState(),
+    } as any)[0]
+    for (const file of ['app.tsx', 'components/leaf.tsx', 'pages/home/card.tsx', 'pages/home/index.helper.tsx', 'pages/home/view.tsx', 'pages/view.tsx']) {
+      await plugin.transform!.call({ warn: vi.fn() } as any, 'export function View() { return <view /> }', `/project/src/${file}`)
+    }
+
+    const emitted: string[] = []
+    plugin.generateBundle!.call({
+      emitFile(asset: { fileName: string }) {
+        emitted.push(asset.fileName)
+      },
+    } as any, {} as any, {})
+
+    expect(emitted.filter(fileName => fileName !== 'runtime/base.wxml').sort()).toEqual(['components/leaf.wxml', 'pages/home/index.wxml'])
+  })
+
   it('emits the dynamic page wrapper and shared runtime template after static fallback', async () => {
     const plugin = createReactPlugin({
       configService: {
         cwd: '/project',
-        relativeOutputPath: (file: string) => path.relative('/project/src', file).replaceAll('\\', '/'),
+        relativeAbsoluteSrcRoot: relativeToSrc,
+        relativeOutputPath: relativeToSrc,
         weappViteConfig: { react: true },
       },
+      runtimeState: createEntryState(),
     } as any)[0]
     await plugin.transform!.call({ warn: vi.fn() } as any, `
       function Row({ item }) { return <button>{item}</button> }
@@ -100,9 +140,11 @@ describe('react plugin', () => {
     const plugin = createReactPlugin({
       configService: {
         cwd: '/project',
-        relativeOutputPath: (file: string) => path.relative('/project/src', file).replaceAll('\\', '/'),
+        relativeAbsoluteSrcRoot: relativeToSrc,
+        relativeOutputPath: relativeToSrc,
         weappViteConfig: { react: true },
       },
+      runtimeState: createEntryState(),
     } as any)[0]
     await plugin.transform!.call({ warn: vi.fn() } as any, `
       import { createNativeComponent } from '@weapp-vite/react'
@@ -138,9 +180,11 @@ describe('react plugin', () => {
     const plugin = createReactPlugin({
       configService: {
         cwd: '/project',
-        relativeOutputPath: (file: string) => path.relative('/project/src', file).replaceAll('\\', '/'),
+        relativeAbsoluteSrcRoot: relativeToSrc,
+        relativeOutputPath: relativeToSrc,
         weappViteConfig: { react: true },
       },
+      runtimeState: createEntryState(),
     } as any)[0]
     await plugin.transform!.call({ warn: vi.fn() } as any, `
       import { createNativeComponent } from '@weapp-vite/react'
@@ -160,9 +204,11 @@ describe('react plugin', () => {
     const plugin = createReactPlugin({
       configService: {
         cwd: '/project',
-        relativeOutputPath: (file: string) => path.relative('/project/src', file).replaceAll('\\', '/'),
+        relativeAbsoluteSrcRoot: relativeToSrc,
+        relativeOutputPath: relativeToSrc,
         weappViteConfig: { react: { renderMode: 'dynamic' } },
       },
+      runtimeState: createEntryState(),
     } as any)[0]
 
     await expect(plugin.transform!.call({ warn: vi.fn() } as any, `
@@ -180,9 +226,11 @@ describe('react plugin', () => {
     const plugin = createReactPlugin({
       configService: {
         cwd,
+        relativeAbsoluteSrcRoot: (file: string) => path.relative(path.join(cwd, 'src'), file).replaceAll('\\', '/'),
         relativeOutputPath: (file: string) => path.relative(path.join(cwd, 'src'), file).replaceAll('\\', '/'),
         weappViteConfig: { react: true },
       },
+      runtimeState: createEntryState(),
     } as any)[0]
 
     try {

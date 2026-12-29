@@ -39,9 +39,11 @@ async function createFixture(renderMode: 'auto' | 'static' = 'auto') {
   const plugin = createReactPlugin({
     configService: {
       cwd,
+      relativeAbsoluteSrcRoot: (file: string) => path.relative(path.join(cwd, 'src'), file).replaceAll('\\', '/'),
       relativeOutputPath: (file: string) => path.relative(path.join(cwd, 'src'), file).replaceAll('\\', '/'),
       weappViteConfig: { react: { renderMode } },
     },
+    runtimeState: { build: { hmr: { entriesMap: new Map([['pages/home/index', { type: 'page' }]]) } } },
   } as unknown as CompilerContext)[0]!
   const context = { warn: vi.fn() }
   await plugin.transform!.call(context as never, baseline, file)
