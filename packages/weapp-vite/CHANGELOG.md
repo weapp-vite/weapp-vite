@@ -1,5 +1,25 @@
 # weapp-vite
 
+## 7.16.2
+
+### Patch Changes
+
+- fix(weapp-vite): 修复 Bun CLI 宿主解析和 Windows 原生异步依赖路径匹配。
+
+- fix(react): 静态模板按 `@weapp-vite/react` 导入来源识别宿主组件，非入口 TSX 不再输出 `.wxml`，React 项目的无扩展名 JSX/TSX 导入改由 Vite 解析。
+
+- fix(rolldown-require): 修复加载配置时向 Rolldown 1.6 传递无效顶层 define 选项的警告
+
+  加载小程序脚本 JSON 配置时，通过 `transform.define` 注入 `import.meta.env` 和文件路径变量，移除对全局 `console.warn` 的临时覆盖。统一使用顶层 `tsconfig`，显式指定的配置优先于旧的 `resolve.tsconfigFilename`。同步更新脚手架的依赖版本。
+
+- Updated dependencies:
+  - @mpcore/test@1.4.3
+  - @weapp-vite/ast@7.16.2
+  - @weapp-vite/language-service@0.1.14
+  - @weapp-vite/web@2.4.2
+  - rolldown-require@2.1.13
+  - wevu@7.16.2
+
 ## 7.16.1
 
 ### Patch Changes

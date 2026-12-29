@@ -1,5 +1,13 @@
 # @wevu/test-utils
 
+## 1.2.3
+
+### Patch Changes
+
+- Updated dependencies:
+  - @wevu/compiler@7.16.2
+  - wevu@7.16.2
+
 ## 1.2.2
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @mpcore/vitest
 
+## 2.0.5
+
+### Patch Changes
+
+- Updated dependencies:
+  - @mpcore/test@1.4.3
+
 ## 2.0.4
 
 ### Patch Changes

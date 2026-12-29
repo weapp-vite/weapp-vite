@@ -380,6 +380,10 @@
   intents:
     - catalog-upgrade-20261224-235934
     - catalog-upgrade-20261225-115652
+"@mpcore/simulator@1.4.3":
+  dir: mpcore/packages/simulator
+  intents:
+    - vue-numeric-for
 "@mpcore/test@0.1.10":
   dir: mpcore/packages/test
   intents:
@@ -5288,6 +5292,11 @@
     - stack-1582
     - stack-1584
     - wechat-components-cc9047d2de027eda
+"@wevu/compiler@7.16.2":
+  dir: packages-runtime/wevu-compiler
+  intents:
+    - async-pull-down-refresh
+    - vue-numeric-for
 "@wevu/compiler@7.2.0":
   dir: packages-runtime/wevu-compiler
   intents:
@@ -6411,6 +6420,13 @@ create-weapp-vite@3.10.1:
     - stack-1583
     - stack-1584
     - vite-plus-hmr-host
+create-weapp-vite@3.10.2:
+  dir: packages/create-weapp-vite
+  intents:
+    - async-pull-down-refresh
+    - fix-ci-runtime-paths
+    - react-static-template-boundaries
+    - rolldown-require-define
 create-weapp-vite@3.2.0:
   dir: packages/create-weapp-vite
   intents:
@@ -6846,6 +6862,10 @@ rolldown-require@2.1.12:
   intents:
     - catalog-upgrade-20261224-235934
     - catalog-upgrade-20261225-115652
+rolldown-require@2.1.13:
+  dir: packages/rolldown-require
+  intents:
+    - rolldown-require-define
 rolldown-require@2.1.2:
   dir: packages/rolldown-require
   intents:
@@ -7613,6 +7633,12 @@ weapp-vite@7.16.1:
     - stack-1583
     - stack-1584
     - vite-plus-hmr-host
+weapp-vite@7.16.2:
+  dir: packages/weapp-vite
+  intents:
+    - fix-ci-runtime-paths
+    - react-static-template-boundaries
+    - rolldown-require-define
 weapp-vite@7.2.0:
   dir: packages/weapp-vite
   intents:
@@ -8076,6 +8102,10 @@ wevu@7.16.1:
     - quiet-input-events
     - stack-1580
     - stack-1584
+wevu@7.16.2:
+  dir: packages-runtime/wevu
+  intents:
+    - async-pull-down-refresh
 wevu@7.2.0:
   dir: packages-runtime/wevu
   intents:

@@ -1,5 +1,12 @@
 # @mpcore/weapp-vite
 
+## 1.2.5
+
+### Patch Changes
+
+- Updated dependencies:
+  - weapp-vite@7.16.2
+
 ## 1.2.4
 
 ### Patch Changes
