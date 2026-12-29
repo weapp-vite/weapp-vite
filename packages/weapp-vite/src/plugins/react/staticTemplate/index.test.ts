@@ -121,6 +121,8 @@ describe('static React template compiler', () => {
     ['第三方组件', `import { Button } from 'third-party-ui'`],
     ['默认导入', `import Button from './button'`],
     ['本地组件', 'function Button() { return <view /> }'],
+    ['仅类型声明导入', `import type { Button } from '@weapp-vite/react'; function Button() { return <view /> }`],
+    ['仅类型说明符导入', `import { type Button } from '@weapp-vite/react'; function Button() { return <view /> }`],
   ])('does not compile a same-named %s as a host element', (_name, declaration) => {
     expect(() => compileStaticReactPage(`
       ${declaration}

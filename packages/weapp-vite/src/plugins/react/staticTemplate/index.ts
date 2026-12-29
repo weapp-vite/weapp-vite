@@ -24,11 +24,11 @@ export class ReactNativeBridgeStaticError extends Error {
 function collectRuntimeImportNames(ast: File, importedName: string) {
   const names = new Set<string>()
   for (const statement of ast.program.body) {
-    if (!t.isImportDeclaration(statement) || statement.source.value !== REACT_RUNTIME_MODULE_ID) {
+    if (!t.isImportDeclaration(statement) || statement.importKind === 'type' || statement.source.value !== REACT_RUNTIME_MODULE_ID) {
       continue
     }
     for (const specifier of statement.specifiers) {
-      if (t.isImportSpecifier(specifier) && t.isIdentifier(specifier.imported, { name: importedName })) {
+      if (t.isImportSpecifier(specifier) && specifier.importKind !== 'type' && t.isIdentifier(specifier.imported, { name: importedName })) {
         names.add(specifier.local.name)
       }
     }

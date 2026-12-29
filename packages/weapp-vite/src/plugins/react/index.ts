@@ -34,7 +34,7 @@ function resolveTemplateOwner(ctx: CompilerContext, id: string) {
 }
 
 function isTemplateEntry(ctx: CompilerContext, entryName: string) {
-  const entry = ctx.runtimeState.build.hmr.entriesMap.get(entryName)
+  const entry = ctx.runtimeState?.build?.hmr?.entriesMap.get(entryName)
   return entry !== undefined && entry.type !== 'app'
 }
 
