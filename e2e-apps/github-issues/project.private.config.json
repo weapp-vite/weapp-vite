@@ -127,6 +127,20 @@
           "launchMode": "default"
         },
         {
+          "name": "issue 1592 numeric v-for",
+          "pathName": "pages/issue-1592/index",
+          "query": "",
+          "scene": null,
+          "launchMode": "default"
+        },
+        {
+          "name": "issue 1592 dynamic ranges",
+          "pathName": "pages/issue-1592-ranges/index",
+          "query": "",
+          "scene": null,
+          "launchMode": "default"
+        },
+        {
           "name": "issue 1011 v-for destructuring semantics",
           "pathName": "pages/issue-1011/index",
           "query": "",

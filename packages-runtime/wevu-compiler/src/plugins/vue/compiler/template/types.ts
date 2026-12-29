@@ -174,11 +174,17 @@ export interface NativeDeclarationScope {
  * v-for 解析结果。
  */
 export interface ForParseResult {
+  /** 原生模板循环需要保留宿主的数字项值。 */
+  nativeFor?: boolean
+  /** 仅在数据源为数字时提供范围，其他类型沿用原始表达式。 */
+  rangeBinding?: string
   /** 无法拆分为完整别名与列表的非法循环表达式诊断。 */
   error?: string
   listExp?: string
   rawListExp?: string
   listExpAst?: Expression
+  /** 作用域插槽改用计算绑定后，仍需通过原表达式识别尚未就绪的 owner。 */
+  scopedSlotSourceAst?: Expression
   /** 保留祖先循环原始项访问，供 key 投影计算遍历使用。 */
   rawListExpAst?: Expression
   projectedListExp?: string

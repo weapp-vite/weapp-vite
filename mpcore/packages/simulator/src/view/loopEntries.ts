@@ -10,6 +10,10 @@ function encodeLoopCoordinate(value: string) {
 }
 
 export function resolveLoopEntries(value: unknown): Array<[string | number, unknown]> {
+  // 原生 wx:for 按 index < value 遍历，项值与索引都从零开始。
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return Array.from({ length: Math.ceil(value) }, (_, index) => [index, index])
+  }
   if (Array.isArray(value)) {
     return value.map((item, index) => [index, item])
   }

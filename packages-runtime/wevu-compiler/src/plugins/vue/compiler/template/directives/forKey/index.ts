@@ -25,7 +25,7 @@ function createSourceContext(context: TransformContext): TransformContext {
 }
 
 function hasKnownPrimitiveItems(exp: t.Expression) {
-  if (t.isStringLiteral(exp) || t.isNumericLiteral(exp) || t.isBooleanLiteral(exp) || t.isNullLiteral(exp)) {
+  if (t.isStringLiteral(exp) || t.isBooleanLiteral(exp) || t.isNullLiteral(exp)) {
     return true
   }
   if (!t.isArrayExpression(exp)) {

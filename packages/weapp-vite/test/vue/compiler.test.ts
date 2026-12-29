@@ -1,5 +1,11 @@
 import { compileVueTemplateToWxml } from 'wevu/compiler'
 
+function itemsLoopAttribute(result: ReturnType<typeof compileVueTemplateToWxml>) {
+  const range = result.classStyleBindings?.find(binding => binding.type === 'bind' && binding.exp === 'items')
+  expect(range).toBeDefined()
+  return `wx:for="{{${range!.name} || (items)}}"`
+}
+
 describe('Vue Template Compiler', () => {
   describe('Structural Directives', () => {
     it('should compile v-if to wx:if', () => {
@@ -505,7 +511,7 @@ describe('Vue Template Compiler', () => {
         '<template v-for="item in items"><view>{{ item }}</view></template>',
         'test.vue',
       )
-      expect(result.code).toContain('<block wx:for="{{items}}" wx:for-item="item" wx:for-index="__wv_index_0">')
+      expect(result.code).toContain(`<block ${itemsLoopAttribute(result)} wx:for-item="item" wx:for-index="__wv_index_0">`)
       expect(result.code).not.toContain('<template')
     })
 
@@ -645,7 +651,7 @@ describe('Vue Template Compiler', () => {
         '<view v-for="(item, index) in items" :key="index">{{ item }}</view>',
         'test.vue',
       )
-      expect(result.code).toContain('wx:for="{{items}}"')
+      expect(result.code).toContain(itemsLoopAttribute(result))
       expect(result.code).toContain('wx:for-item="item"')
       expect(result.code).toContain('wx:for-index="index"')
     })
@@ -655,7 +661,7 @@ describe('Vue Template Compiler', () => {
         '<view v-for="item in items" :key="item">{{ item }}</view>',
         'test.vue',
       )
-      expect(result.code).toContain('wx:for="{{items}}"')
+      expect(result.code).toContain(itemsLoopAttribute(result))
       expect(result.code).toContain('wx:for-item="item"')
       expect(result.code).toContain('wx:key="*this"')
     })
@@ -927,7 +933,7 @@ describe('Vue Template Compiler', () => {
         'test.vue',
       )
       expect(result.code).toContain('class="foo"')
-      expect(result.code).toContain('wx:for="{{items}}"')
+      expect(result.code).toContain(itemsLoopAttribute(result))
     })
 
     it('should fallback interpolation to empty braces when expression malformed', () => {

@@ -12,7 +12,7 @@ describe('object iteration matches WeChat WXML', () => {
   afterEach(() => cleanupTempDirs(directories))
 
   for (const provider of ['node', 'browser'] as const) {
-    it(`renders object keys and values and removes obsolete entries in ${provider}`, () => {
+    it(`updates object and native number loops in ${provider}`, () => {
       const projectPath = fs.mkdtempSync(path.join(os.tmpdir(), 'mpcore-object-loop-'))
       directories.push(projectPath)
       for (const [file, source] of objectLoopFiles) {
@@ -32,6 +32,19 @@ describe('object iteration matches WeChat WXML', () => {
         expect(session.renderCurrentPage().wxml).not.toContain('api-fetch')
         page.setData({ apis: {} })
         expect(session.renderCurrentPage().wxml).not.toContain('<text')
+        page.setData({ apis: 4 })
+        const numeric = session.renderCurrentPage().wxml
+        for (const index of [0, 1, 2, 3]) {
+          expect(numeric).toContain(`>${index}=${index}</text>`)
+        }
+        expect(numeric).not.toContain('api-4')
+        page.setData({ apis: 2.5 })
+        expect(session.renderCurrentPage().wxml).toContain('>2=2</text>')
+        expect(session.renderCurrentPage().wxml).not.toContain('api-3')
+        for (const apis of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+          page.setData({ apis })
+          expect(session.renderCurrentPage().wxml).not.toContain('<text')
+        }
       }
       finally {
         session.close()

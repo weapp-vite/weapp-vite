@@ -99,7 +99,11 @@ describe('transform.ts - Script Transformation', () => {
         classStyleBindings: templateResult.classStyleBindings ?? [],
       })
 
-      expect(templateResult.classStyleBindings?.length).toBe(2)
+      expect(templateResult.classStyleBindings?.map(({ type, exp }) => [type, exp])).toEqual([
+        ['bind', 'items'],
+        ['class', 'item.class'],
+        ['style', 'item.style'],
+      ])
       expect(result.code).toContain('normalizeClass')
       expect(result.code).toContain('normalizeStyle')
       expect(result.code).toContain('__wv_cls_0')

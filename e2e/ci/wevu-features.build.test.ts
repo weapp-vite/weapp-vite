@@ -150,7 +150,7 @@ describe('e2e app: wevu-features (build)', { concurrent: false }, () => {
       name: 'block',
       attribs: { 'wx:if': expect.stringMatching(/^\{\{\s*[\w$]+\s*\}\}$/) },
     })
-    expect(useAttrsFeatureWxml).toContain('wx:for="{{attrRows}}"')
+    expect(useAttrsFeatureWxml).toMatch(/wx:for="\{\{[\w$]+ \|\| \(attrRows\)\}\}" wx:for-item="row"/)
     const scope = /\b(data-v-[\w-]+)=""/.exec(useAttrsFeatureWxml)?.[1]
     expect(scope).toBeTruthy()
     const flag = DomUtils.findAll(node => node.attribs.id === 'attrs-flag', useAttrsTemplate.children)[0]

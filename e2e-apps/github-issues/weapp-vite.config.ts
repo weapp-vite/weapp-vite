@@ -236,6 +236,10 @@ const githubIssuesRouteGroups: Record<string, string[]> = {
     'pages/issue-1013/**',
     'components/issue-1013-child/**',
   ],
+  'github-issues.runtime.issue1592.test.ts': [
+    'pages/issue-1592/**',
+    'pages/issue-1592-ranges/**',
+  ],
   'github-issues.runtime.issue1011.test.ts': [
     'pages/issue-1011/**',
   ],
