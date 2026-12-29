@@ -44,17 +44,25 @@ function readTagName(node: JSXElement['openingElement']['name'], context: Static
   if (!t.isJSXIdentifier(node)) {
     throw new ReactStaticTemplateUnsupportedError('static template 暂不支持 member/namespaced JSX tag')
   }
-  const tag = INTRINSIC_HOST_TAGS.has(node.name) ? node.name : context.hostComponentTags.get(node.name)
-  if (tag) {
-    return { kind: 'host', tag }
+  if (INTRINSIC_HOST_TAGS.has(node.name)) {
+    return { kind: 'host', tag: node.name }
   }
-  if (context.slotComponentNames.has(node.name) || node.name === 'slot') {
+  if (node.name === 'slot') {
     return { kind: 'slot', tag: 'slot' }
   }
-  const nativeTag = context.nativeComponentTags.get(node.name)
-  if (nativeTag) {
-    context.usedNativeComponents.add(nativeTag)
-    return { kind: 'native', tag: nativeTag }
+  if (!t.react.isCompatTag(node.name) && context.isModuleBinding(node.name)) {
+    const tag = context.hostComponentTags.get(node.name)
+    if (tag) {
+      return { kind: 'host', tag }
+    }
+    if (context.slotComponentNames.has(node.name)) {
+      return { kind: 'slot', tag: 'slot' }
+    }
+    const nativeTag = context.nativeComponentTags.get(node.name)
+    if (nativeTag) {
+      context.usedNativeComponents.add(nativeTag)
+      return { kind: 'native', tag: nativeTag }
+    }
   }
   throw new ReactStaticTemplateUnsupportedError(`static template 暂不支持动态组件 <${node.name}>`)
 }

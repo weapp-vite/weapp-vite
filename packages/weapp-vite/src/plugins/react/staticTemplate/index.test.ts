@@ -228,6 +228,14 @@ describe('static React template compiler', () => {
     `, 'interop-arrow.tsx')).toThrow('原生组件 bridge，组件结构必须可静态分析')
   })
 
+  it('rejects a local component shadowing the native bridge', () => {
+    expect(() => compileStaticReactPage(`
+      import { createNativeComponent } from '@weapp-vite/react'
+      const Card = createNativeComponent('native-card')
+      export function Page({ Card }) { return <Card /> }
+    `, 'shadowed-bridge.tsx')).toThrow(/原生组件 bridge.*动态组件 <Card>/)
+  })
+
   it('rejects dynamic structures when a native component bridge is declared', () => {
     expect(() => compileStaticReactPage(`
       import { createNativeComponent, View } from '@weapp-vite/react'
