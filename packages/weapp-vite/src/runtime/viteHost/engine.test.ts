@@ -35,7 +35,7 @@ async function hostFixture(kind: 'vite' | 'vite-plus', source = 'export function
   }
   await writeFile(engine, source)
   await writeFile(path.join(path.dirname(engine), 'runtime.js'), `export const host = ${JSON.stringify(kind)}`)
-  return { importer: path.join(root, 'consumer.mjs'), engine }
+  return { importer: path.join(root, 'consumer.mjs'), engine, host }
 }
 
 it.each(['vite', 'vite-plus'] as const)('loads the exact %s engine module without requiring a flat dependency layout', async (kind) => {
@@ -48,10 +48,10 @@ it.each(['vite', 'vite-plus'] as const)('loads the exact %s engine module withou
   expect(await loadHostRolldownBuild(importer)).toBe(await import(pathToFileURL(engine).href))
 })
 
-it('uses the Vite+ CLI engine for native plugins, runtime and output even with a separate workspace Vite', async () => {
-  const { engine } = await hostFixture('vite-plus')
+it.each(['vite', 'vite-plus'] as const)('uses the %s CLI engine for plugins, runtime and output even with a separate workspace Vite', async (kind) => {
+  const { engine, host } = await hostFixture(kind)
   const { importer, engine: workspaceEngine } = await hostFixture('vite')
-  const cli = path.join(path.dirname(engine), 'dist/vite/bin/vite.js')
+  const cli = path.join(host, kind === 'vite' ? 'bin/vite.js' : 'dist/vite/bin/vite.js')
   await mkdir(path.dirname(cli), { recursive: true })
   await writeFile(cli, '')
   const original = process.argv
@@ -62,6 +62,27 @@ it('uses the Vite+ CLI engine for native plugins, runtime and output even with a
     expect(await loadHostRolldownBuild()).toBe(expected)
     expect(resolveHostRolldownRuntime()).toBe(path.join(path.dirname(engine), 'runtime.js'))
     expect(resolveViteHost(importer).experimentalPath).toBe(workspaceEngine)
+  }
+  finally {
+    process.argv = original
+  }
+})
+
+it('respects the nearest package boundary and surfaces invalid CLI manifests', async () => {
+  const { host } = await hostFixture('vite-plus')
+  const nested = path.join(host, 'nested')
+  const cli = path.join(nested, 'bin/vite.js')
+  await mkdir(path.dirname(cli), { recursive: true })
+  await writeFile(cli, '')
+  const manifest = path.join(nested, 'package.json')
+  const original = process.argv
+  const fallback = resolveViteHost()
+  try {
+    process.argv = [process.execPath, cli]
+    await writeFile(manifest, JSON.stringify({ name: 'unrelated', version: '1.0.0' }))
+    expect(resolveViteHost()).toEqual(fallback)
+    await writeFile(manifest, '{')
+    expect(() => resolveViteHost()).toThrow(SyntaxError)
   }
   finally {
     process.argv = original

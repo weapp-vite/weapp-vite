@@ -55,7 +55,7 @@ it.each([false, true])('executes the original strict=%s aggregation in a depende
   expect(code).not.toMatch(/from ["'](?:zod|typescript|@babel|vitest|rolldown)["']/)
 })
 
-it.each(['digest', 'sha', 'profile', 'plan', 'missing-shard', 'duplicate-shard', 'failed-task', 'provider', 'cleanup'])('rejects %s execution evidence', async (fault) => {
+it.each(['digest', 'sha', 'profile', 'plan', 'absent-directory', 'missing-shard', 'duplicate-shard', 'failed-task', 'provider', 'cleanup'])('rejects %s execution evidence', async (fault) => {
   const fixture = await prepare()
   const manifestFile = path.join(fixture.bundle, 'manifest.json')
   const manifest = JSON.parse(await readFile(manifestFile, 'utf8')) as { profile: { os: string }, planHash: string }
@@ -72,6 +72,9 @@ it.each(['digest', 'sha', 'profile', 'plan', 'missing-shard', 'duplicate-shard',
     manifest.planHash = 'b'.repeat(64)
   }
   await writeFile(manifestFile, JSON.stringify(manifest))
+  if (fault === 'absent-directory') {
+    await rm(fixture.reportsRoot, { recursive: true })
+  }
   if (fault === 'missing-shard') {
     await rm(path.join(fixture.reportsRoot, 'shard-1.json'))
   }
@@ -92,7 +95,19 @@ it.each(['digest', 'sha', 'profile', 'plan', 'missing-shard', 'duplicate-shard',
   if (['duplicate-shard', 'failed-task', 'provider', 'cleanup'].includes(fault)) {
     await Promise.all(fixture.reports.map((report, index) => writeFile(path.join(fixture.reportsRoot, `shard-${index}.json`), JSON.stringify(report))))
   }
-  await expect(runVerificationAggregate(fixture.options)).rejects.toThrow()
+  const aggregation = runVerificationAggregate(fixture.options)
+  await expect(aggregation).rejects.toThrow()
+  if (['absent-directory', 'missing-shard', 'duplicate-shard'].includes(fault)) {
+    const missing = fault === 'absent-directory' ? '1, 2' : '2'
+    const duplicate = fault === 'duplicate-shard' ? '1' : 'none'
+    const diagnostic = `Missing shard indexes: ${missing}\nDuplicate shard indexes: ${duplicate}`
+    await expect(aggregation).rejects.toThrow(diagnostic)
+    expect(JSON.parse(await readFile(fixture.output, 'utf8'))).toMatchObject({
+      coverage: 'partial',
+      acceptance: 'failed',
+      error: expect.stringContaining(diagnostic),
+    })
+  }
 })
 
 it.each(['provider', 'checkpoint'])('retains strict DOM %s validation inside the standalone bundle', async (fault) => {

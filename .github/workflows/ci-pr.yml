@@ -103,6 +103,11 @@ jobs:
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
   ci-e2e:
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      checks: read
     name: CI E2E
     needs: plan
     if: ${{ fromJSON(needs.plan.outputs.pr_context).selections['ci-e2e'] && fromJSON(needs.plan.outputs.pr_context).preflightStatus == 'READY' }}

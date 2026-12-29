@@ -159,6 +159,11 @@ jobs:
       timing_artifact_name: timing-ide-dom-headless-${{ inputs.runs_on }}-${{ inputs.node_version }}-${{ inputs.mode }}-${{ matrix.shard }}
     secrets: inherit
   aggregate:
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      checks: read
     name: Require every planned ${{ matrix.label }}
     needs:
       - vm-admission
@@ -212,19 +217,19 @@ jobs:
         with:
           pattern: ${{ matrix.reports }}
           path: ${{ matrix.reports_path }}
-      - name: Collect verification job diagnostics
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPOSITORY: ${{ github.repository }}
-          GH_RUN_ID: ${{ github.run_id }}
-        run: |
-          mkdir -p .tmp/verification-aggregate
-          gh api --paginate "repos/${GH_REPOSITORY}/actions/runs/${GH_RUN_ID}/jobs?per_page=100" \
-            --jq '.jobs[] | {id, name, status, conclusion, started_at, completed_at, runner_name}' \
-            > .tmp/verification-aggregate/job-diagnostics.json
       - name: Verify frozen aggregate bundle and complete original evidence
-        run: node .github/scripts/run-verification-aggregate.mjs --bundle=.tmp/verification-plan/${{ matrix.bundle }} --plan=.tmp/verification-plan/${{ matrix.plan }} --reports=${{ matrix.reports_path }} --output=${{ matrix.output }} --diagnostics=.tmp/verification-aggregate/job-diagnostics.json --sha="$BUILD_ARTIFACT_EXPECTED_COMMIT"
+        id: aggregate
+        run: node .github/scripts/run-verification-aggregate.mjs --bundle=.tmp/verification-plan/${{ matrix.bundle }} --plan=.tmp/verification-plan/${{ matrix.plan }} --reports=${{ matrix.reports_path }} --output=${{ matrix.output }} --sha="$BUILD_ARTIFACT_EXPECTED_COMMIT"
+      - name: Diagnose failed verification shards
+        if: ${{ !cancelled() && steps.aggregate.outcome == 'failure' }}
+        timeout-minutes: 2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SHARD_PLATFORM: ${{ inputs.runs_on }}
+          SHARD_NODE: ${{ inputs.node_version }}
+          SHARD_BUNDLE: ${{ matrix.bundle }}
+          SHARD_REPORT: ${{ matrix.output }}
+        run: node .github/scripts/diagnose-verification-shards.mjs
       - name: Upload complete ${{ matrix.verdict }} verdict
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

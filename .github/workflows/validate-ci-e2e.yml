@@ -477,6 +477,11 @@ jobs:
         .tmp/wot-ui-compat/web/**
     secrets: inherit
   miniapp-platform:
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      checks: read
     name: Miniapp (${{ matrix.os }} / Node ${{ matrix.node-version }})
     if: ${{ !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full') }}
     strategy:

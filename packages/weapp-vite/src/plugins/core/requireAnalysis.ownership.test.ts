@@ -119,7 +119,7 @@ it.each(['duplicate', 'hoist'] as const)('keeps a native main entry accessible w
     }
     const next = await build()
     expect(getNativeAsyncImporters(state, target)).toBeUndefined()
-    expect(next.find(chunk => chunk.moduleIds.includes(target))?.fileName).toBe('a/common.js')
+    expect(next.find(chunk => chunk.moduleIds.some(id => id.replaceAll('\\', '/') === target))?.fileName).toBe('a/common.js')
   }
   finally {
     resetTakeImportRegistry()

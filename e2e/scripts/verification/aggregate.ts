@@ -63,10 +63,11 @@ export async function aggregateVerificationReports(plan: VerificationPlan, value
   const reports = values.map(value => verificationSuiteReportSchema.parse(value))
   const timings = reports.flatMap(report => readReportTimings(report.timings))
   assertE2ETimings([...timings, ...reports.flatMap(report => report.tasks.flatMap(task => readReportTimings(task.timings)))])
-  if (reports.length !== plan.shardTotal) {
-    const shardIndexes = reports.map(report => report.execution.shardIndex).filter((index): index is number => Number.isInteger(index))
-    const expected = Array.from({ length: plan.shardTotal }, (_, index) => index + 1)
-    const missing = expected.filter(index => !shardIndexes.includes(index))
+  const shardIndexes = reports.map(report => report.execution.shardIndex).filter((index): index is number => Number.isInteger(index))
+  const received = new Set(shardIndexes)
+  const expectedIndexes = Array.from({ length: plan.shardTotal }, (_, index) => index + 1)
+  const missing = expectedIndexes.filter(index => !received.has(index))
+  if (reports.length !== plan.shardTotal || missing.length) {
     const duplicates = shardIndexes.filter((index, position) => shardIndexes.indexOf(index) !== position)
     throw new Error([
       'Missing or duplicate verification shard reports',
@@ -76,7 +77,6 @@ export async function aggregateVerificationReports(plan: VerificationPlan, value
       `Duplicate shard indexes: ${duplicates.length ? [...new Set(duplicates)].join(', ') : 'none'}`,
     ].join('\n'))
   }
-  const seenShards = new Set<number>()
   const seenTasks = new Set<string>()
   const seenInvocations = new Set<string>()
   const results: SuiteTaskReportEntry[] = []
@@ -91,7 +91,7 @@ export async function aggregateVerificationReports(plan: VerificationPlan, value
     if (report.runId !== plan.runId || report.commitSha !== plan.commitSha || report.workingTreeDirty !== false
       || report.strict !== plan.strict || execution.planHash !== plan.planHash || execution.scope !== 'shard'
       || execution.shardTotal !== plan.shardTotal || !execution.shardIndex || execution.shardIndex > plan.shardTotal
-      || seenShards.has(execution.shardIndex) || execution.status !== 'passed'
+      || execution.status !== 'passed'
       || report.coverage !== 'partial' || report.acceptance !== 'incomplete'
       || Date.parse(execution.finishedAt) < Date.parse(execution.startedAt)
       || Date.parse(execution.finishedAt) > (options.now ?? new Date()).getTime()) {
@@ -105,7 +105,6 @@ export async function aggregateVerificationReports(plan: VerificationPlan, value
         ...rejectedTasks,
       ].join('\n'))
     }
-    seenShards.add(execution.shardIndex)
     const assigned = plan.tasks.filter(task => !task.outOfScopeReason && task.shardIndex === execution.shardIndex)
     if (JSON.stringify([...execution.assignedTasks].sort()) !== JSON.stringify(assigned.map(task => task.label).sort())
       || new Set(execution.assignedTasks).size !== execution.assignedTasks.length

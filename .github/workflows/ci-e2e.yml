@@ -64,6 +64,11 @@ jobs:
       pr_number: ${{ inputs.pr-number || '' }}
       profile: ci-e2e
   validation:
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      checks: read
     needs: pr-context
     if: needs.pr-context.outputs.should_run == 'true'
     uses: ./.github/workflows/validate-ci-e2e.yml

@@ -11,6 +11,10 @@ it('keeps explicit SDK preparation, strict browser acceptance and bounded cache/
   const nodeSelector = expression(`fromJSON(needs.pr-context.outputs.pr_context).isPr && 'lts' || 'lts-1'`)
   expect(workflow.jobs.web!.strategy?.matrix?.include?.map(row => row.node)).toEqual([nodeSelector, nodeSelector, nodeSelector])
   const steps = workflow.jobs.web!.steps
+  expect(steps.find(step => step.uses?.startsWith('actions/checkout@'))?.env).toMatchObject({
+    GIT_HTTP_LOW_SPEED_LIMIT: '1',
+    GIT_HTTP_LOW_SPEED_TIME: '120',
+  })
   const commandIndex = (command: string) => steps.findIndex(step => step.run === command)
   const setup = commandIndex('pnpm --filter @weapp-vite/dimina-playground setup:dimina --reuse')
   const build = commandIndex('pnpm --filter @weapp-vite/dimina-playground build')

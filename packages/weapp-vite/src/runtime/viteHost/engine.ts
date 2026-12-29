@@ -33,18 +33,18 @@ function resolveCliHost() {
   if (!entry || path.basename(entry) !== 'vite.js' || path.basename(path.dirname(entry)) !== 'bin') {
     return
   }
-  // Bun 1.4 没有 Node 的 findPackageJSON 命名导出，从 CLI 入口向上查找包清单，保持跨运行时兼容。
-  let directory = path.dirname(path.dirname(entry))
-  for (;;) {
+  // Bun 不提供 findPackageJSON。只认入口最近的包，不能穿过其他包绑定到上层 Vite。
+  let directory = path.dirname(path.resolve(entry))
+  while (path.basename(directory) !== 'node_modules') {
     const manifest = path.join(directory, 'package.json')
     try {
       const { name } = readIdentity(manifest)
-      if (name === 'vite' || name === '@voidzero-dev/vite-plus-core') {
-        return manifest
-      }
+      return name === 'vite' || name === '@voidzero-dev/vite-plus-core' ? manifest : undefined
     }
-    catch {
-      // Keep walking when an ancestor has no package manifest or an unrelated one.
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw error
+      }
     }
     const parent = path.dirname(directory)
     if (parent === directory) {
