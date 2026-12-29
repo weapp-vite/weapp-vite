@@ -155,7 +155,7 @@ describe('simulator browser e2e', { concurrent: false }, () => {
     }
   })
 
-  it('renders object WXML loops with string keys and updates their DOM', () => {
+  it('renders object and numeric WXML loops and updates their DOM', () => {
     const session = createBrowserHeadlessSession({ files: createBrowserVirtualFiles(objectLoopFiles) })
     const preview = document.createElement('div')
     document.body.append(preview)
@@ -168,6 +168,12 @@ describe('simulator browser e2e', { concurrent: false }, () => {
       preview.innerHTML = session.renderCurrentPage().wxml
       expect(preview.querySelector('#api-fetch')).toBeNull()
       expect(preview.querySelector('#api-response')?.textContent).toBe('response=function')
+      page.setData({ apis: 4 })
+      preview.innerHTML = session.renderCurrentPage().wxml
+      expect(Array.from(preview.querySelectorAll('text'), item => item.textContent)).toEqual(['0=0', '1=1', '2=2', '3=3'])
+      page.setData({ apis: 0 })
+      preview.innerHTML = session.renderCurrentPage().wxml
+      expect(preview.querySelector('text')).toBeNull()
     }
     finally {
       session.close()

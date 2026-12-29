@@ -33,6 +33,7 @@ function transformElementWithNativeForScope(node: ElementNode, context: Transfor
   const index = getNativeForAttribute(node, context.platform.directives.forIndexAttr)?.value?.content.trim() || 'index'
   const listExp = normalizeWxmlExpressionWithContext(listExpression, context)
   const info: ForParseResult = {
+    nativeFor: true,
     item,
     index,
     listExp,

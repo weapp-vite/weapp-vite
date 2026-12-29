@@ -1,6 +1,7 @@
 import type { Expression } from '@weapp-vite/ast/babelTypes'
 import type { ForParseResult } from '../../types'
 import * as t from '@weapp-vite/ast/babelTypes'
+import { normalizeNumericForSource } from '../../../../numericFor'
 
 function createConsoleErrorGuard(message: string, errorId: t.Identifier) {
   return t.ifStatement(
@@ -292,7 +293,7 @@ export function createForKeyProjectionExpression(
       [],
       t.blockStatement([
         t.variableDeclaration('const', [
-          t.variableDeclarator(sourceId, t.cloneNode(sourceExp, true)),
+          t.variableDeclarator(sourceId, normalizeNumericForSource(t.cloneNode(sourceExp, true))),
         ]),
         t.ifStatement(
           t.callExpression(

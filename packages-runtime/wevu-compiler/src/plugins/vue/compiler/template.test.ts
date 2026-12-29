@@ -686,7 +686,7 @@ describe('compileVueTemplateToWxml', () => {
     const { code } = compileVueTemplateToWxml(template, '/project/src/pages/index/index.vue')
 
     expect(code).toContain(`<block ${DEFAULT_DIRECTIVES.ifAttr}="{{ok}}"><view class="div">`)
-    expect(code).toContain(`<text class="span" ${DEFAULT_DIRECTIVES.forAttr}="{{list}}" ${DEFAULT_DIRECTIVES.forItemAttr}="item"`)
+    expect(code).toContain(`<text class="span" ${DEFAULT_DIRECTIVES.forAttr}="{{__wv_bind_0 || (list)}}" ${DEFAULT_DIRECTIVES.forItemAttr}="item"`)
     expect(code).toContain('{{item}}</text>')
     expect(code).not.toContain('<div ')
     expect(code).not.toContain('<span ')
@@ -1307,7 +1307,7 @@ describe('compileVueTemplateToWxml', () => {
 
     const { code } = compileVueTemplateToWxml(template, '/project/src/pages/index/index.vue')
 
-    expect(code).toContain(`${DEFAULT_DIRECTIVES.forAttr}="{{summaryMap}}"`)
+    expect(code).toContain(`${DEFAULT_DIRECTIVES.forAttr}="{{__wv_bind_0 || (summaryMap)}}"`)
     expect(code).toContain(`${DEFAULT_DIRECTIVES.forItemAttr}="value"`)
     expect(code).toContain(`${DEFAULT_DIRECTIVES.forIndexAttr}="key"`)
     expect(code).toContain(DEFAULT_TEMPLATE_PLATFORM.keyAttr('key'))
@@ -3811,7 +3811,7 @@ describe('compileVueTemplateToWxml', () => {
       `<template v-for="item in list"><view>{{ item }}</view></template>`,
       '/project/src/pages/index/index.vue',
     )
-    expect(forTemplate.code).toContain(`${DEFAULT_TEMPLATE_PLATFORM.directives.forAttr}="{{list}}"`)
+    expect(forTemplate.code).toContain(`${DEFAULT_TEMPLATE_PLATFORM.directives.forAttr}="{{__wv_bind_0 || (list)}}"`)
     expect(forTemplate.code).toContain('<block')
 
     const conditionalTemplate = compileVueTemplateToWxml(

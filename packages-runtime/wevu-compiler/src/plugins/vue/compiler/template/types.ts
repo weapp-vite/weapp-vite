@@ -174,6 +174,10 @@ export interface NativeDeclarationScope {
  * v-for 解析结果。
  */
 export interface ForParseResult {
+  /** 原生模板循环需要保留宿主的数字项值。 */
+  nativeFor?: boolean
+  /** 仅在数据源为数字时提供范围，其他类型沿用原始表达式。 */
+  rangeBinding?: string
   /** 无法拆分为完整别名与列表的非法循环表达式诊断。 */
   error?: string
   listExp?: string

@@ -84,7 +84,15 @@ function getParsedResolverExpression(
 
 /** 恢复原始循环项，避免再次沿着模板 key 投影包装访问用户数据。 */
 function getForResolverListExpression(info: ForParseResult | undefined) {
-  return (info?.itemPatternRequiresProjection ? info.listExp : info?.rawListExp ?? info?.listExp)?.trim() ?? ''
+  const source = info?.rawListExp ?? info?.listExp ?? ''
+  if (info?.rangeBinding) {
+    // 动态范围复用已渲染的数字列表，其他类型保留原始引用和祖先作用域。
+    return `${info.rangeBinding.replaceAll('[', '?.[')} || (${source})`
+  }
+  if (info?.itemPatternRequiresProjection || info?.listExp?.startsWith('__wv_bind_')) {
+    return info.listExp ?? ''
+  }
+  return source.trim()
 }
 
 function buildNestedForItemResolverExpression(

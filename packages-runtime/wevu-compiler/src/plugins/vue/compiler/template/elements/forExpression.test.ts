@@ -16,6 +16,8 @@ function evaluateRuntimeBindings(
   expect(generated).toBeTruthy()
   const computed = runInNewContext(`(${generated})`, {
     __wevuUnref: (value: unknown) => value,
+    __wevuResolvePropValue: (_owner: unknown, _key: string, value: unknown) => value,
+    __wevuNormalizeClass: (value: unknown) => value,
     console,
   }) as Record<string, (this: Record<string, unknown>) => unknown>
   const context: Record<string, unknown> = {
@@ -41,6 +43,76 @@ function evaluateResolver(
   return resolver(context, scope)
 }
 
+describe('Vue numeric v-for', () => {
+  it.each(['js', 'wxs'] as const)('renders one-based values without a class binding in %s mode', (classStyleRuntime) => {
+    const result = compileVueTemplateToWxml('<view v-for="n in 4">{{ n }}</view>', 'range.vue', {
+      classStyleRuntime,
+      wxsExtension: 'wxs',
+    })
+    expect(result.diagnostics).toEqual([])
+    expect(result.code).toContain('wx:for="{{__wv_bind_0}}"')
+    expect(evaluateRuntimeBindings(result, {}).__wv_bind_0).toEqual([1, 2, 3, 4])
+  })
+
+  it('resolves events against the current range or the original collection', () => {
+    const result = compileVueTemplateToWxml(
+      '<view v-for="(n, i) in source" :key="i" @tap="pick(n, i)">{{ n }}</view>',
+      'range.vue',
+    )
+    const resolver = result.inlineExpressions?.[0]?.scopeResolvers?.find(item => item.key === 'n')
+    expect(resolver).toBeDefined()
+    const first = evaluateRuntimeBindings(result, { source: 4 })
+    expect(evaluateResolver(resolver!.expression, first, { __wv_i0: 2 })).toBe(3)
+    const row = { id: 1 }
+    for (const source of [[row], { a: row }, '012']) {
+      const next = evaluateRuntimeBindings(result, { source })
+      expect(next.__wv_bind_0).toBeNull()
+      const key = Array.isArray(source) || typeof source === 'string' ? 0 : 'a'
+      expect(evaluateResolver(resolver!.expression, next, { __wv_i0: key })).toBe(typeof source === 'string' ? '0' : row)
+    }
+    for (const source of [0, -2, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(evaluateRuntimeBindings(result, { source }).__wv_bind_0).toEqual([])
+    }
+  })
+
+  it('evaluates a call once across key, class and click bindings', () => {
+    const result = compileVueTemplateToWxml(
+      `<view v-for="(n, i) in size()" :key="'k' + n" :class="n === 2 ? 'gap' : ''" @tap="pick(n)">{{ n }}</view>`,
+      'range.vue',
+    )
+    let calls = 0
+    const ctx = evaluateRuntimeBindings(result, { size: () => ++calls === 1 ? 3 : 0 })
+    expect(ctx.__wv_bind_1).toEqual([
+      { __wv_key_1: 'k1', __wv_value_1: 1 },
+      { __wv_key_1: 'k2', __wv_value_1: 2 },
+      { __wv_key_1: 'k3', __wv_value_1: 3 },
+    ])
+    expect(ctx.__wv_cls_0).toEqual(['', 'gap', ''])
+    expect(result.inlineExpressions?.[0]?.scopeResolvers?.[0]?.expression).toContain('path:"__wv_bind_0"')
+    expect(calls).toBe(1)
+  })
+
+  it('keeps nested numeric rows and their event coordinates independent', () => {
+    const result = compileVueTemplateToWxml(
+      '<view v-for="(row, r) in rows"><view v-for="(n, i) in row.count" @tap="pick(n, i)">{{ n }}</view></view>',
+      'nested.vue',
+    )
+    const ctx = evaluateRuntimeBindings(result, { rows: [{ count: 1 }, { count: 3 }, { count: 1.5 }] })
+    expect(ctx.__wv_bind_1).toEqual([[1], [1, 2, 3], []])
+    const resolver = result.inlineExpressions?.[0]?.scopeResolvers?.find(item => item.key === 'n')
+    expect(evaluateResolver(resolver!.expression, ctx, { __wv_i0: 1, __wv_i1: 2 })).toBe(3)
+  })
+
+  it('keeps native number loops zero-based for class bindings', () => {
+    const result = compileVueTemplateToWxml(
+      `<view wx:for="{{4}}" :class="item === 3 ? 'gap' : ''">{{ item }}</view>`,
+      'native.vue',
+    )
+    expect(result.code).toContain('wx:for="{{4}}"')
+    expect(evaluateRuntimeBindings(result, {}).__wv_cls_0).toEqual(['', '', '', 'gap'])
+  })
+})
+
 describe('v-for item patterns', () => {
   it('applies defaults only to undefined and excludes bound object-rest keys', () => {
     const compiled = compileVueTemplateToWxml(`
@@ -61,7 +133,7 @@ describe('v-for item patterns', () => {
 
     expect(compiled.diagnostics).toEqual([])
     const context = evaluateRuntimeBindings(compiled, { items })
-    const bindingName = compiled.classStyleBindings?.[0]?.name
+    const bindingName = compiled.classStyleBindings?.find(binding => binding.exp.startsWith('v-for 解构'))?.name
     const projected = context[bindingName ?? ''] as Array<Record<string, unknown>>
     expect(JSON.parse(JSON.stringify(projected))).toEqual([
       { id: 'missing', title: 'fallback', rest: { extra: 'A' } },
@@ -86,15 +158,15 @@ describe('v-for item patterns', () => {
       'src/pages/issue-1011/numeric.vue',
     )
     const context = evaluateRuntimeBindings(compiled, { count: 2 })
-    const bindingName = compiled.classStyleBindings?.[0]?.name
-    expect(context[bindingName ?? '']).toEqual([{ value: 0 }, { value: 1 }])
+    const bindingName = compiled.classStyleBindings?.find(binding => binding.exp.startsWith('v-for 解构'))?.name
+    expect(context[bindingName ?? '']).toEqual([{ value: 1 }, { value: 2 }])
 
     const resolver = compiled.inlineExpressions?.[0]?.scopeResolvers?.find(item => item.key === 'value')
     if (!resolver) {
       throw new Error('未生成数字循环项解析器。')
     }
-    expect(evaluateResolver(resolver.expression, context, { __wv_i0: 0 })).toBe(0)
-    expect(evaluateResolver(resolver.expression, context, { __wv_i0: 1 })).toBe(1)
+    expect(evaluateResolver(resolver.expression, context, { __wv_i0: 0 })).toBe(1)
+    expect(evaluateResolver(resolver.expression, context, { __wv_i0: 1 })).toBe(2)
   })
 
   it('keeps outer aliases visible to nested defaults in interpolation and event resolvers', () => {
@@ -116,7 +188,7 @@ describe('v-for item patterns', () => {
 
     expect(compiled.diagnostics).toEqual([])
     const context = evaluateRuntimeBindings(compiled, { sections })
-    const bindingName = compiled.classStyleBindings?.[0]?.name
+    const bindingName = compiled.classStyleBindings?.find(binding => binding.exp.startsWith('v-for 解构'))?.name
     const projectedBySection = context[bindingName ?? ''] as Array<Array<Record<string, unknown>>>
     expect(JSON.parse(JSON.stringify(projectedBySection))).toEqual([[
       { id: 'nested', label: 'outer-fallback', rest: { extra: 'kept' } },
@@ -143,7 +215,7 @@ describe('v-for item patterns', () => {
     expect(compiled.code).not.toContain('.slice(')
     expect(compiled.code).toContain('{{__wv_item_0.head}}|{{__wv_item_0.tail[0]}}|{{__wv_item_0.tail[1]}}')
     const context = evaluateRuntimeBindings(compiled, { rows })
-    const bindingName = compiled.classStyleBindings?.[0]?.name
+    const bindingName = compiled.classStyleBindings?.find(binding => binding.exp.startsWith('v-for 解构'))?.name
     const projected = context[bindingName ?? ''] as Array<{ head: string, tail: string[] }>
     expect(JSON.parse(JSON.stringify(projected))).toEqual([
       { head: 'head', tail: ['a', 'b'] },
@@ -196,7 +268,7 @@ describe('v-for item patterns', () => {
 
     expect(compiled.diagnostics).toEqual([])
     const context = evaluateRuntimeBindings(compiled, { parents })
-    const bindingName = compiled.classStyleBindings?.[0]?.name
+    const bindingName = compiled.classStyleBindings?.find(binding => binding.exp.startsWith('v-for 解构'))?.name
     const projectedByParent = context[bindingName ?? ''] as unknown[]
     const firstProjection = projectedByParent[0]
     const projected = kind === 'array'
@@ -234,7 +306,7 @@ describe('v-for item patterns', () => {
 
     expect(compiled.diagnostics).toEqual([])
     const context = evaluateRuntimeBindings(compiled, { records })
-    const bindingName = compiled.classStyleBindings?.[0]?.name
+    const bindingName = compiled.classStyleBindings?.find(binding => binding.exp.startsWith('v-for 解构'))?.name
     const projected = context[bindingName ?? ''] as Record<string, Record<string, unknown>>
     expect(Object.keys(projected)).toEqual(['safe', '__proto__'])
     expect(Object.prototype.hasOwnProperty.call(projected, '__proto__')).toBe(true)

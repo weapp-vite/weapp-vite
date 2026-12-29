@@ -2,13 +2,14 @@ import type { DirectiveNode, ElementNode } from '@vue/compiler-core'
 import type { ForParseResult, TransformContext, TransformNode } from '../types'
 import { NodeTypes } from '@vue/compiler-core'
 import * as t from '@weapp-vite/ast/babelTypes'
+import { normalizeNumericForSource } from '../../../numericFor'
 import { recordBindingExpression } from '../bindingManifest'
 import { resolveConditionalBranch, sharesSlotLoopScope, withBindingCondition } from '../conditions'
 import { warn } from '../diagnostics'
 import { transformBindDirective } from '../directives/bind'
 import { createForKeyProjection, resolveNativeForKeyValue } from '../directives/forKey'
 import { normalizeJsExpressionWithContext, normalizeWxmlExpressionWithContext } from '../expression'
-import { normalizeRuntimeBindingReference, registerRuntimeBindingAst, registerRuntimeBindingExpression, shouldFallbackToRuntimeBinding } from '../expression/runtimeBinding'
+import { normalizeRuntimeBindingReference, registerRuntimeBindingAst, shouldFallbackToRuntimeBinding } from '../expression/runtimeBinding'
 import { setWxmlForCoordinates } from '../expression/scopedSlot'
 import { resolveTemplateTagName } from '../htmlTagMapping'
 import { renderMustache } from '../mustache'
@@ -22,34 +23,28 @@ import { transformSlotElement } from './tag-slot'
 
 const REGEX_SPECIAL_CHARS_RE = /[.*+?^${}()|[\]\\]/g
 
-function resolveListExpression(rawExpValue: string, context: TransformContext, hint: string) {
-  const runtimeExp = (context.rewriteScopedSlot || shouldFallbackToRuntimeBinding(rawExpValue, context.templateSafeCallNames, context))
-    ? registerRuntimeBindingExpression(rawExpValue, context, { hint })
-    : null
-  return runtimeExp ?? normalizeWxmlExpressionWithContext(rawExpValue, context)
+function hasNestedLoop(node: ElementNode): boolean {
+  return node.children.some(child => child.type === NodeTypes.ELEMENT
+    && (child.props.some(prop => prop.type === NodeTypes.DIRECTIVE && prop.name === 'for') || hasNestedLoop(child)))
 }
 
-function requiresRuntimeForKeyProjection(node: ElementNode, context: TransformContext): boolean {
-  const forDirective = node.props.find((prop): prop is DirectiveNode => {
-    return prop.type === NodeTypes.DIRECTIVE && prop.name === 'for'
-  })
-  const keyDirective = node.props.find((prop): prop is DirectiveNode => {
-    return prop.type === NodeTypes.DIRECTIVE
-      && prop.name === 'bind'
-      && prop.arg?.type === NodeTypes.SIMPLE_EXPRESSION
-      && prop.arg.content === 'key'
-  })
-  if (forDirective?.exp?.type === NodeTypes.SIMPLE_EXPRESSION && keyDirective) {
-    const forInfo = parseForExpression(forDirective.exp.content)
-    const rawKeyExp = getBindDirectiveExpression(keyDirective).trim()
-    if (rawKeyExp && !resolveNativeForKeyValue(rawKeyExp, forInfo, context.platform.keyThisValue)) {
-      return true
-    }
+/** 已有的 key 和解构投影会处理数字，不重复分配中间列表。 */
+function needsRangeBinding(
+  source: t.Expression,
+  info: ForParseResult,
+  key: string,
+  nativeKey: string | null,
+  context: TransformContext,
+) {
+  if (info.itemPatternRequiresProjection || (key && !nativeKey)) {
+    return false
   }
-  return node.children.some((child) => {
-    return child.type === NodeTypes.ELEMENT
-      && requiresRuntimeForKeyProjection(child as ElementNode, context)
-  })
+  if (t.isArrayExpression(source) || t.isObjectExpression(source) || t.isStringLiteral(source)) {
+    return false
+  }
+  // 字段 key、简单解构和对象三元别名使用原生结构化数据路径。
+  const fieldKey = nativeKey && nativeKey !== context.platform.keyThisValue && nativeKey !== info.index
+  return t.isNumericLiteral(source) || t.isUnaryExpression(source) || !(fieldKey || info.itemAliases || info.key)
 }
 
 export function transformIfElement(node: ElementNode, context: TransformContext, transformNode: TransformNode): string {
@@ -134,37 +129,6 @@ export function transformForElement(
       )
     }
   }
-  const sharesSlotScope = sharesSlotLoopScope(node)
-  if (!forInfo.index && (sharesSlotScope || context.classStyleRuntime === 'js' || usesNativeDeclarationContext(context) || requiresRuntimeForKeyProjection(node, context))) {
-    forInfo.index = `__wv_index_${context.forIndexSeed++}`
-  }
-  const rawListExp = forInfo.listExp?.trim()
-  let listExpAst = forInfo.listExp
-    ? normalizeJsExpressionWithContext(forInfo.listExp, context, { hint: 'v-for 列表' })
-    : undefined
-  if (!listExpAst) {
-    warn(context, 'v-for 列表表达式无法解析。', forDirective.exp.loc, 'template', 'WV2001')
-    return ''
-  }
-  let listExp = forInfo.listExp
-    ? resolveListExpression(forInfo.listExp, context, 'v-for 列表')
-    : undefined
-  // 投影计算遍历原始项，不能沿用模板中祖先项的投影包装访问。
-  const rawListExpAst = rawListExp && context.forStack.some(info => info.itemAccess)
-    ? normalizeJsExpressionWithContext(rawListExp, {
-        ...context,
-        forStack: context.forStack.map(info => ({ ...info, itemAccess: undefined })),
-      }, { hint: 'v-for 原始列表' })
-    : listExpAst
-  if (forInfo.itemPatternRequiresProjection && listExp && listExpAst) {
-    const projected = registerForPatternProjection(forInfo, listExp, listExpAst, context)
-    if (!projected) {
-      warn(context, 'v-for 别名模式无法生成等价的逻辑层投影。', forDirective.exp.loc, 'template', 'WV2001')
-      return ''
-    }
-    listExp = projected.listExp
-    listExpAst = projected.listExpAst
-  }
   const keyDirective = node.props.find((prop): prop is DirectiveNode => {
     return prop.type === NodeTypes.DIRECTIVE
       && prop.name === 'bind'
@@ -173,12 +137,69 @@ export function transformForElement(
   })
   const rawKeyExp = keyDirective ? getBindDirectiveExpression(keyDirective).trim() : ''
   const nativeKeyValue = rawKeyExp ? resolveNativeForKeyValue(rawKeyExp, forInfo, context.platform.keyThisValue) : null
+  const sharesSlotScope = sharesSlotLoopScope(node)
+  if (!forInfo.index && (sharesSlotScope || context.classStyleRuntime === 'js' || usesNativeDeclarationContext(context) || (rawKeyExp && !nativeKeyValue) || hasNestedLoop(node))) {
+    forInfo.index = `__wv_index_${context.forIndexSeed++}`
+  }
+  const rawListExp = forInfo.listExp?.trim() ?? ''
+  const runtime = context.rewriteScopedSlot || shouldFallbackToRuntimeBinding(rawListExp, context.templateSafeCallNames, context)
+  let listExpAst = normalizeJsExpressionWithContext(rawListExp, context, {
+    hint: 'v-for 列表',
+    runtimePropAccess: runtime ? 'helper' : 'default',
+    unrefMemberAccess: true,
+  })
+  if (!listExpAst) {
+    warn(context, 'v-for 列表表达式无法解析。', forDirective.exp.loc, 'template', 'WV2001')
+    return ''
+  }
+  let listExp = normalizeWxmlExpressionWithContext(rawListExp, context)
+  let rangeBinding: string | undefined
+  if (runtime || needsRangeBinding(listExpAst, forInfo, rawKeyExp, nativeKeyValue, context)) {
+    const rangeOnly = !runtime && !t.isNumericLiteral(listExpAst) && !t.isUnaryExpression(listExpAst)
+    const binding = registerRuntimeBindingAst(rawListExp, normalizeNumericForSource(listExpAst, { rangeOnly }), context)
+    const reference = normalizeRuntimeBindingReference(binding, context)
+    if (!reference) {
+      warn(context, 'v-for 列表绑定无法解析。', forDirective.exp.loc, 'template', 'WV2001')
+      return ''
+    }
+    if (rangeOnly) {
+      // 非数字仍直接使用原始数据，避免把整个数组或对象再次发送到视图层。
+      rangeBinding = binding
+      listExp = `${binding} || (${listExp})`
+      listExpAst = t.logicalExpression('||', reference, listExpAst)
+    }
+    else {
+      listExp = binding
+      listExpAst = reference
+    }
+  }
+  // 投影计算遍历原始项，不能沿用模板中祖先项的投影包装访问。
+  const rawListExpAst = !runtime && context.forStack.some(info => info.itemAccess)
+    ? normalizeJsExpressionWithContext(rawListExp, {
+        ...context,
+        forStack: context.forStack.map(info => ({ ...info, itemAccess: undefined })),
+      }, { hint: 'v-for 原始列表' })
+    : listExpAst
+  if (forInfo.itemPatternRequiresProjection) {
+    const projected = registerForPatternProjection(forInfo, listExp, listExpAst, context)
+    if (!projected) {
+      warn(context, 'v-for 别名模式无法生成等价的逻辑层投影。', forDirective.exp.loc, 'template', 'WV2001')
+      return ''
+    }
+    listExp = projected.listExp
+    listExpAst = projected.listExpAst
+  }
   const sourceKey = forInfo.key
   const sourceOrdinal = forInfo.index
   normalizeNativeForAliases(forInfo, context, sharesSlotScope)
-  const scopedForInfo: ForParseResult = listExp
-    ? { ...forInfo, listExp, rawListExp, listExpAst: listExpAst ?? undefined, rawListExpAst: rawListExpAst ?? undefined }
-    : { ...forInfo, rawListExp, listExpAst: listExpAst ?? undefined, rawListExpAst: rawListExpAst ?? undefined }
+  const scopedForInfo: ForParseResult = {
+    ...forInfo,
+    rangeBinding,
+    listExp,
+    rawListExp,
+    listExpAst,
+    rawListExpAst: rawListExpAst ?? undefined,
+  }
   const scopeNames = [
     forInfo.item,
     forInfo.index,
@@ -194,7 +215,7 @@ export function transformForElement(
       ? createForKeyProjection(keyDirective, scopedForInfo, context, nativeKeyValue)
       : null
     const projectedOutputPath = keyProjection?.listExp ?? (
-      listExp?.startsWith('__wv_bind_') ? listExp : undefined
+      !rangeBinding && listExp.startsWith('__wv_bind_') ? listExp : undefined
     )
     recordBindingExpression(context, {
       kind: 'for',
@@ -202,6 +223,14 @@ export function transformForElement(
       outputPath: projectedOutputPath?.split('[')[0],
       sourceLocation: forDirective.exp?.loc,
     })
+    if (rangeBinding) {
+      recordBindingExpression(context, {
+        kind: 'for',
+        expression: rawListExp,
+        outputPath: rangeBinding.split('[')[0],
+        sourceLocation: forDirective.exp?.loc,
+      })
+    }
     if (keyProjection) {
       scopedForInfo.itemAccess = keyProjection.itemAccess
       const projectionContext: TransformContext = {

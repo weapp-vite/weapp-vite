@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm'
 import * as t from '@weapp-vite/ast/babelTypes'
 import { describe, expect, it } from 'vitest'
 import {
@@ -235,8 +236,8 @@ describe('classStyleComputed', () => {
       {
         name: '__wv_bind_0',
         type: 'bind',
-        exp: 'index',
-        expAst: t.identifier('index'),
+        exp: '[item, index]',
+        expAst: t.arrayExpression([t.identifier('item'), t.identifier('index')]),
         forStack: [
           {
             listExp: 'Number(count)',
@@ -256,10 +257,11 @@ describe('classStyleComputed', () => {
       unrefName: 'unref',
     })
 
-    expect(code).toContain('typeof __wv_list_0==="number"')
-    expect(code).toContain('Number.isFinite(__wv_list_0)')
-    expect(code).toContain('Array.from({length:Math.max(0,Math.floor(__wv_list_0))}')
-    expect(code).toContain('__wv_list_0.map((item,index)')
+    const computed = runInNewContext(`(${code})`, { unref: (value: unknown) => value })
+    expect(computed.__wv_bind_0.call({ count: 3 })).toEqual([[1, 0], [2, 1], [3, 2]])
+    for (const count of [0, -1, 2.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(computed.__wv_bind_0.call({ count })).toEqual([])
+    }
   })
 
   it('keeps scoped slot v-for source missing values silent during initialization', () => {

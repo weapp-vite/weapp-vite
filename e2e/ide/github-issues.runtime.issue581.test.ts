@@ -86,7 +86,8 @@ async function expectIssue581DistWxmlContract() {
   expect(pageWxml).toContain('issue-581 reactive array flush')
   expect(pageWxml).toContain('data-loading="{{back.loading ? \'true\' : \'false\'}}"')
   expect(pageWxml).toContain('data-row-count="{{back.state.length}}"')
-  expect(pageWxml).toContain('wx:for="{{back.state}}"')
+  // 数字绑定在数组模式下为空，仍须直接读取响应式 back.state。
+  expect(pageWxml).toMatch(/wx:for="\{\{[\w$]+ \|\| \(back\.state\)\}\}"/)
   expect(pageWxml).toContain('data-issue581-name="{{value.name}}"')
 }
 

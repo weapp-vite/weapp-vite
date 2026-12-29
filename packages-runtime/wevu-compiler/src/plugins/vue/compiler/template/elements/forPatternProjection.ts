@@ -2,6 +2,7 @@ import type { Expression } from '@weapp-vite/ast/babelTypes'
 import type { ForParseResult, TransformContext } from '../types'
 import * as t from '@weapp-vite/ast/babelTypes'
 import { parseJsLike, traverse } from '../../../../../utils/babel'
+import { normalizeNumericForSource } from '../../../numericFor'
 import { normalizeJsExpressionWithContext } from '../expression'
 import { generateExpression } from '../expression/parse'
 import { normalizeRuntimeBindingReference } from '../expression/runtimeBinding'
@@ -174,40 +175,16 @@ function createForPatternProjectionExpression(
   identifiers: ProjectionIdentifiers,
 ): Expression {
   const { source } = identifiers
-  const numberCheck = t.logicalExpression(
-    '&&',
-    t.binaryExpression('===', t.unaryExpression('typeof', source), t.stringLiteral('number')),
-    t.callExpression(t.memberExpression(t.identifier('Number'), t.identifier('isFinite')), [t.cloneNode(source)]),
-  )
   const stringCheck = t.binaryExpression('===', t.unaryExpression('typeof', source), t.stringLiteral('string'))
   const objectCheck = t.logicalExpression(
     '&&',
     t.binaryExpression('!=', source, t.nullLiteral()),
     t.binaryExpression('===', t.unaryExpression('typeof', source), t.stringLiteral('object')),
   )
-  const normalizeNumber = t.callExpression(
-    t.memberExpression(t.identifier('Array'), t.identifier('from')),
-    [
-      t.objectExpression([t.objectProperty(
-        t.identifier('length'),
-        t.callExpression(t.memberExpression(t.identifier('Math'), t.identifier('max')), [
-          t.numericLiteral(0),
-          t.callExpression(t.memberExpression(t.identifier('Math'), t.identifier('floor')), [t.cloneNode(source)]),
-        ]),
-      )]),
-      t.arrowFunctionExpression(
-        [t.cloneNode(identifiers.arrayItem), t.cloneNode(identifiers.arrayIndex)],
-        t.cloneNode(identifiers.arrayIndex),
-      ),
-    ],
-  )
   const normalizeString = t.callExpression(t.memberExpression(t.identifier('Array'), t.identifier('from')), [t.cloneNode(source)])
 
   return t.callExpression(t.arrowFunctionExpression([], t.blockStatement([
-    t.variableDeclaration('let', [t.variableDeclarator(source, t.cloneNode(sourceExpression, true))]),
-    t.ifStatement(numberCheck, t.blockStatement([
-      t.expressionStatement(t.assignmentExpression('=', source, normalizeNumber)),
-    ])),
+    t.variableDeclaration('let', [t.variableDeclarator(source, normalizeNumericForSource(t.cloneNode(sourceExpression, true)))]),
     t.ifStatement(stringCheck, t.blockStatement([
       t.expressionStatement(t.assignmentExpression('=', source, normalizeString)),
     ])),
