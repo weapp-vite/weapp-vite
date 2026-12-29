@@ -14,21 +14,24 @@ it('main', async () => {
   // assert.deepEqual(dependencies, ['test/fixture/a.ts', 'test/fixture/input.ts'])
 })
 
-it('does not emit inlineDynamicImports deprecation warnings', async () => {
+it('loads user defines without invalid or deprecated Rolldown options', async () => {
   const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {
-    await bundleRequire({
+    const { mod } = await bundleRequire({
       cwd: __dirname,
       filepath: './fixture/input.ts',
+      source: 'export default { value: __CONFIG_VALUE__, filename: __filename }',
+      rolldownOptions: {
+        input: { transform: { define: { __CONFIG_VALUE__: '42' } } },
+      },
     })
+    expect(mod.default.value).toBe(42)
+    expect(mod.default.filename.endsWith('input.ts')).toBe(true)
+    expect(warnSpy.mock.calls.flat().join('\n')).not.toMatch(/inlineDynamicImports|Unknown input options/)
   }
   finally {
     warnSpy.mockRestore()
   }
-  const warned = warnSpy.mock.calls
-    .map(call => String(call[0] ?? ''))
-    .some(message => message.includes('inlineDynamicImports'))
-  expect(warned).toBe(false)
 })
 
 it('preserveTemporaryFile', async () => {
