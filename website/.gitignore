@@ -1,6 +1,13 @@
 .vitepress/cache
+.vitepress/.temp
 /typedoc-api
 /api
 components.d.ts
 auto-imports.d.ts
 demos
+
+# 构建期从 weapp-vite/ecosystem 同步的权威文档（scripts/docs/fetch-ecosystem-docs.mjs）
+.ecosystem-docs/
+.vitepress/components/ecosystem/
+/packages/wevu-*.md
+/tests/wevu-extensions.e2e.spec.ts

@@ -1,7 +1,7 @@
 import type { HeadConfig } from 'vitepress'
 import type { DefaultTheme } from 'vitepress/theme'
 import type { DocsThemeConfig } from './deployment/index.ts'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
@@ -27,6 +27,12 @@ import { WEAPI_CAPABILITY_GROUPS } from './shared/weapiCapabilities'
 import { siteBaseUrl } from './site'
 
 const deployment = getDocsDeployment(process.env.REPO_DOCS_CHANNEL, process.env.REPO_DOCS_URL)
+
+/** 构建期由 scripts/docs/fetch-ecosystem-docs.mjs 从 ecosystem 仓拉取的生态包侧栏片段。 */
+const ecosystemSidebarPath = fileURLToPath(new URL('../.ecosystem-docs/sidebar.json', import.meta.url))
+const ecosystemSidebar: { packages: DefaultTheme.SidebarItem[], wevu: DefaultTheme.SidebarItem[] } = existsSync(ecosystemSidebarPath)
+  ? JSON.parse(readFileSync(ecosystemSidebarPath, 'utf8'))
+  : { packages: [], wevu: [] }
 
 const vueSharedEsmPath = fileURLToPath(
   new URL(
@@ -401,6 +407,7 @@ const packagesSidebarItems: DefaultTheme.SidebarItem[] = [
     items: [
       { text: '@wevu/compiler', link: '/packages/wevu-compiler' },
       { text: '@wevu/query', link: '/packages/wevu-query' },
+      ...ecosystemSidebar.packages,
       { text: '@wevu/web-apis', link: '/packages/wevu-web-apis' },
       { text: '@weapp-vite/react', link: '/packages/react' },
       { text: '@weapp-vite/glass-easel-web-adapter', link: '/packages/glass-easel-web-adapter' },
@@ -489,6 +496,7 @@ const wevuSidebarItems: DefaultTheme.SidebarItem[] = [
       { text: '调试与排错', link: '/wevu/vue-sfc/troubleshoot' },
     ],
   },
+  ...ecosystemSidebar.wevu,
   {
     text: 'Namespace 导出',
     collapsed: false,
