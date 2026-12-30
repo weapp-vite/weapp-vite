@@ -10,6 +10,8 @@
  *   `registration.ready` 异步等待、`reload()` 合并加载循环、`ready` 后异常保留及 `close()` 竞争。
  */
 
+import { TLA } from 'tla'
+
 type WatchBackend = 'none' | 'file' | 'native'
 type RegistrationState = 'none' | 'waiting' | 'closed'
 type ReloadPhase = 'idle' | 'loading' | 'updatingDeps'
@@ -90,7 +92,6 @@ export function startNativeRegistration() {
 
 /**
  * 宿主 `registration.ready` 完成并释放注册句柄；若启动窗口内磁盘指纹已变化则补齐 `revision`。
- * @fair
  */
 export function finishNativeRegistration() {
   if (registrationState !== 'waiting') {
@@ -130,7 +131,6 @@ export function startReload() {
 
 /**
  * `reload()` 完成 `await load()`，进入 `updateDependencies()` 阶段。
- * @fair
  */
 export function finishReloadLoad() {
   if (reloadPhase !== 'loading') {
@@ -145,7 +145,6 @@ export function finishReloadLoad() {
 
 /**
  * `reload()` 完成依赖更新：若期间无新保存则提交 `loadedRevision` 并返回；否则继续合并重读。
- * @fair
  */
 export function finishReloadUpdateDeps() {
   if (reloadPhase !== 'updatingDeps') {
@@ -186,7 +185,6 @@ export function callClose() {
 
 /**
  * 完成底层 watcher 关闭并收敛关闭状态。
- * @fair
  */
 export function finishClose() {
   if (closeState !== 'closing' || registrationState === 'waiting') {
@@ -198,9 +196,8 @@ export function finishClose() {
 
 /**
  * 步进属性：进入 `closed` 后不再推进 `revision`，也不再向监听者派发通知。
- * @always
  */
-export function revisionAndNotificationsFrozenAfterClose(before: {
+function revisionAndNotificationsFrozenAfterClose(before: {
   closed: boolean
   revision: number
   notifyCount: number
@@ -243,9 +240,8 @@ function _isReloadIdle() {
 
 /**
  * 活性属性：一旦进入 `reload()` 循环，在有限保存与公平调度下最终必收敛回 `idle`。
- * @leadsTo _isReloadIdle
  */
-export function reloadEventuallyFinishes() {
+function reloadEventuallyFinishes() {
   return reloadPhase !== 'idle'
 }
 
@@ -255,8 +251,15 @@ function _isCloseSettled() {
 
 /**
  * 活性属性：一旦调用 `close()`，最终必收敛到 `settled`。
- * @leadsTo _isCloseSettled
  */
-export function closeEventuallySettles() {
+function closeEventuallySettles() {
   return closeState === 'closing'
 }
+
+TLA.fair(finishNativeRegistration)
+TLA.fair(finishReloadLoad)
+TLA.fair(finishReloadUpdateDeps)
+TLA.fair(finishClose)
+TLA.always(before => revisionAndNotificationsFrozenAfterClose(before))
+TLA.leadsTo(reloadEventuallyFinishes, _isReloadIdle)
+TLA.leadsTo(closeEventuallySettles, _isCloseSettled)

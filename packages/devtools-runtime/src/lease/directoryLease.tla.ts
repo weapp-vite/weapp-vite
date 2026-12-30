@@ -12,6 +12,8 @@
  *   以及进程绝不会误删他人令牌对应的租约目录。
  */
 
+import { TLA } from 'tla'
+
 type ProcId = 'p1' | 'p2'
 type Holder = 'none' | 'p1' | 'p2'
 type ProcState = 'idle' | 'acquiringGuard' | 'holding' | 'releasingGuard' | 'crashed'
@@ -71,7 +73,6 @@ export function enterRecoveryGuardForAcquire(p: ProcId) {
 /**
  * 在 `.recovery` 临界区内验证旧持有者已退出、无活跃借用者且无未完成 scope 后执行回收接管，
  * 并在 `finally` 释放 `.recovery` 守卫。
- * @fair
  */
 export function finishAcquireInGuard(p: ProcId) {
   if (getProcState(p) !== 'acquiringGuard' || guardHolder !== p) {
@@ -142,7 +143,6 @@ export function enterGuardForRelease(p: ProcId) {
 /**
  * 在 `.recovery` 临界区内校验令牌匹配、无活跃借用者且无未完成 scope 后删除租约目录，
  * 并在 `finally` 释放 `.recovery` 守卫。
- * @fair
  */
 export function finishReleaseInGuard(p: ProcId) {
   if (getProcState(p) !== 'releasingGuard' || guardHolder !== p) {
@@ -190,9 +190,8 @@ export function holderMatchesDiskOwner() {
 
 /**
  * 步进属性：存活持有者在处于 `holding` 状态期间（尚未自行进入 `releasingGuard` 释放）绝不会被抢占或删除目录。
- * @always
  */
-export function liveHolderNeverEvictedOrOverwritten(before: {
+function liveHolderNeverEvictedOrOverwritten(before: {
   p1State: ProcState
   p2State: ProcState
   ownerOnDisk: Holder
@@ -220,8 +219,12 @@ function _isGuardFree() {
 
 /**
  * 活性属性：一旦进入 `.recovery` 短临界区，在公平调度下最终必释放守卫。
- * @leadsTo _isGuardFree
  */
-export function recoveryGuardEventuallyReleases() {
+function recoveryGuardEventuallyReleases() {
   return guardHolder !== 'none'
 }
+
+TLA.fair(finishAcquireInGuard)
+TLA.fair(finishReleaseInGuard)
+TLA.always(before => liveHolderNeverEvictedOrOverwritten(before))
+TLA.leadsTo(recoveryGuardEventuallyReleases, _isGuardFree)

@@ -11,6 +11,8 @@
  *   `originalClose`、`releaseResources`）均可独立成功或抛错，验证错误不被吞没且不阻断后续释放
  */
 
+import { TLA } from 'tla'
+
 type ClosePhase = 'open' | 'marking' | 'draining' | 'closingSidecar' | 'closingOriginal' | 'releasingResources' | 'settled'
 type MapOwner = 'owned' | 'replaced' | 'empty'
 type ReportedResult = 'none' | 'ok' | 'singleError' | 'aggregateError'
@@ -61,7 +63,6 @@ export function callClose() {
 
 /**
  * `markClosed()` 完成（允许抛错），推进到等待在途快照排空阶段。
- * @fair
  */
 export function finishMarkClosed(failed: boolean) {
   if (closePhase !== 'marking') {
@@ -76,7 +77,6 @@ export function finishMarkClosed(failed: boolean) {
 
 /**
  * `waitForPendingSnapshotBuilds()` 完成，仅在仍归属当前实例时清理 `sidecarWatcherMap`，再关闭 sidecar watcher。
- * @fair
  */
 export function finishDrainPending(failed: boolean) {
   if (closePhase !== 'draining') {
@@ -94,7 +94,6 @@ export function finishDrainPending(failed: boolean) {
 
 /**
  * `ownedSidecarWatcher.close()` 完成，仅在仍归属当前实例时清理 `rollupWatcherMap`，再调用 `originalClose()`。
- * @fair
  */
 export function finishSidecarClose(failed: boolean) {
   if (closePhase !== 'closingSidecar') {
@@ -112,7 +111,6 @@ export function finishSidecarClose(failed: boolean) {
 
 /**
  * `originalClose()` 完成，推进到 `releaseResources()`。
- * @fair
  */
 export function finishOriginalClose(failed: boolean) {
   if (closePhase !== 'closingOriginal') {
@@ -127,7 +125,6 @@ export function finishOriginalClose(failed: boolean) {
 
 /**
  * `releaseResources()` 完成，按累计失败数决定最终返回（0=成功，1=单错，>=2=AggregateError）。
- * @fair
  */
 export function finishReleaseResources(failed: boolean) {
   if (closePhase !== 'releasingResources') {
@@ -207,8 +204,14 @@ function _isCloseSettled() {
 
 /**
  * 活性属性：一旦调用过 close 进入关闭阶段，在公平调度下最终必然收敛到 settled。
- * @leadsTo _isCloseSettled
  */
-export function closeEventuallySettles() {
+function closeEventuallySettles() {
   return closeCalls > 0
 }
+
+TLA.fair(finishMarkClosed)
+TLA.fair(finishDrainPending)
+TLA.fair(finishSidecarClose)
+TLA.fair(finishOriginalClose)
+TLA.fair(finishReleaseResources)
+TLA.leadsTo(closeEventuallySettles, _isCloseSettled)

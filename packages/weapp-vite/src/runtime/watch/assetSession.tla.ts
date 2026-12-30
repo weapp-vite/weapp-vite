@@ -12,6 +12,8 @@
  *   以及关闭与 `ready` 的最终活性收敛。
  */
 
+import { TLA } from 'tla'
+
 type ReadyState = 'pending' | 'ready' | 'closed' | 'rejected'
 type QueueState = 'idle' | 'initialScan' | 'reconciling'
 type CloseState = 'idle' | 'closing' | 'settled'
@@ -74,7 +76,6 @@ export function callPush() {
 
 /**
  * 完成初始快照扫描：只建立 `watched` 基线，不派发 `onChange`；若期间已关闭则以 `'closed'` 结束 `ready`。
- * @fair
  */
 export function finishInitialScan() {
   if (queueState !== 'initialScan') {
@@ -103,7 +104,6 @@ export function finishInitialScan() {
 
 /**
  * 完成一轮 `reconcile` 重扫并计算与上次快照的差值，发布 `onChange`。
- * @fair
  */
 export function finishReconcile() {
   if (queueState !== 'reconciling') {
@@ -173,7 +173,6 @@ export function callClose() {
 
 /**
  * 在途扫描全部结束后清空 `watched` 快照并收敛关闭（若存在关闭期错误则一并上报）。
- * @fair
  */
 export function finishClose() {
   if (closeState !== 'closing' || queueState !== 'idle' || queuedReconcile) {
@@ -186,9 +185,8 @@ export function finishClose() {
 
 /**
  * 步进属性：`ready` 尚未就绪或已进入 `closed` 时，绝不派发 `onChange`。
- * @always
  */
-export function noOnChangeBeforeReadyOrAfterClose(before: {
+function noOnChangeBeforeReadyOrAfterClose(before: {
   closed: boolean
   readyState: ReadyState
   onChangeCount: number
@@ -224,9 +222,8 @@ function _isReadySettled() {
 
 /**
  * 活性属性：一旦调用 `start()`、`cancel()` 或 `close()`，`ready` 最终必不再处于 `pending`。
- * @leadsTo _isReadySettled
  */
-export function readyEventuallySettles() {
+function readyEventuallySettles() {
   return initialized || cancelled || closed
 }
 
@@ -236,8 +233,14 @@ function _isCloseSettled() {
 
 /**
  * 活性属性：一旦调用 `close()`，最终必收敛到 `settled`。
- * @leadsTo _isCloseSettled
  */
-export function closeEventuallySettles() {
+function closeEventuallySettles() {
   return closeState === 'closing'
 }
+
+TLA.fair(finishInitialScan)
+TLA.fair(finishReconcile)
+TLA.fair(finishClose)
+TLA.always(before => noOnChangeBeforeReadyOrAfterClose(before))
+TLA.leadsTo(readyEventuallySettles, _isReadySettled)
+TLA.leadsTo(closeEventuallySettles, _isCloseSettled)

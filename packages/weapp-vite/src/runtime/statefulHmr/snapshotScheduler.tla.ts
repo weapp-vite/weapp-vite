@@ -10,6 +10,8 @@
  *   `'full'` 模式不被 `'refresh'` 降级、以及 `close({ cause })` 排除同源原因并保留异源错误。
  */
 
+import { TLA } from 'tla'
+
 type SnapshotMode = 'none' | 'refresh' | 'full'
 type CloseState = 'idle' | 'closing' | 'settled'
 type ExecutionOutcome = 'ok' | 'sameCauseError' | 'otherError'
@@ -57,7 +59,6 @@ export function requestSnapshot(mode: 'refresh' | 'full') {
 
 /**
  * 去抖定时器到期，启动挂起批次执行。
- * @fair
  */
 export function fireDebounceTimer() {
   if (!timerActive || closed || runningMode !== 'none' || pendingMode === 'none') {
@@ -71,7 +72,6 @@ export function fireDebounceTimer() {
 
 /**
  * 正在执行的快照批次结束（成功、抛出与 `closeCause` 相同的错误，或抛出其他错误）。
- * @fair
  */
 export function finishRunningBatch(outcome: ExecutionOutcome) {
   if (runningMode === 'none') {
@@ -124,7 +124,6 @@ export function callClose(withCause: boolean) {
 
 /**
  * 在途批次结束后，完成 `close()` 并按需抛出非同源关闭期错误。
- * @fair
  */
 export function finishClose() {
   if (closeState !== 'closing' || runningMode !== 'none') {
@@ -165,9 +164,8 @@ export function settledCloseIsCleanAndReportsNonCauseErrors() {
 
 /**
  * 步进属性：进入 `closed` 后不再启动新定时器或新批次。
- * @always
  */
-export function closedNeverStartsNewWork(before: { closed: boolean, runningMode: SnapshotMode }) {
+function closedNeverStartsNewWork(before: { closed: boolean, runningMode: SnapshotMode }) {
   if (before.closed) {
     return !timerActive && (runningMode === 'none' || runningMode === before.runningMode)
   }
@@ -180,9 +178,8 @@ function _isSchedulerIdle() {
 
 /**
  * 活性属性：已调度的定时器或运行中批次最终必收敛到空闲态（干净完成、暂停于失败或关闭）。
- * @leadsTo _isSchedulerIdle
  */
-export function pendingWorkEventuallySettles() {
+function pendingWorkEventuallySettles() {
   return timerActive || runningMode !== 'none'
 }
 
@@ -192,8 +189,14 @@ function _isCloseSettled() {
 
 /**
  * 活性属性：一旦调用 `close()`，最终必收敛到 `settled`。
- * @leadsTo _isCloseSettled
  */
-export function closeEventuallySettles() {
+function closeEventuallySettles() {
   return closeState === 'closing'
 }
+
+TLA.fair(fireDebounceTimer)
+TLA.fair(finishRunningBatch)
+TLA.fair(finishClose)
+TLA.always(before => closedNeverStartsNewWork(before))
+TLA.leadsTo(pendingWorkEventuallySettles, _isSchedulerIdle)
+TLA.leadsTo(closeEventuallySettles, _isCloseSettled)

@@ -10,6 +10,8 @@
  *   `dispose` 失败写入 `disposalFailures` 并阻断后续入队与排空、以及 `close()` 等待全部在途任务与清理收敛。
  */
 
+import { TLA } from 'tla'
+
 type DrainPhase = 'idle' | 'preparing' | 'committing' | 'publishing'
 type CloseState = 'idle' | 'closing' | 'settled'
 
@@ -76,7 +78,6 @@ export function callRetry() {
 
 /**
  * `drain()` 完成 `prepare(item)`：若代次已过期或已关闭/释放失败则退出；否则进入 `commit()`（或已提交则直达 `publish()`）。
- * @fair
  */
 export function finishPrepare(ok: boolean) {
   if (drainPhase !== 'preparing') {
@@ -96,7 +97,6 @@ export function finishPrepare(ok: boolean) {
 
 /**
  * `drain()` 完成 `prepared.commit()`：单条任务至多提交一次。
- * @fair
  */
 export function finishCommit(ok: boolean) {
   if (drainPhase !== 'committing') {
@@ -119,7 +119,6 @@ export function finishCommit(ok: boolean) {
 
 /**
  * `drain()` 完成 `prepared.publish()`：成功后出队并进入 `dispose`，若队列仍有下一条则继续排空。
- * @fair
  */
 export function finishPublish(ok: boolean) {
   if (drainPhase !== 'publishing') {
@@ -150,7 +149,6 @@ export function finishPublish(ok: boolean) {
 
 /**
  * 完成一项异步 `dispose` 清理（可能抛出释放异常并记录到 `disposalFailures`）。
- * @fair
  */
 export function finishOneDisposal(ok: boolean) {
   if (disposalsPending === 0) {
@@ -180,7 +178,6 @@ export function callClose() {
 
 /**
  * 在途 `drain` 与全部 `disposals` 完成后收敛 `close()`，并按需抛出释放错误。
- * @fair
  */
 export function finishClose() {
   if (closeState !== 'closing' || drainPhase !== 'idle' || disposalsPending > 0) {
@@ -197,9 +194,8 @@ export function commitAtMostOncePerItem() {
 
 /**
  * 步进属性：队首任务代次已过期（`headGeneration !== generation`）时，绝不推进 `commit` 或 `publish`。
- * @always
  */
-export function staleGenerationNeverCommitsOrPublishes(before: {
+function staleGenerationNeverCommitsOrPublishes(before: {
   headGeneration: number
   generation: number
   totalCommits: number
@@ -226,9 +222,8 @@ export function settledCloseDrainsEverythingAndReportsDisposalFailures() {
 
 /**
  * 步进属性：进入 `closed` 或记录 `disposalFailed` 后，队列长度绝不再增加。
- * @always
  */
-export function closedOrDisposalFailedNeverEnqueues(before: {
+function closedOrDisposalFailedNeverEnqueues(before: {
   closed: boolean
   disposalFailed: boolean
   pendingCount: number
@@ -245,8 +240,16 @@ function _isCloseSettled() {
 
 /**
  * 活性属性：一旦调用 `close()`，在公平调度下最终必收敛到 `settled`。
- * @leadsTo _isCloseSettled
  */
-export function closeEventuallySettles() {
+function closeEventuallySettles() {
   return closeState === 'closing'
 }
+
+TLA.fair(finishPrepare)
+TLA.fair(finishCommit)
+TLA.fair(finishPublish)
+TLA.fair(finishOneDisposal)
+TLA.fair(finishClose)
+TLA.always(before => staleGenerationNeverCommitsOrPublishes(before))
+TLA.always(before => closedOrDisposalFailedNeverEnqueues(before))
+TLA.leadsTo(closeEventuallySettles, _isCloseSettled)
