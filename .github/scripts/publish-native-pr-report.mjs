@@ -3,7 +3,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { needsSmoke, policy, statusContext } from '../../scripts/performanceGate/contract.mjs'
-import { request as githubRequest, pages } from '../../scripts/performanceGate/github.mjs'
+import { request as githubRequest, latestRunJobs, pages } from '../../scripts/performanceGate/github.mjs'
 import { publishComment } from '../../scripts/performanceGate/publish.mjs'
 import { verifySmoke } from '../../scripts/performanceGate/smokeReport.mjs'
 import { validateNativeContextShape, validateNativeRunIdentity, verifyNativePrContext } from './native-pr-identity.mjs'
@@ -59,8 +59,7 @@ export async function resolveNativeReportSource(repository, runId, request = git
     const metadata = await request('')
     validateNativeRefreshRun({ ...nativeRefreshPinsFromRun(run), runId: run.id, runAttempt: run.run_attempt, driverSha: run.head_sha, controlRef: metadata.default_branch }, run, repository, metadata.default_branch)
   }
-  // 大矩阵重跑时每个 job 携带完整步骤，按 GitHub 默认的 30 条分批读取，避免百条响应触发网关超时。
-  const jobs = await pages(`/actions/runs/${run.id}/jobs?filter=latest`, request, 'jobs', 30)
+  const jobs = await latestRunJobs(run.id, request)
   return { run, jobs, shouldReport: hasApprovedContext(jobs) }
 }
 
