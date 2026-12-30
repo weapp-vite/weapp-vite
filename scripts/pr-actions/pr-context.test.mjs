@@ -499,6 +499,9 @@ describe('manual PR target resolution', () => {
     for (const name of (await readdir(workflowRoot)).filter(file => /\.ya?ml$/u.test(file))) {
       sources.push(await readFile(path.join(workflowRoot, name), 'utf8'))
     }
+    const e2e = await readFile(path.join(workflowRoot, 'validate-ci-e2e.yml'), 'utf8')
+    const e2eScopes = new Set([...e2e.matchAll(/\bscopes\.(\w+)/gu)].map(match => match[1]))
+    expect(policy.prProfiles['ci-e2e'].anyJobScopes?.toSorted()).toEqual([...e2eScopes].sort())
     const referenced = new Set()
     for (const source of sources) {
       for (const [, scope] of source.matchAll(/\bscopes\??\.(\w+)/gu)) {

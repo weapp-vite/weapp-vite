@@ -51,8 +51,11 @@ export async function resolveNativePrContext({ repository, runId, runAttempt = 1
   const documentationOnly = documentationPaths !== null
   // macOS 只服务于明确需要 Darwin 或平台矩阵的冻结改动；无法完整判断 diff 时保守启用。
   const macosRequired = truncated || (!documentationOnly && matchesFilters(paths, macosPaths))
+  const scopes = resolveJobScopes(jobScopes, files, alwaysPaths, truncated || approvedWorkload)
+  // 只有全部子任务明确排除时才跳过整个工作流，避免选中空工作流后与快照裁决冲突。
   const pathSelections = Object.fromEntries(Object.entries(profiles).map(([name, profile]) => [name, matchesFilters([context.baseRef], profile.baseBranches ?? [])
-    && !documentationOnly && (truncated || matchesFilters(paths, profilePaths(name, profile, alwaysPaths)))]))
+    && !documentationOnly && (truncated || matchesFilters(paths, profilePaths(name, profile, alwaysPaths)))
+    && (!context.isPr || !profile.anyJobScopes?.length || profile.anyJobScopes.some(scope => scopes[scope] !== false))]))
   // 未命中任何 profile 的根级或未知输入必须回退到声明的保守 profile；否则裁决无法通过。
   let fallbackProfile
   if (!documentationOnly && !Object.values(pathSelections).some(Boolean)) {
@@ -60,13 +63,14 @@ export async function resolveNativePrContext({ repository, runId, runAttempt = 1
       && matchesFilters([context.baseRef], profiles[name].baseBranches ?? []))
     assert(fallbackProfile, `No validation profile or fallback applies to base ${context.baseRef}; update .github/pr-checks.json`)
     pathSelections[fallbackProfile] = true
+    for (const scope of Object.keys(scopes)) {
+      scopes[scope] = true
+    }
   }
   const selection = selectNativePrWorkload(context, profiles, pathSelections, workload)
   if (fallbackProfile && selection.selectionSources[fallbackProfile] === 'path') {
     selection.selectionSources[fallbackProfile] = 'fallback'
   }
-  // 截断、回退到保守 profile 或基准 PR 时无法判定具体受影响的子任务，全部按命中处理。
-  const scopes = resolveJobScopes(jobScopes, files, alwaysPaths, truncated || Boolean(fallbackProfile) || approvedWorkload)
   let current
   if (isNativePrContext(context)) {
     current = await get(`/pulls/${context.prNumber}`)

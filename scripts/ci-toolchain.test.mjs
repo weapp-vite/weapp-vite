@@ -57,7 +57,7 @@ describe('CI toolchain policy', () => {
     expect(run({ isPr: true, event: 'pull_request', scopes: { weapiCompat: false } })).toBe(false)
     expect(run({ isPr: true, event: 'pull_request', scopes: {} })).toBe(true)
     expect(run({ isPr: true, event: 'native_refresh', scopes: { weapiCompat: false } })).toBe(false)
-    expect(run({ isPr: true, event: 'merge_group', scopes: { weapiCompat: false } })).toBe(false)
+    expect(run({ isPr: false, event: 'merge_group', scopes: { weapiCompat: false } })).toBe(true)
     expect(run({ isPr: true, event: 'workflow_dispatch', scopes: { weapiCompat: false } })).toBe(true)
     expect(run({ isPr: false, event: 'schedule', scopes: { weapiCompat: false } })).toBe(true)
   })

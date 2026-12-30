@@ -12,7 +12,7 @@ export function selectCiPlatforms(context, lane = 'all', runner = context.ciTool
   const systems = [policy.runners.ubuntu, policy.runners.windows, macos]
   const selected = systems.filter(os => lane === 'all' || (lane === 'macos') === (os === macos))
   const isPr = context.isPr || context.event === 'merge_group'
-  const manualFull = !isPr || !['pull_request', 'native_refresh', 'merge_group'].includes(context.event)
+  const scopedPr = context.isPr && ['pull_request', 'native_refresh'].includes(context.event)
   const nodeVersion = isPr ? 'lts' : 'lts-1'
   const quality = systems.map((os) => {
     const platform = os === macos ? 'macos' : os === policy.runners.windows ? 'windows' : 'ubuntu'
@@ -23,7 +23,7 @@ export function selectCiPlatforms(context, lane = 'all', runner = context.ciTool
       'lint_command': platform === 'ubuntu' ? 'pnpm lint' : isPr ? '' : platform === 'windows' ? 'pnpm lint:ci:windows' : 'pnpm lint',
       'run_types': platform === 'ubuntu' && isPr,
       'run_coverage': platform === 'ubuntu' || !isPr,
-      'run_weapi_compat': platform === 'ubuntu' && (manualFull || context.scopes?.weapiCompat !== false),
+      'run_weapi_compat': platform === 'ubuntu' && (!scopedPr || context.scopes?.weapiCompat !== false),
     }
   }).filter((_, index) => selected.includes(systems[index]))
   policy.matrices = {

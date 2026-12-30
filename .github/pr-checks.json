@@ -351,6 +351,14 @@
     },
     "ci-e2e": {
       "name": "CI E2E",
+      "anyJobScopes": [
+        "webProjectBuilds",
+        "webBrowserSmoke",
+        "webE2eBaseline",
+        "sharedCompilerHosts",
+        "miniappPlatform",
+        "workspaceHmr"
+      ],
       "paths": [
         "packages/**",
         "packages-runtime/**",

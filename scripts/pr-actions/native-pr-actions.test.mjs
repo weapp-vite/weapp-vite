@@ -285,7 +285,10 @@ describe('native PR approval context', () => {
       weapiCompat: true,
     }
     state.files = [{ filename: 'packages/agent-core/src/index.ts', status: 'modified' }]
-    expect((await resolveNativePrContext(options, get)).scopes).toEqual({
+    const agentOnly = await resolveNativePrContext(options, get)
+    expect(agentOnly.selections).toMatchObject({ 'ci': true, 'ci-e2e': false })
+    expect(agentOnly.selectionSources['ci-e2e']).toBe('skipped')
+    expect(agentOnly.scopes).toEqual({
       webProjectBuilds: false,
       webBrowserSmoke: false,
       webE2eBaseline: false,
@@ -295,6 +298,14 @@ describe('native PR approval context', () => {
       templateCorpus: false,
       weapiCompat: false,
     })
+    // 旧策略未声明某项范围时仍保守执行，不能让单个缺失项关闭整个 profile。
+    const { miniappPlatform: omitted, ...legacyScopes } = policy.jobScopes
+    expect(omitted.length).toBeGreaterThan(0)
+    expect((await resolveNativePrContext({ ...options, jobScopes: legacyScopes }, get)).selections['ci-e2e']).toBe(true)
+    state.files = [{ filename: 'docs/moved.md', previous_filename: 'integrations/shared-hmr-tailwind/prepare.mjs', status: 'renamed' }]
+    const moved = await resolveNativePrContext(options, get)
+    expect(moved.selections['ci-e2e']).toBe(true)
+    expect(moved.scopes).toMatchObject({ sharedCompilerHosts: true, miniappPlatform: false })
     state.files = [{ filename: 'packages/hmr/src/index.ts', status: 'modified' }]
     expect((await resolveNativePrContext(options, get)).scopes).toEqual({
       webProjectBuilds: true,
