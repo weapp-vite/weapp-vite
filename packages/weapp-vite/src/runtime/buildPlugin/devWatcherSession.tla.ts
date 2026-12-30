@@ -12,6 +12,8 @@
  *   以及资源关闭失败（`generationFailures`）不被后续重启抹除的不变量与活性收敛。
  */
 
+import { TLA } from 'tla'
+
 type GenState = 'none' | 'active' | 'stopping' | 'stopped'
 type ResState = 'none' | 'active' | 'released' | 'stopping' | 'stopped'
 type RestartState = 'idle' | 'queued' | 'running'
@@ -80,7 +82,6 @@ export function enqueueRestart() {
 
 /**
  * 排队的 `restart` 进入微任务执行体；若在进入前已调用 `close()` 则直接跳过回调并出队。
- * @fair
  */
 export function startQueuedRestart() {
   if (restartState !== 'queued') {
@@ -98,7 +99,6 @@ export function startQueuedRestart() {
  * 在途重启成功接管新代 `gen2`：
  * - 若会话仍开启：`gen2` 变为 `active`，版本号递增，并清除此前的普通重启失败；
  * - 若会话已进入关闭：`gen2` 仍登记但立即触发 `stop()`，且不清除重启失败。
- * @fair
  */
 export function finishRestartWithReplacement() {
   if (restartState !== 'running' || gen2State !== 'none') {
@@ -120,7 +120,6 @@ export function finishRestartWithReplacement() {
 
 /**
  * 在途重启结束但未接管新代（例如空转或吞掉异常）：版本号未递增，不能清除已有重启失败。
- * @fair
  */
 export function finishRestartWithoutReplacement() {
   if (restartState !== 'running') {
@@ -131,7 +130,6 @@ export function finishRestartWithoutReplacement() {
 
 /**
  * 在途重启抛出启动/配置重载异常：记录 `restartFailures` 并出队。
- * @fair
  */
 export function failRunningRestart() {
   if (restartState !== 'running') {
@@ -164,7 +162,6 @@ export function callSessionClose() {
 
 /**
  * 完成旧代 `gen1` 停止（可选模拟资源关闭失败，失败写入 `generationFailures`）。
- * @fair
  */
 export function finishGen1Stop(failed: boolean) {
   if (gen1State !== 'stopping') {
@@ -179,7 +176,6 @@ export function finishGen1Stop(failed: boolean) {
 
 /**
  * 完成新代 `gen2` 停止。
- * @fair
  */
 export function finishGen2Stop() {
   if (gen2State !== 'stopping') {
@@ -190,7 +186,6 @@ export function finishGen2Stop() {
 
 /**
  * 完成短期资源 `res` 停止。
- * @fair
  */
 export function finishResourceStop() {
   if (resState !== 'stopping') {
@@ -201,7 +196,6 @@ export function finishResourceStop() {
 
 /**
  * 全部已登记代次、资源与在途重启收敛后，执行一次 cleanup 与 controller 注销并上报未恢复失败。
- * @fair
  */
 export function finishSessionClose() {
   if (closeState !== 'closing') {
@@ -275,9 +269,8 @@ export function settledCloseReportsUnrecoveredFailures() {
 
 /**
  * 步进属性：普通重启失败仅允许在会话未关闭且成功接管更高版本号新代时被清除。
- * @always
  */
-export function restartFailureOnlyClearedOnNewGenerationWhenOpen(before: {
+function restartFailureOnlyClearedOnNewGenerationWhenOpen(before: {
   restartFailurePending: boolean
   generationRevision: number
 }) {
@@ -293,9 +286,8 @@ function _isResNotStopping() {
 
 /**
  * 活性属性：包括关闭收敛后迟到登记的 `ownResource` 在内，任何进入 `stopping` 的短期资源最终必停止。
- * @leadsTo _isResNotStopping
  */
-export function stoppingResourceEventuallyStops() {
+function stoppingResourceEventuallyStops() {
   return resState === 'stopping'
 }
 
@@ -305,8 +297,19 @@ function _isCloseSettled() {
 
 /**
  * 活性属性：一旦进入 `closing`，在公平调度下最终必收敛到 `settled`。
- * @leadsTo _isCloseSettled
  */
-export function closeEventuallySettles() {
+function closeEventuallySettles() {
   return closeState === 'closing'
 }
+
+TLA.fair(startQueuedRestart)
+TLA.fair(finishRestartWithReplacement)
+TLA.fair(finishRestartWithoutReplacement)
+TLA.fair(failRunningRestart)
+TLA.fair(finishGen1Stop)
+TLA.fair(finishGen2Stop)
+TLA.fair(finishResourceStop)
+TLA.fair(finishSessionClose)
+TLA.always(before => restartFailureOnlyClearedOnNewGenerationWhenOpen(before))
+TLA.leadsTo(stoppingResourceEventuallyStops, _isResNotStopping)
+TLA.leadsTo(closeEventuallySettles, _isCloseSettled)

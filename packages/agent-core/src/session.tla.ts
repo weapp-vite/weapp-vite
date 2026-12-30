@@ -13,6 +13,8 @@
  *   以及 `open()` / `close()` 最终必收敛且不泄漏锁。
  */
 
+import { TLA } from 'tla'
+
 let opening = false
 let ready = false
 let hasLock = false
@@ -43,7 +45,6 @@ export function openAcquireLock() {
 
 /**
  * 对应 `open()` 完成初始化并置 `ready = true`。
- * @fair
  */
 export function openSucceed() {
   if (!opening || !hasLock) {
@@ -57,7 +58,6 @@ export function openSucceed() {
 
 /**
  * 对应 `open()` 失败（拿锁前或拿锁后失败）：若已持锁则在 `catch` 释放并在 `finally` 清除 `opening`。
- * @fair
  */
 export function openFail() {
   if (!opening) {
@@ -89,7 +89,6 @@ export function loseExternalLockOwnership() {
 
 /**
  * 对应 `writes` 链队头写入成功：`!writesPoisoned && lockOwnedOnDisk` 时推进 `sequence`。
- * @fair
  */
 export function completeWriteSuccess() {
   if (writesPending === 0 || writesPoisoned || !lockOwnedOnDisk) {
@@ -101,7 +100,6 @@ export function completeWriteSuccess() {
 
 /**
  * 对应 `writes` 链队头写入失败（链已毒化、锁所有权丢失或磁盘写入失败）：毒化链并拒绝该次写入。
- * @fair
  */
 export function completeWriteFail() {
   if (writesPending === 0) {
@@ -124,7 +122,6 @@ export function startClose() {
 
 /**
  * 对应 `close()` 等待 `this.writes` 全部落定后在 `finally` 释放锁并清除 `closing`。
- * @fair
  */
 export function finishClose() {
   if (!closing || writesPending > 0) {
@@ -158,9 +155,8 @@ export function noLeakedLockWhenIdle() {
 
 /**
  * 步进属性：无磁盘锁所有权时，绝不会推进 `sequence` 提交任何写入。
- * @always
  */
-export function noWriteCommittedWithoutLockOwnership(before: {
+function noWriteCommittedWithoutLockOwnership(before: {
   lockOwnedOnDisk: boolean
   sequence: number
 }) {
@@ -172,9 +168,8 @@ export function noWriteCommittedWithoutLockOwnership(before: {
 
 /**
  * 步进属性：`writes` 链一旦毒化（且未重新打开），绝不会再提交后续写入。
- * @always
  */
-export function poisonedChainNeverCommitsWrite(before: {
+function poisonedChainNeverCommitsWrite(before: {
   writesPoisoned: boolean
   opening: boolean
   sequence: number
@@ -191,9 +186,8 @@ function _isNotOpening() {
 
 /**
  * 活性属性：`open()` 最终必收敛（成功或失败释放锁）。
- * @leadsTo _isNotOpening
  */
-export function openingEventuallySettles() {
+function openingEventuallySettles() {
   return opening
 }
 
@@ -203,8 +197,17 @@ function _isClosedAndLockReleased() {
 
 /**
  * 活性属性：`close()` 最终必排空 `writes` 并释放锁。
- * @leadsTo _isClosedAndLockReleased
  */
-export function closingEventuallyDrainsAndReleasesLock() {
+function closingEventuallyDrainsAndReleasesLock() {
   return closing
 }
+
+TLA.fair(openSucceed)
+TLA.fair(openFail)
+TLA.fair(completeWriteSuccess)
+TLA.fair(completeWriteFail)
+TLA.fair(finishClose)
+TLA.always(before => noWriteCommittedWithoutLockOwnership(before))
+TLA.always(before => poisonedChainNeverCommitsWrite(before))
+TLA.leadsTo(openingEventuallySettles, _isNotOpening)
+TLA.leadsTo(closingEventuallyDrainsAndReleasesLock, _isClosedAndLockReleased)

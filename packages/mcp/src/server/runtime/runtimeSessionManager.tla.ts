@@ -12,6 +12,8 @@
  *   `dispose()` 完整清理挂载与自有会话，以及每次操作最终都能回到空闲态。
  */
 
+import { TLA } from 'tla'
+
 type SessionGen = 'none' | 'gen1' | 'gen2'
 type OpPhase = 'idle' | 'acquired' | 'running' | 'closing' | 'disposing'
 
@@ -52,7 +54,6 @@ export function startWithMiniProgram() {
 /**
  * 对应 `withMiniProgram` 内调用 `attach(sessionKey, miniProgram)`：
  * 若已挂载相同实例则复用；否则先 `detach` 旧实例，再 `retainSharedMiniProgram` 并绑定监听。
- * @fair
  */
 export function attachAndRun() {
   if (opPhase !== 'acquired' || sharedSession === 'none') {
@@ -77,7 +78,6 @@ export function attachAndRun() {
 
 /**
  * 对应 `runner(miniProgram)` 结束（成功或抛错）后，`withMiniProgram` 无条件执行 `releaseSharedMiniProgram`。
- * @fair
  */
 export function finishWithMiniProgram() {
   if (opPhase !== 'running') {
@@ -122,7 +122,6 @@ export function failCloseDuringDetach() {
 
 /**
  * 对应 `manager.close(input)` 完成 `detach(sessionKey)` 与 `closeSharedMiniProgram(...)`。
- * @fair
  */
 export function finishCloseSession() {
   if (opPhase !== 'closing') {
@@ -153,7 +152,6 @@ export function startDispose() {
 
 /**
  * 对应 `manager.dispose()` 完成 `detach` 所有挂载会话并关闭所有 `ownedSessions`。
- * @fair
  */
 export function finishDispose() {
   if (opPhase !== 'disposing') {
@@ -214,8 +212,13 @@ function _isManagerIdle() {
 
 /**
  * 活性属性：任何正在进行的会话调用、关闭或销毁最终必回到空闲态。
- * @leadsTo _isManagerIdle
  */
-export function operationsEventuallyReturnIdle() {
+function operationsEventuallyReturnIdle() {
   return opPhase !== 'idle'
 }
+
+TLA.fair(attachAndRun)
+TLA.fair(finishWithMiniProgram)
+TLA.fair(finishCloseSession)
+TLA.fair(finishDispose)
+TLA.leadsTo(operationsEventuallyReturnIdle, _isManagerIdle)

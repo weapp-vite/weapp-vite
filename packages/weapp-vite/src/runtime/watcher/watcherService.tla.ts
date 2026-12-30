@@ -13,6 +13,8 @@
  *   sidecar 等待控制器释放、迟到 watcher 排空以及 drain 最终收敛（liveness）。
  */
 
+import { TLA } from 'tla'
+
 type ResourceLifecycle = 'none' | 'active' | 'closing' | 'closed'
 type SidecarLifecycle = 'none' | 'active' | 'waitingControllers' | 'closing' | 'closed'
 type DrainLifecycle = 'idle' | 'draining' | 'settled'
@@ -174,7 +176,6 @@ export function registerLateControllerDuringDrain() {
 
 /**
  * 完成主控制器资源关闭，释放控制器租约并执行本代 cleanup。
- * @fair
  */
 export function finishControllerClose() {
   if (controllerState !== 'closing') {
@@ -187,7 +188,6 @@ export function finishControllerClose() {
 
 /**
  * 控制器释放完成后，解除共享 sidecar 的等待门禁并开始关闭 sidecar。
- * @fair
  */
 export function startWaitingSidecarClose() {
   if (sidecarState !== 'waitingControllers') {
@@ -202,7 +202,6 @@ export function startWaitingSidecarClose() {
 
 /**
  * 完成 sidecar watcher 关闭。
- * @fair
  */
 export function finishSidecarClose() {
   if (sidecarState !== 'closing') {
@@ -213,7 +212,6 @@ export function finishSidecarClose() {
 
 /**
  * 完成 `webService.close()`。
- * @fair
  */
 export function finishWebClose() {
   if (webState !== 'closing') {
@@ -224,7 +222,6 @@ export function finishWebClose() {
 
 /**
  * drain 循环在当前批次结束后重新扫描迟到注册的 watcher。
- * @fair
  */
 export function drainLateController() {
   if (drainState !== 'draining' || lateControllerState !== 'active') {
@@ -236,7 +233,6 @@ export function drainLateController() {
 
 /**
  * 完成迟到注册的 watcher 关闭。
- * @fair
  */
 export function finishLateControllerClose() {
   if (lateControllerState !== 'closing') {
@@ -247,7 +243,6 @@ export function finishLateControllerClose() {
 
 /**
  * 全部控制器、迟到控制器、sidecar 与 webService 均关闭后，执行 drain 清理并收敛。
- * @fair
  */
 export function finishDrain() {
   if (drainState !== 'draining') {
@@ -326,9 +321,8 @@ export function settledDrainHasNoRemainingResources() {
 
 /**
  * 步进属性：公共关闭/外部等待者只允许在 drain 收敛为 `settled` 时解除等待，不得提前返回。
- * @always
  */
-export function publicWaiterOnlyCompletesWhenSettled(before: { publicWaiterPending: boolean }) {
+function publicWaiterOnlyCompletesWhenSettled(before: { publicWaiterPending: boolean }) {
   if (before.publicWaiterPending && !publicWaiterPending) {
     return drainState === 'settled'
   }
@@ -341,8 +335,17 @@ function _isDrainSettled() {
 
 /**
  * 活性属性：任意已进入 `draining` 的关闭流程在公平调度下最终都必须收敛到 `settled`。
- * @leadsTo _isDrainSettled
  */
-export function drainEventuallySettles() {
+function drainEventuallySettles() {
   return drainState === 'draining'
 }
+
+TLA.fair(finishControllerClose)
+TLA.fair(startWaitingSidecarClose)
+TLA.fair(finishSidecarClose)
+TLA.fair(finishWebClose)
+TLA.fair(drainLateController)
+TLA.fair(finishLateControllerClose)
+TLA.fair(finishDrain)
+TLA.always(before => publicWaiterOnlyCompletesWhenSettled(before))
+TLA.leadsTo(drainEventuallySettles, _isDrainSettled)
