@@ -59,3 +59,4 @@ chore(deps): 自动补充依赖升级发布记录。
 - create-weapp-vite：dependencies.@inquirer/prompts、devDependencies.oxfmt
 - @weapp-vite/volar：dependencies.@vue/language-core
 - weapp-vite：dependencies.@vue/language-core、dependencies.package-manager-detector、dependencies.vue-tsc、devDependencies.glass-easel、devDependencies.glass-easel-template-compiler
+- @weapp-vite/mcp、weapp-vite：将 @modelcontextprotocol/node@2.1.3 的传递依赖 hono 固定在安全修复版 4.13.26。
