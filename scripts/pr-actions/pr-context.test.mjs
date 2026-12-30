@@ -61,6 +61,12 @@ describe('manual PR target resolution', () => {
     }
   })
 
+  it('selects the changeset guard for version PRs even after pnpm consumes the intent files', async () => {
+    const policy = resolvePrCheckPolicy(JSON.parse(await readFile(new URL('../../.github/pr-checks.json', import.meta.url), 'utf8')))
+    const files = ['.changeset/ledger.yaml', 'packages/consumer/package.json', 'packages/consumer/CHANGELOG.md']
+    expect(matchesFilters(files, profilePaths('ci-policy', policy.prProfiles['ci-policy'], policy.alwaysPaths))).toBe(true)
+  })
+
   it('declares an explicit macOS path policy separately from profile paths', async () => {
     const policy = resolvePrCheckPolicy(JSON.parse(await readFile(new URL('../../.github/pr-checks.json', import.meta.url), 'utf8')))
     expect(policy.macosPaths).toContain('packages/ast-native/**')

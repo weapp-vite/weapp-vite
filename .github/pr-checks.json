@@ -110,6 +110,7 @@
     "ci-policy": {
       "name": "CI Policy",
       "paths": [
+        ".changeset/ledger.yaml",
         "$workspace",
         "scripts/tla/**",
         "packages/**/*.tla.ts",

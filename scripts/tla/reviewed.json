@@ -5,7 +5,7 @@
   "packages/devtools-runtime/src/lease/machineRecovery.tla.ts": "8971f7b4152be30543dd157dc757c2087bfb884fa2488f46f3ad18abc61bd703",
   "packages/hmr/src/deliveryCoordinator.tla.ts": "a41d6a74ecf16f6b2057eb6c2cee2395a00c816fcb4c4c0c297d5e462b7c587f",
   "packages/mcp/src/server/runtime/runtimeSessionManager.tla.ts": "c4e60d78b27eae069ebe47a088e96aecd0e46e95e35328c9e913adc3c21bc394",
-  "packages/miniprogram-automator/src/connection.tla.ts": "da074e00c388e8fcb6be3915a717149cce63e210a93063ec42e91361aea6fe10",
+  "packages/miniprogram-automator/src/connection.tla.ts": "531133a861fb22aa67322bcebf492cc9d7c61108f8a1f8350153298e32f827b6",
   "packages/weapp-ide-cli/src/devtoolsProjectOwnership/devtoolsProjectOwnership.tla.ts": "7501e08ec0004a5cce1d079371984938bbff33ad6c004b9b6aa433cd22ece9f3",
   "packages/weapp-vite/src/runtime/buildPlugin/classicConfigWatcher.tla.ts": "d67299999f932f672c30f26ba7eb76488368d2f4d6d935e76902d0720356a6fc",
   "packages/weapp-vite/src/runtime/buildPlugin/devWatcherSession.tla.ts": "973b412b495f9d40fca2df3d52a49c33b10e0e0e55d07750dfc98759e8f9f0a6",

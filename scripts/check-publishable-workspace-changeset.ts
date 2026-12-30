@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url'
 import fg from 'fast-glob'
 import { validateReleasePreparation } from 'repoctl'
 import { collectChangesetPackages } from './changeset-utils'
+import { assertStableReleaseInputs } from './release/stableInputs'
 
 const CONSTANTS_PACKAGE_NAME = '@weapp-core/constants'
 
@@ -351,11 +352,12 @@ export async function collectPreparedReleasePackages(options: { cwd: string, bas
   if (!branch) {
     return new Set<string>()
   }
+  const target = branch[1] ?? branch[2] ?? 'main'
   const report = await validateReleasePreparation({
     cwd: options.cwd,
     base: options.base,
     head: options.head,
-    policy: { branch: branch[1] ?? branch[2] ?? 'main' },
+    policy: { branch: target },
   })
   if (report.status !== 'valid') {
     throw new Error([
@@ -363,6 +365,9 @@ export async function collectPreparedReleasePackages(options: { cwd: string, bas
       ...report.errors.map(error => error.detail),
       ...report.files.filter(file => file.status !== 'expected' && file.status !== 'custom-verified').map(file => `${file.path}: ${file.reason}`),
     ].join('\n'))
+  }
+  if (target === 'main') {
+    await assertStableReleaseInputs(options.cwd, { mode: 'prepared', head: options.head, packages: report.packages })
   }
   return new Set(report.packages.map(pkg => pkg.name))
 }

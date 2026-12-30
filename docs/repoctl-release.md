@@ -4,6 +4,19 @@
 
 发布配置启用 `commands.release.notes.mode: 'summary'`。当完整说明接近 GitHub PR 正文上限时，repoctl 会合并共享来源的条目并折叠详细内容，同时保留每个包的版本和 CHANGELOG 链接。
 
+## 正式发布前核对遗漏的包
+
+合并版本 PR 前，`.changeset/ledger.yaml` 的变更会选中 CI Policy。对正式版本分支，`pnpm check:publishable-workspace-changeset` 在原生版本准备重放通过后，继续检查所有公开包。直接进入 `main` 的源码可能已经在 PR 基线里，单看版本 PR 的差异会漏掉这类改动。
+
+`main` 的常规 Release 在 plan 后、verify 前执行同一项检查，即使本轮自动计划跳过发布也会检查。完整检出提交历史和标签后，可在干净的候选提交上复查。
+
+- 准备版本前运行 `pnpm exec tsx scripts/release/stableInputs.ts plan`。只有 repoctl 原生计划中实际升版的公开包才计入覆盖，包括固定组和依赖联动。
+- 正式版本 PR squash 合并后运行 `pnpm exec tsx scripts/release/stableInputs.ts publish`。尚无标签的版本必须能从第一父提交重放出相同的版本准备结果。未消费的 changeset 不能替代本轮升版。
+
+其余包逐一从各自的 `包名@版本` 标签对比到当前提交，包含删除、改名、引用的 catalog 条目和网站配置的 `releaseInputs`。测试、普通包的说明文档和仅修改 devDependencies 的清单按稳定文档规则排除。出现 `Unpublished inputs` 时，核对输出中的包名、版本和路径，在主线补齐对应 changeset，重新生成并验收版本 PR。标签缺失或来源不在历史中时先查证发布记录，不手动移动标签。
+
+这项检查沿用质量阶段的共享时限，不执行发布。预发布、nightly、bootstrap、单包恢复、历史来源恢复和对账保留各自的流程。发布后的 registry、来源证明和文档部署校验仍须通过。
+
 ## 复用已通过的 native 构建
 
 GitHub-hosted macOS ARM64 runner 受共享队列调度，不能为单次工作流提高优先级。若某次正式 Release 的六个 native build job 都成功，之后的发布阶段才失败，可从主线手动运行 Release 并填写 `mode=publish`、原始 `source-sha`、`native-run-id` 和已人工核实的 Marketplace acknowledgement。`native-run-id` 使用六个平台都构建成功的原 Release run ID，无需重跑六平台构建。

@@ -38,7 +38,7 @@ exit "\${FIXTURE_EXIT_CODE:-0}"
   return {
     trace,
     directory,
-    run(stage: string, now: number, deadline: string = '1100', exitCode = '0', execute = false) {
+    run(stage: string, now: number, deadline: string = '1100', exitCode = '0', execute = false, inputMode?: string) {
       const result = spawnSync('bash', [helper, stage], {
         encoding: 'utf8',
         env: {
@@ -48,6 +48,7 @@ exit "\${FIXTURE_EXIT_CODE:-0}"
           FIXTURE_TRACE: trace,
           FIXTURE_EXIT_CODE: exitCode,
           FIXTURE_EXECUTE: execute ? '1' : '0',
+          STABLE_INPUT_MODE: inputMode,
           REPOCTL_RELEASE_DEADLINE_EPOCH: deadline,
         },
       })
@@ -151,6 +152,13 @@ describe.skipIf(process.platform === 'win32')('Ubuntu release stage deadline', (
       expect(fixture.run(stage, now, publishDeadline).exitCode).toBe(0)
       expect((await readTimeoutArgs(fixture.trace))[2]).toBe(remaining)
     }
+  })
+
+  it.each(['plan', 'publish'])('stops before verify when stable %s coverage fails', async (mode) => {
+    const fixture = await createDeadlineFixture()
+    await fs.writeFile(path.join(fixture.directory, 'pnpm'), '#!/bin/sh\nprintf "%s" "$*" > "$FIXTURE_TRACE"\nexit 17\n', { mode: 0o755 })
+    expect(fixture.run('stable-inputs', 1000, '1100', '0', true, mode).exitCode).toBe(17)
+    expect(await fs.readFile(fixture.trace, 'utf8')).toBe(`exec tsx scripts/release/stableInputs.ts ${mode}`)
   })
 
   it.each([0, 17])('preserves the real release command exit status %s through the supervisor', async (exitCode) => {
