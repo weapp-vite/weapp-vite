@@ -30,6 +30,9 @@ export const JSX_ISLAND_CHECKPOINTS: DomCheckpoint[] = [
     { selector: '#tsx-island-button', text: 'dynamic island: 1' },
     { selector: '#tsx-card-event', text: 'card event:  info-card-change' },
   ] },
+  { id: 'island:slot-tapped', route: '/pages/tsx-basic/index', action: '点击动态组件按钮，检查作用域插槽收到更新后的计数', nodes: [
+    { selector: '#tsx-island-button', text: 'dynamic island: 2' },
+  ] },
 ]
 
 export const JSX_SETUP_CHECKPOINTS: DomCheckpoint[] = [

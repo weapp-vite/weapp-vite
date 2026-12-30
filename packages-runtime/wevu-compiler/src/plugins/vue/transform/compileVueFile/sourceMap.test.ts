@@ -4,6 +4,11 @@ import { compileVueFile } from './index'
 
 const cases = [
   {
+    name: 'after TSX render extraction and island injection',
+    expectedLine: 5,
+    source: '<script lang="tsx">\nexport default { render() {\n  return <button {...props}>x</button>\n} }\nexport const sentinel=1\n</script>',
+  },
+  {
     name: 'without macros',
     expectedLine: 2,
     source: '<script setup lang="ts">\nconst sentinel = 1\n</script><template><view>{{ sentinel }}</view></template>',

@@ -16,7 +16,7 @@ import { createWevuRuntimeCapabilityMetadata, createWevuRuntimeCapabilityMetadat
 import { parseJsLike, traverse } from '../../../../utils/babel'
 import { composeSourceMaps } from '../../../../utils/sourcemap'
 import { createJsxDiagnostics, reportJsxDiagnostics } from '../../../jsx/compileJsx/diagnostics'
-import { injectDynamicIslandRuntime, stripRenderOptionFromScript } from '../../../jsx/compileJsx/script'
+import { prepareJsxScript } from '../../../jsx/compileJsx/script'
 import { compileJsxTemplateAndCollectComponents } from '../../../jsx/compileJsx/template'
 import { getMiniProgramTemplatePlatform } from '../../compiler/template'
 import { usesNativeDeclarationContext } from '../../compiler/template/nativeDeclaration'
@@ -364,14 +364,15 @@ export async function compileScriptPhase(
         })
       }
       const reportJsxWarnings = !descriptor.template || Boolean(jsxTemplate.template)
-      scriptCode = injectDynamicIslandRuntime(
-        stripRenderOptionFromScript(
-          scriptCode,
-          filename,
-          reportJsxWarnings ? jsxTemplate.warnings : undefined,
-        ),
+      const prepared = prepareJsxScript(
+        scriptCode,
+        filename,
         jsxTemplate.dynamicIslands,
+        options?.sourceMap !== false,
+        reportJsxWarnings ? jsxTemplate.warnings : undefined,
       )
+      scriptCode = prepared.code
+      scriptMap = composeSourceMaps(prepared.map, scriptMap)
       if (reportJsxWarnings && jsxTemplate.warnings.length) {
         jsxDiagnostics = createJsxDiagnostics(jsxTemplate.warnings, filename, jsxTemplate.warningDiagnostics)
         reportJsxDiagnostics(jsxDiagnostics, options?.warn)

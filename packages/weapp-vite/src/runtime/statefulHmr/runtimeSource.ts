@@ -370,7 +370,12 @@ function reconcileCurrentNativePages() {
         }
         continue;
       }
-      if (!previous && (!handoff || handoff.route !== route)) continue;
+      if (handoff?.route !== route) {
+        if (!previous) continue;
+        // 轮询期间仅给新包装器交接，不能把旧快照重复写回已接收过补丁的页面，
+        // 否则会覆盖 Wevu 在事件回调结束后异步提交的计算属性。
+        if (updateSnapshot?.route !== route && instanceSnapshots.get(page)?.moduleId === moduleId) continue;
+      }
       const snapshot = updateSnapshot?.route === route
         ? updateSnapshot.snapshot
         : (previous && instanceSnapshots.get(previous)) || handoff?.snapshot;

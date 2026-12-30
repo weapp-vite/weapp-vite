@@ -8,6 +8,7 @@ export type JsxCode = string | Span | JsxCode[]
 export interface JsxEmitContext {
   filename: string
   eventParam: string
+  slotParam: string
   options: VueJsxTransformOptions
   helper: (name: string) => string
 }
@@ -85,7 +86,7 @@ export function compileJsxProps(opening: JSXOpeningElement | undefined, componen
   let needsPatch = false
   let condition: JsxCode | undefined
   let slots: JsxCode | undefined
-  let text: JsxCode | undefined
+  let text: Expression | string | undefined
   function flush() {
     if (fields.length) {
       groups.push(['{ ', ...fields, ' }'])
@@ -147,7 +148,7 @@ export function compileJsxProps(opening: JSXOpeningElement | undefined, componen
     const raw = attr.name.type === 'JSXIdentifier' ? attr.name.name : `${attr.name.namespace.name}:${attr.name.name.name}`
     const name = raw.replace(/^v(If|Text|Slots|Show|Html|Models?)(?=$|:|_)/, (_, directive: string) => `v-${directive.toLowerCase()}`)
     const expression = attributeValue(attr)
-    const value: JsxCode = attr.value?.type === 'Literal' ? JSON.stringify(decodeHTMLStrict(attr.value.value)) : expression ?? 'true'
+    const value = attr.value?.type === 'Literal' ? JSON.stringify(decodeHTMLStrict(attr.value.value)) : expression ?? 'true'
     if (name === 'v-if') {
       condition = value
     }

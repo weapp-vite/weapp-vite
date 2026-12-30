@@ -1,5 +1,6 @@
 import { runInNewContext } from 'node:vm'
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping'
+import * as fc from 'fast-check'
 import { parseSync } from 'oxc-parser'
 import { describe, expect, it } from 'vitest'
 import * as runtime from '../../../../wevu/src/runtime/jsxIsland'
@@ -55,6 +56,69 @@ describe('transformVueJsxScript', () => {
     },
   )
 
+  it('keeps expressions distinct from adjacent keywords through nested JSX lowering', async () => {
+    const cases = fc.record({
+      gap: fc.constantFrom('', ' ', '/**/', '\t', '/*中文*/'),
+      leaf: fc.constantFrom('<view/>', '<input v-model={value}/>', '<><text>txt</text></>', '<Panel/>', '<view v-if={true}/>'),
+      nested: fc.boolean(),
+    })
+    await fc.assert(fc.asyncProperty(cases, async ({ gap, leaf, nested }) => {
+      const expr = nested ? `<view title={(() => {return${gap}${leaf}})()}/>` : leaf
+      const source = `
+        let value = 1
+        const _createVNode = null
+        function render() { return${gap}${expr} }
+        function* values() { yield${gap}${expr} }
+        async function load() { return await${gap}${expr} }
+        let caught
+        try { throw${gap}${expr} } catch (err) { caught = err }
+        ;(async () => [render().type, values().next().value.type, (await load()).type, caught.type,
+          typeof${gap}${expr}, 'type' in${gap}${expr}, void${gap}${expr}, delete${gap}${expr}])()
+      `
+      const expected = nested || leaf.startsWith('<view') ? 'view' : leaf.startsWith('<input') ? 'input' : leaf.startsWith('<Panel') ? 'Panel' : runtime.Fragment
+      expect(await evaluateJsx(source)).toEqual([expected, expected, expected, expected, 'object', true, undefined, true])
+    }), { seed: Number(process.env.WEAPP_VITE_PBT_SEED ?? 20261230), numRuns: Number(process.env.WEAPP_VITE_PBT_RUNS ?? 60) })
+  })
+
+  it('preserves a hashbang, directive prologue and compact default export', () => {
+    const { code } = transformVueJsxScript('#!/usr/bin/env node\n"use client";export default<view/>', 'entry.jsx')
+    const parsed = parseSync('entry.js', code)
+    expect(parsed.errors).toEqual([])
+    expect(parsed.program.hashbang?.value).toBe('/usr/bin/env node')
+    expect(parsed.program.body[0]).toMatchObject({ type: 'ExpressionStatement', directive: 'use client' })
+    expect(parsed.program.body.at(-1)).toMatchObject({ type: 'ExportDefaultDeclaration', declaration: { type: 'CallExpression' } })
+  })
+
+  it('supports unparenthesized JSX property access and guards ASI after return', async () => {
+    const value = await evaluateJsx(`
+      function empty() { return
+        <view/> }
+      ;[empty(), <button/>.type, <text/>['type'], <input/>?.type]
+    `)
+    expect(value).toEqual([undefined, 'button', 'text', 'input'])
+  })
+
+  it('distinguishes live values, lazy getters, calls and self-assignment in component slots', async () => {
+    const snapshot = await evaluateJsx(`
+      let child = 'before', reads = 0, calls = 0
+      const state = { get child() { reads++; return child } }
+      const slots = { header: () => 'header' }
+      const make = () => { calls++; return child }
+      const live = <Card>{child}</Card>
+      const lazy = <Card>{state.child}</Card>
+      const once = <Card>{(make())}</Card>
+      const named = <Card>{((slots))}</Card>
+      const fn = <Card>{(() => 'body')}</Card>
+      let saved = child
+      saved = <Card>{saved}<text>tail</text></Card>
+      child = 'after'
+      ;[reads, live.children.default()[0], lazy.children.default()[0], reads,
+        once.children.default()[0], once.children.default()[0], calls,
+        named.children.header(), fn.children.default(), saved.children.default()[0]]
+    `)
+    expect(snapshot).toEqual([0, 'after', 'after', 1, 'before', 'before', 1, 'header', 'body', 'before'])
+  })
+
   it('preserves native children, entities, handler bindings and model updates in the runtime', async () => {
     const render = await evaluateJsx(`
       let value = 'before'
@@ -103,6 +167,27 @@ export const render = () => <view>
       line: lines.length,
       column: lines.at(-1)!.length,
     })).toMatchObject({ source: 'nested.tsx', line: 3, column: 9 })
+  })
+
+  it.each([
+    ['visible', 'export const x = () => <view\n  v-show={visible}\n  id={identity}\n/>'],
+    ['message', 'export const x = <Panel v-slots={{default:()=> <text>{message}</text>}} title={x} />'],
+    ['count', 'export const x = <input v-model={state.count} id={id} />'],
+    ['label', 'export const x = <view title={foo(<text>{label}</text>)} v-if={ready} />'],
+    ['sentinel', 'import { unref } from "vue"\nexport const sentinel = unref(value)'],
+    ['sentinel', 'export const sentinel = 1;\nexport default { render() { return <view/> } };\nexport const read=()=>sentinel;'],
+    ['sentinel', 'definePageJson({navigationBarTitleText:"标题"})\r\nexport const sentinel = 1;\r\nexport default {render(){return <button {...props}>{sentinel}</button>}};\r\nexport const read=()=>sentinel;'],
+  ])('maps %s to the input even after reordering, copying or extracting JSX: %s', async (token, source) => {
+    const { script, scriptMap } = await compileJsxFile(source, 'trace.tsx', { sourceMap: true })
+    const expected = source.slice(0, source.lastIndexOf(token)).split('\n')
+    const generated = script!.slice(0, script!.lastIndexOf(token)).split('\n')
+    expect(script).toContain(token)
+    expect(scriptMap?.sourcesContent).toEqual([source])
+    expect(originalPositionFor(new TraceMap(JSON.stringify(scriptMap)), {
+      line: generated.length,
+      column: generated.at(-1)!.length,
+    })).toMatchObject({ source: 'trace.tsx', line: expected.length, column: expected.at(-1)!.length })
+    expect((await compileJsxFile(source, 'trace.tsx', { sourceMap: false })).scriptMap).toBeNull()
   })
 
   it('rejects partial parses instead of emitting a truncated script', () => {

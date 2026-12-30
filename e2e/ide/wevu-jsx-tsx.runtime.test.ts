@@ -98,6 +98,10 @@ describe(`wevu JSX/TSX runtime [${runtimeProvider}]`, { concurrent: false }, () 
     expect(await page.callMethodWithOptions('emitInfoCardChange', { routeOnly: true })).toBe(true)
     await waitForData(page, 'lastCardEvent', 'info-card-change')
     await dom.check('island:component-event', miniProgram!, page)
+
+    await (await page.$('#tsx-island-button', { fallback: false }))!.tap()
+    await waitForData(page, 'islandCount', 2)
+    await dom.check('island:slot-tapped', miniProgram!, page)
     expect(runtimeErrors?.getSince(marker)).toEqual([])
   })
 

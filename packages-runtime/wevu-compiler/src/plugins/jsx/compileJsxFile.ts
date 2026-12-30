@@ -1,3 +1,4 @@
+import type { EncodedSourceMapLike } from '../../utils/sourcemap'
 import type { CompileVueFileOptions, ResolvedUsingComponentPath, VueTransformResult } from '../vue/transform/compileVueFile/types'
 import { removeExtensionDeep } from '@weapp-core/shared'
 import path from 'pathe'
@@ -8,11 +9,11 @@ import { isAutoImportCandidateTag } from '../../utils/vueTemplateTags'
 import { getMiniProgramTemplatePlatform } from '../vue/compiler/template'
 import { isNativeDomCompilation } from '../vue/transform/compileVueFile/nativeDom'
 import { applyCompilerTemplateWrappers, mergeCompilerLayoutUsingComponents } from '../vue/transform/compileVueFile/pageLayout'
-import { extractJsonMacroFromScriptSetup, mayContainJsonMacro } from '../vue/transform/jsonMacros'
+import { extractJsonMacroFromScriptSetupWithSourceMap, mayContainJsonMacro } from '../vue/transform/jsonMacros'
 import { createJsonMerger } from '../vue/transform/jsonMerge'
 import { transformScript } from '../vue/transform/script'
 import { createJsxDiagnostics, reportJsxDiagnostics } from './compileJsx/diagnostics'
-import { injectDynamicIslandRuntime, stripRenderOptionFromScript } from './compileJsx/script'
+import { prepareJsxScript } from './compileJsx/script'
 import { compileJsxTemplateAndCollectComponents } from './compileJsx/template'
 import { createJsxTemplateRegistrationSignature } from './templateRegistration'
 
@@ -44,8 +45,12 @@ export async function compileJsxFile(
   if (isNativeDomCompilation(options)) {
     throw new Error('[wevu] native-dom 暂只支持带 template 的 Vue SFC，不支持 JSX/TSX 入口')
   }
+  const sourceMaps = options?.sourceMap !== false
+  let inputMap: EncodedSourceMapLike | null = null
   if (options?.isPage && mayContainPageDeclaration(source)) {
-    source = stripPageDeclaration(source, filename)?.code ?? source
+    const stripped = stripPageDeclaration(source, filename)
+    source = stripped?.code ?? source
+    inputMap = sourceMaps ? stripped?.map ?? null : null
   }
   const jsonKind = options?.json?.kind
     ?? (options?.isApp ? 'app' : options?.isPage ? 'page' : 'component')
@@ -59,9 +64,10 @@ export async function compileJsxFile(
 
   if (mayContainJsonMacro(source)) {
     try {
-      const extracted = await extractJsonMacroFromScriptSetup(source, filename, scriptLang, {
+      const extracted = await extractJsonMacroFromScriptSetupWithSourceMap(source, filename, scriptLang, {
         merge: (target, incoming) => mergeJson(target, incoming, 'macro'),
-      })
+      }, sourceMaps ? { source, sourceFile: filename, offset: 0 } : undefined)
+      inputMap = composeSourceMaps(extracted.map, inputMap)
       scriptSource = extracted.stripped
       scriptMacroConfig = extracted.config
       scriptMacroHash = extracted.macroHash
@@ -160,12 +166,11 @@ export async function compileJsxFile(
       appShell: options?.appShell,
     })
   }
-  const normalizedScriptSource = injectDynamicIslandRuntime(
-    stripRenderOptionFromScript(scriptSource, filename, templateWarnings),
-    dynamicIslands,
-  )
+  const prepared = prepareJsxScript(scriptSource, filename, dynamicIslands, sourceMaps, templateWarnings)
+  inputMap = composeSourceMaps(prepared.map, inputMap)
+  // Oxc 原生绑定仅在 JSX 路径加载，普通 Vue 脚本不应触发它。
   const { transformVueJsxScript } = await import('./vueJsxTransform')
-  const vueJsxTransformed = transformVueJsxScript(normalizedScriptSource, filename, options?.sourceMap !== false)
+  const vueJsxTransformed = transformVueJsxScript(prepared.code, filename, sourceMaps)
   const runtimeCapabilities = createWevuRuntimeCapabilityMetadataFromBindingManifest(bindingManifest)
   const transformedScript = transformScript(vueJsxTransformed.code, {
     skipComponentTransform: options?.skipComponentTransform ?? options?.isApp,
@@ -235,14 +240,14 @@ export async function compileJsxFile(
 
   const result: VueTransformResult = {
     script: transformedScript.code,
-    scriptMap: composeSourceMaps(transformedScript.map, vueJsxTransformed.map),
+    scriptMap: composeSourceMaps(composeSourceMaps(transformedScript.map, vueJsxTransformed.map), inputMap),
     template: compiledTemplateStr,
     diagnostics,
     bindingManifest,
     config,
     meta: {
       hasScriptSetup: false,
-      hasSetupOption: SETUP_CALL_RE.test(normalizedScriptSource),
+      hasSetupOption: SETUP_CALL_RE.test(prepared.code),
       jsonMacroHash: scriptMacroHash,
       jsxDynamicIslands: dynamicIslands,
       templateRegistrationSignature: createJsxTemplateRegistrationSignature({

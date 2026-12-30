@@ -174,6 +174,57 @@ describe('stateful HMR host lifecycle tracking', () => {
     expect(activePage.setData).toHaveBeenLastCalledWith({ count: 1, input: 'held', label: 'first' })
   })
 
+  it('hands off a refreshed Wevu page to a new wrapper arriving after the first reconciliation', () => {
+    const page = () => Object.assign(createHost(), { route: 'pages/counter', __webviewId__: 10 })
+    let active = page()
+    const runtime = createRuntime({ getCurrentPages: () => [active] })
+    const receiver = page()
+    const register = () => runtime.bridge.trackWevuComponent({ onLoad() {} }, (instance) => {
+      instance.setData({ ...instance.data, label: 'updated' })
+    })
+    register().onLoad!.call(receiver)
+    receiver.data = { count: 4, input: 'held' }
+
+    runtime.bridge.beginUpdate()
+    register()
+    runtime.bridge.endUpdate()
+    expect(active.data).toEqual({ count: 4, input: 'held', label: 'updated' })
+    active = page()
+    runtime.runScheduledTimers()
+    expect(active.data).toEqual({ count: 4, input: 'held', label: 'updated' })
+  })
+
+  it('does not replay an old island over a deferred render on a separate page wrapper', async () => {
+    const page = Object.assign(createHost(), { route: 'pages/counter', __webviewId__: 10 })
+    const receiver = Object.assign(createHost(), { is: page.route, __wxWebviewId__: 10 })
+    const runtime = createRuntime({ getCurrentPages: () => [page] })
+    const source = {
+      onLoad() {},
+      methods: {
+        increment(this: HostInstance) {
+          const count = this.data.count + 2
+          queueMicrotask(() => {
+            const data = { count, input: '', island: { text: `count: ${count}` } }
+            this.setData(data)
+            page.setData(data)
+          })
+        },
+      },
+    }
+    const register = () => runtime.bridge.trackWevuComponent(source, () => {})
+    const definition = register()
+    definition.onLoad!.call(receiver)
+    receiver.data = { count: 1, input: '', island: { text: 'count: 1' } }
+    runtime.bridge.beginUpdate()
+    register()
+    runtime.bridge.endUpdate()
+    expect(page.data.island.text).toBe('count: 1')
+    definition.methods!.increment!.call(receiver)
+    await Promise.resolve()
+    runtime.runScheduledTimers()
+    expect(page.data).toMatchObject({ count: 3, island: { text: 'count: 3' } })
+  })
+
   it.each(['native', 'wevu'] as const)('keeps %s event receiver state across consecutive updates with a stale page wrapper', (kind) => {
     const activePages: HostInstance[] = []
     const runtime = createRuntime({ getCurrentPages: () => activePages })

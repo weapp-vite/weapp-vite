@@ -8,6 +8,14 @@ interface FeatureItem {
   detail: string
 }
 
+function IslandButton(props: { count: number, onTap: () => void }, slots: { label: (count: number) => string }) {
+  return (
+    <button id="tsx-island-button" className="btn" onTap={props.onTap}>
+      {slots.label(props.count)}
+    </button>
+  )
+}
+
 definePageJson({
   navigationBarTitleText: '纯 TSX 页面',
 })
@@ -94,11 +102,9 @@ export default defineComponent({
         {sharedFragment}
         {createSharedPanel('跨文件参数化 JSX factory')}
         {createDynamicBlock(() => (
-          <button id="tsx-island-button" className="btn" onTap={this.increaseIslandCount}>
-            dynamic island:
-            {' '}
-            {this.islandCount}
-          </button>
+          <IslandButton count={this.islandCount} onTap={this.increaseIslandCount}>
+            {{ label: (count: number) => `dynamic island: ${count}` }}
+          </IslandButton>
         ))}
         <view>
           {(this.features as FeatureItem[]).map((item, index) => (

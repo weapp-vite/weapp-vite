@@ -1,11 +1,12 @@
 import type { ObjectExpression } from '@weapp-vite/ast/babelTypes'
+import type { EncodedSourceMapLike } from '../../../utils/sourcemap'
+import type { JsxDynamicIslandMetadata } from './types'
 import * as t from '@weapp-vite/ast/babelTypes'
 import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse, generate, traverse } from '../../../utils/babel'
 import { JSON_MACROS } from '../../vue/transform/jsonMacros/parse'
 import { toStaticObjectKey } from './ast'
+import { injectIslandComputed } from './islandScript'
 import { resolveSetupFunction } from './setupBindings'
-
-export { injectDynamicIslandRuntime } from './islandScript'
 
 function removeRenderOptionFromObjectExpression(node: ObjectExpression) {
   const nextProps = node.properties.filter((prop) => {
@@ -90,23 +91,26 @@ function rewriteSetupRenderClosure(node: ObjectExpression) {
   return false
 }
 
-export function stripRenderOptionFromScript(
+/** 模板剥离与动态岛注入共用同一棵树，保留剩余脚本在输入中的位置。 */
+export function prepareJsxScript(
   source: string,
   filename: string,
+  islands: JsxDynamicIslandMetadata[] | undefined,
+  sourceMaps: boolean,
   warnings?: string[],
-) {
+): { code: string, map: EncodedSourceMapLike | null } {
   let ast: t.File
   try {
     ast = babelParse(source, BABEL_TS_MODULE_PARSER_OPTIONS) as t.File
   }
   catch {
-    return source
+    return { code: source, map: null }
   }
 
   const defineComponentAliases = new Set<string>(['defineComponent', '_defineComponent'])
   const defineComponentDecls = new Map<string, ObjectExpression>()
   let hasDefaultExport = false
-  let removedRender = false
+  let component: ObjectExpression | undefined
   let removedJsonMacroImport = false
 
   traverse(ast, {
@@ -181,44 +185,30 @@ export function stripRenderOptionFromScript(
       }
 
       if (t.isObjectExpression(declaration)) {
-        removedRender = removeRenderOptionFromObjectExpression(declaration)
-          || rewriteSetupRenderClosure(declaration)
-          || removedRender
-        return
+        component = declaration
       }
-
-      if (t.isCallExpression(declaration)) {
-        const callee = declaration.callee
-        if (!t.isIdentifier(callee) || !defineComponentAliases.has(callee.name)) {
-          return
-        }
+      else if (t.isCallExpression(declaration) && t.isIdentifier(declaration.callee) && defineComponentAliases.has(declaration.callee.name)) {
         const first = declaration.arguments[0]
         if (t.isObjectExpression(first)) {
-          removedRender = removeRenderOptionFromObjectExpression(first)
-            || rewriteSetupRenderClosure(first)
-            || removedRender
+          component = first
         }
-        return
       }
-
-      if (t.isIdentifier(declaration)) {
-        const target = defineComponentDecls.get(declaration.name)
-        if (target) {
-          removedRender = removeRenderOptionFromObjectExpression(target)
-            || rewriteSetupRenderClosure(target)
-            || removedRender
-        }
+      else if (t.isIdentifier(declaration)) {
+        component = defineComponentDecls.get(declaration.name)
       }
     },
   })
 
+  const removedRender = component && (removeRenderOptionFromObjectExpression(component) || rewriteSetupRenderClosure(component))
+  const injected = component && islands?.length && injectIslandComputed(ast.program, component, islands)
   if (hasDefaultExport && !removedRender) {
     warnings?.push(`[JSX 编译] 未在 ${filename} 中移除 render 选项，输出脚本可能包含 JSX。`)
   }
 
-  if (!removedRender && !removedJsonMacroImport) {
-    return source
+  if (!removedRender && !removedJsonMacroImport && !injected) {
+    return { code: source, map: null }
   }
 
-  return generate(ast).code
+  const { code, map } = generate(ast, { sourceMaps, sourceFileName: filename }, source)
+  return { code, map: map as EncodedSourceMapLike | null }
 }
