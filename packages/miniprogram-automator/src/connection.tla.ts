@@ -12,6 +12,8 @@
  *   以及 `dispose()` 过程最终必收敛。
  */
 
+import { TLA } from 'tla'
+
 type ReqId = 'r1' | 'r2'
 type ReqState = 'none' | 'pending' | 'settled'
 type DisposePhase = 'idle' | 'cleaningCallers' | 'closingTransport' | 'settled'
@@ -117,7 +119,6 @@ export function callDispose() {
 
 /**
  * `cleanupComponentCallers()` 结束：成功则进入 `closeTransport`，失败则清空 `disposing` 允许重试。
- * @fair
  */
 export function finishCleanupCallers(ok: boolean) {
   if (disposePhase !== 'cleaningCallers') {
@@ -135,7 +136,6 @@ export function finishCleanupCallers(ok: boolean) {
 
 /**
  * `transport.close()` 结束：成功则收敛为 `settled`，失败则清空 `disposing` 允许重试（已关闭态不回退）。
- * @fair
  */
 export function finishTransportClose(ok: boolean) {
   if (disposePhase !== 'closingTransport') {
@@ -184,9 +184,8 @@ export function settledDisposeIsClean() {
 
 /**
  * 步进属性：进入 `disposed` 后状态不可逆，且不再接受新请求进入 `pending`。
- * @always
  */
-export function disposedIsMonotonicAndBlocksNewPending(before: { disposed: boolean }) {
+function disposedIsMonotonicAndBlocksNewPending(before: { disposed: boolean }) {
   if (before.disposed) {
     return disposed && r1State !== 'pending' && r2State !== 'pending'
   }
@@ -199,8 +198,12 @@ function _isDisposeStepDone() {
 
 /**
  * 活性属性：每次启动 `dispose()` 后，在公平调度下最终必结束当次调用（收敛或返回失败以便重试）。
- * @leadsTo _isDisposeStepDone
  */
-export function disposeStepEventuallyCompletes() {
+function disposeStepEventuallyCompletes() {
   return disposePhase === 'cleaningCallers' || disposePhase === 'closingTransport'
 }
+
+TLA.fair(finishCleanupCallers)
+TLA.fair(finishTransportClose)
+TLA.always(before => disposedIsMonotonicAndBlocksNewPending(before))
+TLA.leadsTo(disposeStepEventuallyCompletes, _isDisposeStepDone)

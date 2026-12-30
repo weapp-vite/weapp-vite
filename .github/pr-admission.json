@@ -1,6 +1,6 @@
 {
   "environment": "pr-ci-approval",
-  "reviewers": ["sonofmagic", "daguanren21", "Airkro"],
+  "reviewers": ["sonofmagic", "daguanren21", "Airkro", "drayeasy-ray"],
   "preventSelfReview": false,
   "canAdminsBypass": false,
   "waitTimer": 0,

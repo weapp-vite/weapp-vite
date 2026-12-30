@@ -13,6 +13,8 @@
  *   以及只有宿主安装完整退出后才允许的 `installation-exited` 领域恢复。
  */
 
+import { TLA } from 'tla'
+
 type RecordState = 'none' | 'starting' | 'unconfirmed' | 'owned' | 'borrowed' | 'closing' | 'failed' | 'released'
 type SnapshotState = 'none' | 'reserved' | 'removed'
 type ReleaseReason = 'none' | 'borrowed' | 'project-closed' | 'installation-exited' | 'not-started'
@@ -237,11 +239,12 @@ export function installationExitReasonRequiresVerifiedExit() {
 
 /**
  * 步进属性：已确认关闭的记录（`project-closed`）绝不会倒退回未关闭状态，也不会再次触发 `cli close`。
- * @always
  */
-export function releasedProjectNeverRecloses(before: { r1State: RecordState, r1CloseCliCalls: number }) {
+function releasedProjectNeverRecloses(before: { r1State: RecordState, r1CloseCliCalls: number }) {
   if (before.r1State === 'released') {
     return r1State === 'released' && r1CloseCliCalls === before.r1CloseCliCalls
   }
   return true
 }
+
+TLA.always(before => releasedProjectNeverRecloses(before))

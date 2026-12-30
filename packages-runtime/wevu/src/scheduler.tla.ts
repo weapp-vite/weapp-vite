@@ -11,6 +11,8 @@
  *   以及任何入队任务（包括在异步任务失败同时触发的重入延迟任务）最终都能排空且不会锁死调度器。
  */
 
+import { TLA } from 'tla'
+
 type JobId = 'j1' | 'j2'
 type FlushPhase = 'idle' | 'sync' | 'awaitPending'
 type FlushPromiseOwner = 'none' | 'active' | 'queued'
@@ -105,7 +107,6 @@ export function queueJob(job: JobId) {
 
 /**
  * 对应 `resolvedPromise.then(flushJobs)` 触发进入同步刷新阶段。
- * @fair
  */
 export function startFlush() {
   if (flushPhase !== 'idle' || !isFlushPending || currentFlushOwner !== 'queued') {
@@ -124,7 +125,6 @@ export function startFlush() {
 
 /**
  * 在 `flushJobs()` 的 `jobQueue.forEach` 中同步执行一个尚未刷新的任务（正常结束或抛错）。
- * @fair
  */
 export function runSyncJob(job: JobId, throwsError: boolean) {
   if (flushPhase !== 'sync' || !isQueued(job) || isFlushed(job)) {
@@ -138,7 +138,6 @@ export function runSyncJob(job: JobId, throwsError: boolean) {
 
 /**
  * 在 `flushJobs()` 的 `jobQueue.forEach` 中执行一个返回 PromiseLike 的异步任务。
- * @fair
  */
 export function runAsyncJob(job: JobId) {
   if (flushPhase !== 'sync' || !isQueued(job) || isFlushed(job) || pendingAsyncCount >= 2) {
@@ -150,7 +149,6 @@ export function runAsyncJob(job: JobId) {
 
 /**
  * 对应 `flushJobs()` 的 `finally` 块：所有当前队列中的任务均已遍历完毕。
- * @fair
  */
 export function finishSyncSweep() {
   if (flushPhase !== 'sync') {
@@ -190,7 +188,6 @@ export function finishSyncSweep() {
 
 /**
  * 对应 `Promise.all(pendingJobs)` 全部成功：若有延迟任务则继续递归 `flushJobs()`，否则清理 `currentFlushPromise`。
- * @fair
  */
 export function resolvePendingJobs() {
   if (flushPhase !== 'awaitPending') {
@@ -217,7 +214,6 @@ export function resolvePendingJobs() {
 /**
  * 对应 `Promise.all(pendingJobs)` 失败：若存在延迟任务（`shouldFlushDeferred`），
  * 仍需进入 `flushJobs()` 排空延迟队列并复位 `isFlushPending`，随后再抛出首个错误并清理 `currentFlushPromise`。
- * @fair
  */
 export function rejectPendingJobs() {
   if (flushPhase !== 'awaitPending' || pendingAsyncCount === 0) {
@@ -271,8 +267,15 @@ function _isSchedulerDrained() {
 
 /**
  * 活性属性：一旦有任务入队或正在刷新，在公平调度下最终必全部排空回到空闲态。
- * @leadsTo _isSchedulerDrained
  */
-export function queuedJobsEventuallyDrain() {
+function queuedJobsEventuallyDrain() {
   return hasAnyQueued() || currentFlushOwner !== 'none' || isFlushPending
 }
+
+TLA.fair(startFlush)
+TLA.fair(runSyncJob)
+TLA.fair(runAsyncJob)
+TLA.fair(finishSyncSweep)
+TLA.fair(resolvePendingJobs)
+TLA.fair(rejectPendingJobs)
+TLA.leadsTo(queuedJobsEventuallyDrain, _isSchedulerDrained)

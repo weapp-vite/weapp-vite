@@ -895,7 +895,7 @@
     "@weapp-vite/ast": "workspace:*",
     "@weapp-vite/language-service": "workspace:*",
     "@weapp-vite/oxfmt": "workspace:*",
-    "adm-zip": "^0.6.1",
+    "adm-zip": "^0.7.2",
     "import-meta-resolve": "^4.2.0",
     "tinyexec": "catalog:",
     "weapp-vite": "workspace:*"

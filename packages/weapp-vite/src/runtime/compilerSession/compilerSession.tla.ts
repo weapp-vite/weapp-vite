@@ -12,6 +12,8 @@
  *   各阶段幂等执行以及关闭最终必收敛到 `closed`。
  */
 
+import { TLA } from 'tla'
+
 type SessionState = 'created' | 'preparing' | 'ready' | 'building' | 'watching' | 'closing' | 'closed'
 type CloseStep = 'idle' | 'awaitPending' | 'runCleanup' | 'drainWatcher' | 'releaseLease' | 'done'
 
@@ -40,7 +42,6 @@ export function startInitialize() {
 
 /**
  * 在途 `initialize()` 完成：若期间已进入关闭则抛出并保持关闭态，绝不回退为 `ready`。
- * @fair
  */
 export function finishInitialize() {
   if (!initPending) {
@@ -65,7 +66,6 @@ export function startRun() {
 
 /**
  * 完成在途 `run()` 任务。
- * @fair
  */
 export function finishRun() {
   if (!runPending) {
@@ -105,7 +105,6 @@ export function callClose() {
 
 /**
  * `await Promise.allSettled([...pending])` 完成后进入注册清理阶段。
- * @fair
  */
 export function finishAwaitPending() {
   if (closeStep !== 'awaitPending' || initPending || runPending) {
@@ -116,7 +115,6 @@ export function finishAwaitPending() {
 
 /**
  * 执行并清空已登记的 `cleanup` 回调（即使抛出异常也继续后续排空）。
- * @fair
  */
 export function executeRegisteredCleanup(failed: boolean) {
   if (closeStep !== 'runCleanup') {
@@ -134,7 +132,6 @@ export function executeRegisteredCleanup(failed: boolean) {
 
 /**
  * 执行 `watcherService.closeAll()`（即使抛出异常也继续释放租约）。
- * @fair
  */
 export function executeWatcherDrain(failed: boolean) {
   if (closeStep !== 'drainWatcher') {
@@ -149,7 +146,6 @@ export function executeWatcherDrain(failed: boolean) {
 
 /**
  * 执行 `release.releaseResources()` 并通过 `finally` 保证状态进入 `closed`。
- * @fair
  */
 export function executeLeaseRelease(failed: boolean) {
   if (closeStep !== 'releaseLease') {
@@ -206,9 +202,8 @@ export function rejectedCleanupDoesNotRegister() {
 
 /**
  * 步进属性：关闭态单调不可逆——进入 `closing` 后只能保持 `closing` 或进入 `closed`，绝不回退为 `ready` 等活跃态。
- * @always
  */
-export function closingStateIsMonotonic(before: { state: SessionState }) {
+function closingStateIsMonotonic(before: { state: SessionState }) {
   if (before.state === 'closing') {
     return state === 'closing' || state === 'closed'
   }
@@ -224,8 +219,16 @@ function _isSessionClosed() {
 
 /**
  * 活性属性：一旦进入 `closing`，在公平调度下最终必收敛到 `closed`。
- * @leadsTo _isSessionClosed
  */
-export function closingEventuallyReachesClosed() {
+function closingEventuallyReachesClosed() {
   return state === 'closing'
 }
+
+TLA.fair(finishInitialize)
+TLA.fair(finishRun)
+TLA.fair(finishAwaitPending)
+TLA.fair(executeRegisteredCleanup)
+TLA.fair(executeWatcherDrain)
+TLA.fair(executeLeaseRelease)
+TLA.always(before => closingStateIsMonotonic(before))
+TLA.leadsTo(closingEventuallyReachesClosed, _isSessionClosed)
