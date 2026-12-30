@@ -9,7 +9,7 @@ type ExpressionNode = Record<string, any>
 
 const expressionCache = new Map<string, ExpressionNode | null>()
 const BLOCKED_MEMBER_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
-const NUMERIC_DOT_PATH_RE = /\.(\d+)(?=[.[\s,}\]]|$)/g
+const NUMERIC_DOT_PATH_RE = /(?<=(?<![\p{ID_Continue}$])[\p{ID_Start}$_][\p{ID_Continue}$]*|[\])])(?:\.\d+\b)+/uy
 
 function unwrapMustacheExpression(expression: string) {
   const normalized = expression.trim()
@@ -20,19 +20,35 @@ function unwrapMustacheExpression(expression: string) {
 }
 
 function parseTemplateExpression(expression: string) {
-  const normalized = expression.replace(NUMERIC_DOT_PATH_RE, '[$1]')
-  if (expressionCache.has(normalized)) {
-    return expressionCache.get(normalized) ?? null
+  const cached = expressionCache.get(expression)
+  if (cached !== undefined) {
+    return cached
   }
-  let parsed: ExpressionNode | null = null
-  try {
-    parsed = parseExpression(normalized) as unknown as ExpressionNode
-  }
-  catch {
-    parsed = null
-  }
-  expressionCache.set(normalized, parsed)
+
+  const parsed = parseWithNumericPaths(expression)
+  expressionCache.set(expression, parsed)
   return parsed
+}
+
+function parseWithNumericPaths(source: string): ExpressionNode | null {
+  // 先解析原文，只在语法错误的位置修正 WXML 下标（如 rows.0.1），不改小数和字符串。
+  while (true) {
+    try {
+      return parseExpression(source)
+    }
+    catch (error) {
+      if (!(error instanceof SyntaxError) || !('pos' in error) || typeof error.pos !== 'number') {
+        return null
+      }
+      NUMERIC_DOT_PATH_RE.lastIndex = error.pos
+      const path = NUMERIC_DOT_PATH_RE.exec(source)
+      if (!path) {
+        return null
+      }
+      const indices = path[0].slice(1).replaceAll('.', '][')
+      source = `${source.slice(0, error.pos)}[${indices}]${source.slice(NUMERIC_DOT_PATH_RE.lastIndex)}`
+    }
+  }
 }
 
 function resolveIdentifier(source: Record<string, any>, name: string) {

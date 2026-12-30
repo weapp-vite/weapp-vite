@@ -10,6 +10,7 @@ export const sharedTemplateExpressionValues = {
   'data-symbols': '<>&',
   'data-comparison': 'true',
   'data-bitwise': '3',
+  'data-fraction': '1050.95',
   'data-expression-entity': '&amp;',
 } as const
 
@@ -25,6 +26,7 @@ const expressionSource = String.raw`<view id="setter-expressions"
   data-symbols="{{'<>&'}}"
   data-comparison="{{1 < 2 && 3 > 2}}"
   data-bitwise="{{7 & 3}}"
+  data-fraction="{{1050.95}}"
   data-expression-entity="{{'&amp;'}}">expressions</view>`
 
 const commentedWxsSource = '<!-- <wxs module="commentedExternal" src="./must-not-load.wxs"></wxs> --><!-- <wxs module="commentedInline">exports.value = \'must-not-execute\';</wxs> -->'
