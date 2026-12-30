@@ -281,6 +281,7 @@
     "e2e:ide:full:diagnostic": "node --import tsx ./e2e/scripts/run-sleep-inhibited-e2e-suite.ts ide-full",
     "typecheck": "tsc --project tsconfig.tooling.json --noEmit",
     "docs:build": "node scripts/docs/build.mjs",
+    "docs:fetch-ecosystem": "node scripts/docs/fetch-ecosystem-docs.mjs",
     "corpus:collect": "node --import tsx scripts/templateCorpus/index.ts collect",
     "corpus:generate": "node --import tsx scripts/templateCorpus/index.ts generate",
     "corpus:discover": "node --import tsx scripts/templateCorpus/index.ts discover",

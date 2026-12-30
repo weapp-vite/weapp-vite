@@ -1,5 +1,6 @@
 // .vitepress/theme/index.ts
 import type { EnhanceAppContext, Theme } from 'vitepress'
+import type { Component } from 'vue'
 import TwoslashFloatingVue from '@shikijs/vitepress-twoslash/client'
 import { useRoute } from 'vitepress'
 import CopyOrDownloadAsMarkdownButtons from 'vitepress-plugin-llms/vitepress-components/CopyOrDownloadAsMarkdownButtons.vue'
@@ -43,6 +44,9 @@ const TlaStatechartExplorer = defineAsyncComponent(
   () => import('../components/tla/TlaStatechartExplorer.vue'),
 )
 
+/** 构建期从 ecosystem 仓同步的交互组件；无生态文档时为空，不影响本地开发。 */
+const ecosystemComponents = import.meta.glob('./components/ecosystem/*.vue')
+
 export default {
   extends: DefaultTheme,
   Layout() {
@@ -63,6 +67,12 @@ export default {
     app.component('WeapiReference', WeapiReference)
     app.component('WevuApiReference', WevuApiReference)
     app.component('TlaStatechartExplorer', TlaStatechartExplorer)
+    for (const [file, load] of Object.entries(ecosystemComponents)) {
+      const name = file.split('/').pop()?.replace(/\.vue$/, '')
+      if (name) {
+        app.component(name, defineAsyncComponent(load as () => Promise<{ default: Component }>))
+      }
+    }
   },
   setup() {
     const route = useRoute()
