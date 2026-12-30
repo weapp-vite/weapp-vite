@@ -2412,7 +2412,11 @@ describe('automator launch resilience', { concurrent: false, timeout: 30_000 }, 
     expect(connectedMiniProgram.__rawDisconnect).toHaveBeenCalledOnce()
   })
 
-  it('retries an owned bridge launch after AppService readiness times out', async () => {
+  it.each([
+    'DevTools did not respond to protocol method App.getCurrentPage within 25ms',
+    'DevTools did not respond to protocol method App.callFunction within 25ms',
+    '[loader] unexpected current frame status timedout',
+  ])('retries an owned bridge launch after AppService readiness times out: %s', async (message) => {
     const parentJournal = await createManagedWechatProjectJournal(path.join(sandboxRoot, 'managed-journals'))
     vi.stubEnv(MANAGED_PROJECT_JOURNAL_ENV, parentJournal)
     process.env.WEAPP_VITE_E2E_AUTOMATOR_LAUNCH_MODE = 'bridge'
@@ -2427,7 +2431,7 @@ describe('automator launch resilience', { concurrent: false, timeout: 30_000 }, 
 
     const firstMiniProgram = createMockMiniProgram()
     firstMiniProgram.waitForAppReady = vi.fn(async () => {
-      throw new Error('DevTools did not respond to protocol method App.getCurrentPage within 25ms')
+      throw new Error(message)
     })
     const secondMiniProgram = createMockMiniProgram()
     secondMiniProgram.waitForAppReady = vi.fn(async () => {})

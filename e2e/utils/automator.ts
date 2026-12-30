@@ -227,7 +227,7 @@ const LOGIN_REQUIRED_CODE_PATTERN = /code\s*[:=]\s*(\d+)/i
 const BRIDGE_CONNECT_TIMEOUT_PATTERN = /Timeout in connect automator bridge/i
 const BRIDGE_CONNECT_FAILURE_PATTERN = /Failed connecting to /
 const BRIDGE_APP_READY_TIMEOUT_PATTERN = /Timeout in bridge AppService readiness after \d+ms/i
-const APP_READY_TIMEOUT_PATTERN = /Timed out waiting App domain readiness|App\.getCurrentPage returned no ready page with a valid pageId and path|DevTools did not respond to protocol method App\.getCurrentPage within \d+ms|timeout waiting for automator response/i
+const APP_READY_TIMEOUT_PATTERN = /Timed out waiting App domain readiness|App\.getCurrentPage returned no ready page with a valid pageId and path|DevTools did not respond to protocol method App\.(?:getCurrentPage|callFunction) within \d+ms|timeout waiting for automator response/i
 const COMPACT_WHITESPACE_PATTERN = /\s+/g
 const LAUNCH_TIMEOUT_PATTERN = /Timeout in launch automator#/i
 const PROJECT_REFRESH_TIMEOUT_PATTERN = /Timeout in refresh project/i
@@ -926,11 +926,12 @@ export function isAppServiceReadinessTimeoutError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error)
   if (error && typeof error === 'object'
     && 'code' in error && error.code === 'DEVTOOLS_PROTOCOL_TIMEOUT'
-    && 'method' in error && error.method === 'App.getCurrentPage') {
+    && 'method' in error && (error.method === 'App.getCurrentPage' || error.method === 'App.callFunction')) {
     return true
   }
   return BRIDGE_APP_READY_TIMEOUT_PATTERN.test(message)
     || APP_READY_TIMEOUT_PATTERN.test(message)
+    || /^(?:\[loader\] )?unexpected current frame status timedout$/i.test(message)
     || /getPageMetaByWebviewId/i.test(message)
 }
 

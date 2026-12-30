@@ -178,6 +178,10 @@ describe('automator', () => {
 
   it.each([
     new Error('Timeout in bridge AppService readiness after 3000ms'),
+    new Error('DevTools did not respond to protocol method App.callFunction within 3000ms'),
+    new Error('unexpected current frame status timedout'),
+    new Error('[loader] unexpected current frame status timedout'),
+    Object.assign(new Error('protocol request timed out'), { code: 'DEVTOOLS_PROTOCOL_TIMEOUT', method: 'App.callFunction' }),
     new Error('Timed out waiting App domain readiness after 3000ms'),
     new Error('Cannot destructure property \'rawPath\' of \'t.getPageMetaByWebviewId(...)\' as it is null.'),
     Object.assign(new Error('protocol request timed out'), { code: 'DEVTOOLS_PROTOCOL_TIMEOUT', method: 'App.getCurrentPage' }),
@@ -187,6 +191,7 @@ describe('automator', () => {
 
   it('does not classify unrelated bridge errors as an AppService readiness timeout', () => {
     expect(isAppServiceReadinessTimeoutError(new Error('App initialization failed'))).toBe(false)
+    expect(isAppServiceReadinessTimeoutError(Object.assign(new Error('App initialization failed'), { method: 'App.callFunction' }))).toBe(false)
     expect(isAppServiceReadinessTimeoutError(new Error('Uncaught [object Object]'))).toBe(false)
   })
 

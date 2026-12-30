@@ -622,19 +622,28 @@ export default class MiniProgram extends EventEmitter {
     while (Date.now() - startedAt < timeout) {
       const remainingTimeout = timeout - (Date.now() - startedAt)
       try {
-        const page: unknown = await this.send('App.getCurrentPage', {}, {
-          timeout: Math.min(APP_READY_PROBE_TIMEOUT, remainingTimeout),
-        })
-        if (page && typeof page === 'object'
-          && 'pageId' in page && typeof page.pageId === 'number'
-          && Number.isSafeInteger(page.pageId) && page.pageId >= 0
-          && 'path' in page && typeof page.path === 'string' && page.path.trim()) {
-          return
+        // 冷启动时 DevTools 已能响应 Tool.getInfo，但空页面栈会让 MPPage.getCurrent
+        // 在宿主内解构空的 rawPath。只查询注册状态，不用 AppService 的数据代替原生页面。
+        const { result: registered } = await this.send('App.callFunction', {
+          functionDeclaration: 'function () { return typeof getCurrentPages === "function" && getCurrentPages().length > 0 }',
+          args: [],
+        }, { timeout: Math.min(APP_READY_PROBE_TIMEOUT, remainingTimeout) })
+        const remaining = timeout - (Date.now() - startedAt)
+        if (registered === true && remaining > 0) {
+          const page: unknown = await this.send('App.getCurrentPage', {}, {
+            timeout: Math.min(APP_READY_PROBE_TIMEOUT, remaining),
+          })
+          if (page && typeof page === 'object'
+            && 'pageId' in page && typeof page.pageId === 'number'
+            && Number.isSafeInteger(page.pageId) && page.pageId >= 0
+            && 'path' in page && typeof page.path === 'string' && page.path.trim()) {
+            return
+          }
         }
         lastError = new Error('App.getCurrentPage returned no ready page with a valid pageId and path')
       }
       catch (error) {
-        if (!isCurrentPageProtocolTimeout(error) && !isPageMetaMissingError(error) && !isCurrentFrameTimedOutError(error)) {
+        if (!isCallFunctionProtocolTimeout(error) && !isCurrentPageProtocolTimeout(error) && !isPageMetaMissingError(error) && !isCurrentFrameTimedOutError(error)) {
           throw error
         }
         lastError = error
