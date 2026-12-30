@@ -29,22 +29,25 @@ async function verifyPluginHosts(root, coreRequire, load) {
   const nodeHandler = mcpNode.toNodeHandler({ fetch: async () => new Response('consumer-mcp-host') })
   assert.equal(typeof nodeHandler, 'function', 'Core MCP Node adapter must load its server host')
 
-  // compiler 仅导出 ESM 入口且未导出 package.json，使用消费者内的真实包根建立解析归属。
-  const compilerManifest = await realpath(path.join(root, 'node_modules/@wevu/compiler/package.json'))
-  assert(compilerManifest.startsWith(`${await realpath(root)}${path.sep}node_modules${path.sep}`), 'Compiler owner escaped consumer')
-  const compilerRequire = createRequire(compilerManifest)
-  const compilerBabel = await load(compilerRequire, '@babel/core')
-  const jsxPlugin = await load(compilerRequire, '@vue/babel-plugin-jsx')
-  const vueModule = await load(compilerRequire, 'vue')
-  const vue = vueModule.default ?? vueModule
-  const jsx = await compilerBabel.transformAsync('export const vnode = <div id="consumer-compiler-jsx-host" />', {
-    filename: 'consumer-plugin-host.jsx',
-    babelrc: false,
-    configFile: false,
-    plugins: [jsxPlugin.default],
-  })
-  assert(jsx?.code, 'Compiler Babel host did not produce Vue JSX output')
-  const executableJsx = await babel.transformAsync(jsx.code, {
+  // 从消费者解析两个仅支持 ESM 的入口；子进程退出后，Windows 才能清理 Oxc 原生库。
+  const { stdout } = await execa(process.execPath, ['--input-type=module', '--eval', `
+    import assert from 'node:assert/strict'
+    import { realpath } from 'node:fs/promises'
+    import path from 'node:path'
+    const modules = path.join(await realpath('.'), 'node_modules') + path.sep
+    const compiler = import.meta.resolve('@wevu/compiler')
+    const runtime = import.meta.resolve('wevu/internal-runtime')
+    for (const entry of [compiler, runtime]) {
+      assert((await realpath(new URL(entry))).startsWith(modules), 'Dependency escaped consumer: ' + entry)
+    }
+    const { compileJsxFile } = await import(compiler)
+    const { script } = await compileJsxFile('export let value = 1; export const vnode = <input id="consumer-compiler-jsx-host" title="a&amp;b" v-model={value} on={{ tap: () => value }} />', path.resolve('consumer-plugin-host.jsx'))
+    process.stdout.write(JSON.stringify({ script, runtime }))
+  `], { cwd: root, timeout: 30_000 })
+  const { script, runtime } = JSON.parse(stdout)
+  assert(script, 'Compiler did not produce JSX output')
+  const wevu = await import(runtime)
+  const executableJsx = await babel.transformAsync(script, {
     filename: 'consumer-plugin-host.js',
     babelrc: false,
     configFile: false,
@@ -53,12 +56,15 @@ async function verifyPluginHosts(root, coreRequire, load) {
   assert(executableJsx?.code, 'Vue JSX output could not be evaluated as CommonJS')
   const compilerExports = {}
   runInNewContext(executableJsx.code, { exports: compilerExports, require(specifier) {
-    assert.equal(specifier, 'vue', 'JSX output must only load its consumer-owned Vue runtime')
-    return vue
+    assert.equal(specifier, 'virtual:weapp-vite/runtime', 'JSX output must only load the Wevu runtime')
+    return wevu
   } }, { timeout: 1000 })
-  assert.equal(compilerExports.vnode.type, 'div')
+  assert.equal(compilerExports.vnode.type, 'input')
   assert.equal(compilerExports.vnode.props.id, 'consumer-compiler-jsx-host')
-  return { coreBabel: babel.version, typedExport: coreExports.answer, mcpNodeHandler: typeof nodeHandler, compilerBabel: compilerBabel.version, jsx: { type: compilerExports.vnode.type, id: compilerExports.vnode.props.id } }
+  assert.equal(compilerExports.vnode.props.title, 'a&b')
+  compilerExports.vnode.props.onInput({ detail: { value: 42 } })
+  assert.equal(compilerExports.vnode.props.onTap(), 42)
+  return { coreBabel: babel.version, typedExport: coreExports.answer, mcpNodeHandler: typeof nodeHandler, jsx: { type: compilerExports.vnode.type, id: compilerExports.vnode.props.id } }
 }
 
 /** 通过独立发布包验证插件宿主、TS6 继承、三种解析模式和实际 CSS 转换链。 */

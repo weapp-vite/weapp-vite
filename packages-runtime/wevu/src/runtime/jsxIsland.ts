@@ -29,6 +29,28 @@ export function isVNode(value: unknown): value is WevuJsxVNode {
   return !!value && typeof value === 'object' && 'type' in value
 }
 
+function eventNameFromProp(name: string) {
+  if (!/^on[A-Z]/.test(name)) {
+    return undefined
+  }
+  return name.slice(2).toLowerCase()
+}
+
+/** Vue JSX 可将重复的 onXxx 声明合并为数组，宿主事件表只接受单个函数。 */
+function eventHandler(value: unknown) {
+  if (typeof value === 'function') {
+    return value
+  }
+  if (Array.isArray(value) && value.length && value.every(handler => typeof handler === 'function')) {
+    return function (this: unknown, ...args: unknown[]) {
+      for (const handler of value) {
+        handler.apply(this, args)
+      }
+    }
+  }
+  return undefined
+}
+
 export function mergeProps(...sources: Array<Record<string, any> | null | undefined>) {
   const output: Record<string, any> = {}
   for (const source of sources) {
@@ -41,6 +63,9 @@ export function mergeProps(...sources: Array<Record<string, any> | null | undefi
       }
       else if (key === 'style' && output.style) {
         output.style = [output.style, value]
+      }
+      else if (output[key] && value && output[key] !== value && eventNameFromProp(key)) {
+        output[key] = ([] as unknown[]).concat(output[key], value)
       }
       else {
         output[key] = value
@@ -86,9 +111,9 @@ export function withDirectives(vnode: WevuJsxVNode, directives: unknown[]) {
       || directive === vModelSelect
     ) {
       const modelName = typeof argument === 'string' && argument ? argument : 'modelValue'
-      const updater = props[`onUpdate:${modelName}`]
+      const updater = eventHandler(props[`onUpdate:${modelName}`])
       props[modelName === 'modelValue' ? 'value' : modelName] = value
-      if (typeof updater === 'function') {
+      if (updater) {
         const eventName = directive === vModelText ? 'onInput' : 'onChange'
         props[eventName] = (event: any) => updater(event?.detail?.value ?? event?.detail)
       }
@@ -99,13 +124,6 @@ export function withDirectives(vnode: WevuJsxVNode, directives: unknown[]) {
 
 export function resolveDirective(name: string) {
   return name
-}
-
-function eventNameFromProp(name: string) {
-  if (!/^on[A-Z]/.test(name)) {
-    return undefined
-  }
-  return name.slice(2).toLowerCase()
 }
 
 function getHandlerMap(target: any): Record<string, (...args: any[]) => any> {
@@ -192,9 +210,10 @@ function normalizeNode(
   const handlers = getHandlerMap(target)
   for (const [name, raw] of Object.entries(value.props ?? {})) {
     const eventName = eventNameFromProp(name)
-    if (eventName && typeof raw === 'function') {
+    const handler = eventName && eventHandler(raw)
+    if (eventName && handler) {
       const handlerId = `${islandId}:${seed.value++}`
-      handlers[handlerId] = raw as unknown as (...args: unknown[]) => unknown
+      handlers[handlerId] = handler as (...args: unknown[]) => unknown
       events[eventName] = handlerId
       continue
     }

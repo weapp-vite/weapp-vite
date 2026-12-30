@@ -454,7 +454,7 @@ export async function compileScriptPhase(
       : undefined
     return {
       script: nativeResult?.code ?? transformed.code,
-      scriptMap: composeSourceMaps(nativeResult?.map, composeSourceMaps(transformed.map ?? jsxTransformed.map, scriptMap)),
+      scriptMap: composeSourceMaps(nativeResult?.map, composeSourceMaps(composeSourceMaps(transformed.map, jsxTransformed.map), scriptMap)),
       template: jsxTemplate?.template,
       diagnostics: jsxDiagnostics,
       bindingManifest,

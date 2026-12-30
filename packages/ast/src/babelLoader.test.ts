@@ -10,7 +10,6 @@ const loaderUrl = new URL('./babelLoader.ts', import.meta.url).href
 const facadeUrl = new URL('./babel.ts', import.meta.url).href
 const coreUrl = pathToFileURL(createRequire(import.meta.url).resolve('@babel/core')).href
 const weappRequire = createRequire(new URL('../../weapp-vite/package.json', import.meta.url))
-const compilerRequire = createRequire(new URL('../../../packages-runtime/wevu-compiler/package.json', import.meta.url))
 
 async function runFreshProcess(body: string) {
   const { stdout } = await execFileAsync(process.execPath, ['--experimental-strip-types', '--input-type=module', '--eval', body], {
@@ -78,11 +77,10 @@ it('keeps construction lazy, primes owned dependencies once, and retries only a 
   })
 })
 
-it('allows native ESM backend imports alongside all synchronous AST primitives', async () => {
+it('allows native ESM imports of CommonJS and WXS backends alongside synchronous AST primitives', async () => {
   const pluginUrl = pathToFileURL(weappRequire.resolve('@babel/plugin-transform-modules-commonjs')).href
   const envUrl = pathToFileURL(weappRequire.resolve('@babel/preset-env')).href
   const tsUrl = pathToFileURL(weappRequire.resolve('@babel/preset-typescript')).href
-  const jsxUrl = pathToFileURL(compilerRequire.resolve('@vue/babel-plugin-jsx')).href
   // 这个进程不能使用 tsx/registerHooks，否则可能将 linking 同步化并掩盖竞争。
   const result = await runFreshProcess(`
     const [{ createBabelBackendLoader }, facade] = await Promise.all([
@@ -99,9 +97,8 @@ it('allows native ESM backend imports alongside all synchronous AST primitives',
     const loadWxs = createBabelBackendLoader(() => Promise.all([
       import(${JSON.stringify(envUrl)}), import(${JSON.stringify(tsUrl)}),
     ]))
-    const loadJsx = createBabelBackendLoader(() => import(${JSON.stringify(jsxUrl)}))
-    const [analysis, [core, plugin], presets, jsx] = await Promise.all([
-      primitive, loadModules(), loadWxs(), loadJsx(),
+    const [analysis, [core, plugin], presets] = await Promise.all([
+      primitive, loadModules(), loadWxs(),
     ])
     const source = 'export const value = 42'
     const options = { babelrc: false, configFile: false, filename: 'app.js', sourceMaps: true, plugins: [plugin.default] }
@@ -111,16 +108,11 @@ it('allows native ESM backend imports alongside all synchronous AST primitives',
       babelrc: false, configFile: false, filename: 'script.ts',
       presets: [[presets[0].default, { targets: { ie: '11' }, modules: 'commonjs' }], presets[1].default],
     })
-    const vue = core.transformSync('export default { render() { return <view /> } }', {
-      babelrc: false, configFile: false, filename: 'component.tsx', plugins: [jsx.default],
-      parserOpts: { plugins: ['typescript', 'jsx'] },
-    })
     process.stdout.write(JSON.stringify({
       keys: analysis.keys, host: async.code.includes('exports.value'),
       sameTransform: sync.code === async.code, sameMap: JSON.stringify(sync.map) === JSON.stringify(async.map),
       sources: async.map.sources, sourcesContent: async.map.sourcesContent,
       wxs: !wxs.code.includes(': number') && wxs.code.includes('exports.value'),
-      jsx: !vue.code.includes('<view'),
     }))
   `)
 
@@ -132,6 +124,5 @@ it('allows native ESM backend imports alongside all synchronous AST primitives',
     sources: ['app.js'],
     sourcesContent: ['export const value = 42'],
     wxs: true,
-    jsx: true,
   })
 })

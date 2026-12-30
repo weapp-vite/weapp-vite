@@ -221,18 +221,6 @@ function splitWevuNamedImportsToInternalRuntime(path: any, program: t.Program, s
 export function createImportVisitors(program: t.Program, state: TransformState) {
   return {
     ImportDeclaration(path: any) {
-      if (path.node.source.value === '@vue/babel-helper-vue-transform-on') {
-        const defaultImport = path.node.specifiers.find((specifier: t.ImportSpecifier | t.ImportDefaultSpecifier | t.ImportNamespaceSpecifier) => (
-          t.isImportDefaultSpecifier(specifier)
-        ))
-        if (defaultImport) {
-          ensureRuntimeImport(program, 'transformOn', defaultImport.local.name)
-          state.transformed = true
-          path.remove()
-          return
-        }
-      }
-
       // 移除 defineComponent 的导入，同时记录本地别名
       if (path.node.source.value === 'vue') {
         const movedVueRuntimeAPIs = new Set([

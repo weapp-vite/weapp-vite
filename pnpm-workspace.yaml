@@ -84,7 +84,6 @@ catalog:
   '@vitejs/plugin-vue': ^6.1.2
   '@vue/compiler-core': ^3.5.48
   '@vue/compiler-dom': ^3.5.48
-  '@vue/babel-plugin-jsx': 3.0.0
   '@vue/reactivity': ^3.5.48
   '@vue/runtime-core': ^3.5.48
   '@vue/language-core': ~3.4.4

@@ -80,7 +80,7 @@ const value = ref(1)
 
   it('moves Vue JSX helper imports to the Wevu runtime adapter', () => {
     const ast = parseJsLike(`
-import transformOn from '@vue/babel-helper-vue-transform-on'
+import { transformOn } from 'wevu'
 import { resolveComponent } from 'vue'
 const props = transformOn({ tap })
 const Panel = resolveComponent('Panel')
@@ -99,7 +99,7 @@ const Panel = resolveComponent('Panel')
     expect(code).toContain('virtual:weapp-vite/runtime')
     expect(code).toContain('transformOn')
     expect(code).toContain('resolveComponent')
-    expect(code).not.toContain('@vue/babel-helper-vue-transform-on')
+    expect(code).not.toContain(`from 'wevu'`)
     expect(code).not.toContain(`from 'vue'`)
   })
 })

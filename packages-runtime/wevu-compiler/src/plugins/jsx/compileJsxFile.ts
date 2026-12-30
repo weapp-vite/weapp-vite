@@ -3,6 +3,7 @@ import { removeExtensionDeep } from '@weapp-core/shared'
 import path from 'pathe'
 import { mayContainPageDeclaration, stripPageDeclaration } from '../../pageDeclaration'
 import { createWevuRuntimeCapabilityMetadataFromBindingManifest } from '../../runtimeCapabilities'
+import { composeSourceMaps } from '../../utils/sourcemap'
 import { isAutoImportCandidateTag } from '../../utils/vueTemplateTags'
 import { getMiniProgramTemplatePlatform } from '../vue/compiler/template'
 import { isNativeDomCompilation } from '../vue/transform/compileVueFile/nativeDom'
@@ -234,7 +235,7 @@ export async function compileJsxFile(
 
   const result: VueTransformResult = {
     script: transformedScript.code,
-    scriptMap: transformedScript.map ?? vueJsxTransformed.map,
+    scriptMap: composeSourceMaps(transformedScript.map, vueJsxTransformed.map),
     template: compiledTemplateStr,
     diagnostics,
     bindingManifest,

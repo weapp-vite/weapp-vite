@@ -300,9 +300,6 @@ catalogs:
     '@vitejs/plugin-vue':
       specifier: ^6.1.2
       version: 6.1.2
-    '@vue/babel-plugin-jsx':
-      specifier: 3.0.0
-      version: 3.0.0
     '@vue/compiler-core':
       specifier: ^3.5.48
       version: 3.5.48
@@ -3075,22 +3072,19 @@ importers:
 
   packages-runtime/wevu-compiler:
     dependencies:
-      '@babel/core':
-        specifier: 'catalog:'
-        version: 8.1.9
       '@jridgewell/remapping':
         specifier: 'catalog:'
         version: 2.3.5
       '@jridgewell/trace-mapping':
         specifier: 'catalog:'
         version: 0.3.31
-      '@vue/babel-plugin-jsx':
-        specifier: 'catalog:'
-        version: 3.0.0(@babel/core@8.1.9)
       '@vue/compiler-core':
         specifier: 'catalog:'
         version: 3.5.48
       '@vue/compiler-dom':
+        specifier: 'catalog:'
+        version: 3.5.48
+      '@vue/shared':
         specifier: 'catalog:'
         version: 3.5.48
       '@weapp-core/constants':
@@ -3108,6 +3102,9 @@ importers:
       comment-json:
         specifier: 'catalog:'
         version: 5.0.0
+      entities:
+        specifier: ^9.0.0
+        version: 9.0.0
       lru-cache:
         specifier: 'catalog:'
         version: 11.6.6
@@ -3117,6 +3114,12 @@ importers:
       merge:
         specifier: 'catalog:'
         version: 2.1.1
+      oxc-parser:
+        specifier: 'catalog:'
+        version: 0.164.0
+      oxc-walker:
+        specifier: 'catalog:'
+        version: 1.1.1(@oxc-project/types@0.164.0)(oxc-parser@0.164.0)(rolldown@1.6.0)
       pathe:
         specifier: 'catalog:'
         version: 2.0.3
@@ -5603,12 +5606,6 @@ packages:
 
   '@babel/plugin-bugfix-v8-static-class-fields-redefine-readonly@8.1.5':
     resolution: {integrity: sha512-9uM/E/eQ9448b+32ILu3QthqZe3Pgq2F4Dlpr22N+HOaPYiIxOI1ApHGpAQGOts8gKcKqQEpnKCWcj9H/6BM6w==}
-    engines: {node: ^22.18.0 || >=24.11.0}
-    peerDependencies:
-      '@babel/core': ^8.0.0
-
-  '@babel/plugin-syntax-jsx@8.0.1':
-    resolution: {integrity: sha512-n0jtCOxEovhU7METqSQjcZO9pX53nu9uNIjMS+hEt+Nt9jA7oOZoBIgbCxhhASmF6T6rPDGge5UAvh6Z4eFz/g==}
     engines: {node: ^22.18.0 || >=24.11.0}
     peerDependencies:
       '@babel/core': ^8.0.0
@@ -11068,24 +11065,6 @@ packages:
   '@vscode/test-electron@4.0.0':
     resolution: {integrity: sha512-J4g9QMPjnwC/CcM1d2c1EmM0Lb05dfiT1hQHiNijmvBVaG71CPecZGOG+yeulPKgDDD8GL4L68Gg0LrlyO4eWw==}
     engines: {node: '>=24.5'}
-
-  '@vue/babel-helper-vue-transform-on@3.0.0':
-    resolution: {integrity: sha512-hN187ay+i8cHBSYVpBvg8DN3RHRcmjyv4Otzemc3ZUlW7RJSXsj2e6yXelPD6rus5ROU16c2O9K5Wk3FUOsdmw==}
-
-  '@vue/babel-plugin-jsx@3.0.0':
-    resolution: {integrity: sha512-VZ/micv0MEJXUwzfBOQxLmWF1GWjqJNwVIu6UI1i2mZtqhkI6OlfWdmZwtLV2Yg/6ORtTH8LG5ZRxKjnh83NIw==}
-    engines: {node: ^22.18.0 || >=24.11.0}
-    peerDependencies:
-      '@babel/core': ^8.0.0
-    peerDependenciesMeta:
-      '@babel/core':
-        optional: true
-
-  '@vue/babel-plugin-resolve-type@3.0.0':
-    resolution: {integrity: sha512-OErbN/w4576kOAisxhFoKg7xliTvUivLAlmm9iDVXcE2RXIj+bcdYu6DHc0TkaH4V8afk1/ZgSZLxtkibdM+kw==}
-    engines: {node: ^22.18.0 || >=24.11.0}
-    peerDependencies:
-      '@babel/core': ^8.0.0
 
   '@vue/compiler-core@3.5.48':
     resolution: {integrity: sha512-CmXQCSb3UJMwFzkKU1fHj6q/Ab36BsNwfSmeHF1L1DRNVGwkzOhVoIFtNb3oro0E24OoZWKp2mAe/LYi3wPFjg==}
@@ -18435,11 +18414,6 @@ snapshots:
       '@babel/core': 8.1.9
       '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-syntax-jsx@8.0.1(@babel/core@8.1.9)':
-    dependencies:
-      '@babel/core': 8.1.9
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
-
   '@babel/plugin-syntax-typescript@8.1.5(@babel/core@8.1.9)':
     dependencies:
       '@babel/core': 8.1.9
@@ -23801,30 +23775,6 @@ snapshots:
       jszip: 3.10.2
       ora: 8.2.0
       semver: 7.8.6
-
-  '@vue/babel-helper-vue-transform-on@3.0.0': {}
-
-  '@vue/babel-plugin-jsx@3.0.0(@babel/core@8.1.9)':
-    dependencies:
-      '@babel/helper-module-imports': 8.1.5
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
-      '@babel/plugin-syntax-jsx': 8.0.1(@babel/core@8.1.9)
-      '@babel/template': 8.1.5
-      '@babel/types': 8.1.8
-      '@vue/babel-helper-vue-transform-on': 3.0.0
-      '@vue/babel-plugin-resolve-type': 3.0.0(@babel/core@8.1.9)
-      '@vue/shared': 3.5.48
-    optionalDependencies:
-      '@babel/core': 8.1.9
-
-  '@vue/babel-plugin-resolve-type@3.0.0(@babel/core@8.1.9)':
-    dependencies:
-      '@babel/code-frame': 8.1.8
-      '@babel/core': 8.1.9
-      '@babel/helper-module-imports': 8.1.5
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
-      '@babel/parser': 8.1.9
-      '@vue/compiler-sfc': 3.5.48
 
   '@vue/compiler-core@3.5.48':
     dependencies:
