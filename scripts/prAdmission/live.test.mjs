@@ -54,6 +54,12 @@ describe('read-only live approval audit', () => {
     expect(exitCode(await checkLiveAdmission(policy, options))).toBe(0)
   })
 
+  it('includes drayeasy-ray among the environment approvers', async () => {
+    const { policy, options } = fixture()
+    expect(policy.reviewers).toContain('drayeasy-ray')
+    expect(exitCode(await checkLiveAdmission(policy, options))).toBe(0)
+  })
+
   it.each([
     ['missing reviewer', (state) => { state.environment.protection_rules[0].reviewers.pop() }, '指定审批人'],
     ['missing protection', (state) => { state.environment.protection_rules = [] }, '指定审批保护数量'],
