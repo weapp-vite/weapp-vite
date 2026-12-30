@@ -304,6 +304,13 @@ jobs:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: bash .github/scripts/release-stage.sh plan
 
+      # 即使 repoctl 本轮无需发布，也要发现直接进入 main 的漏发输入。
+      - name: Check stable release inputs
+        if: ${{ github.ref == 'refs/heads/main' && inputs.source-sha == '' && contains(fromJSON('["auto","prepare","publish"]'), env.REPO_RELEASE_MODE) }}
+        env:
+          STABLE_INPUT_MODE: ${{ steps.release-plan.outputs.publish == 'true' && 'publish' || 'plan' }}
+        run: bash .github/scripts/release-stage.sh stable-inputs
+
       - name: Release preflight
         id: release-preflight
         if: ${{ steps.release-plan.outputs.run == 'true' }}

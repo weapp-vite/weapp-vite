@@ -8,6 +8,7 @@ import { Worker } from 'node:worker_threads'
 import { execa } from 'execa'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { collectPreparedReleasePackages } from '../check-publishable-workspace-changeset'
+import { assertStableReleaseInputs } from '../release/stableInputs'
 import { FixtureLifecycle } from '../verification/fixtureLifecycle'
 import { readWorkflowFixture } from '../workflowFixture.mjs'
 
@@ -24,7 +25,7 @@ afterEach(async () => {
 })
 
 describe('repoctl release preparation integration', () => {
-  it('accepts native fixed/dependent preparation and rejects source edits on the release branch', ({ signal }) => {
+  it.for([false, true])('checks native fixed/dependent preparation against earlier main edits (omitted source: %s)', { timeout: 60_000 }, (omitted, { signal }) => {
     const lifecycle = new FixtureLifecycle(signal)
     fixtureTasks.add(lifecycle)
     return lifecycle.run(async () => {
@@ -68,13 +69,28 @@ describe('repoctl release preparation integration', () => {
             ...(name === 'consumer' ? { dependencies: { core: 'workspace:*' } } : {}),
           }))
         }
+        await write('packages/automator/package.json', JSON.stringify({ name: 'automator', version: '1.0.0' }))
         git('init', '--quiet')
         git('config', 'user.name', 'Fixture')
         git('config', 'user.email', 'fixture@example.invalid')
         git('config', 'core.hooksPath', '.git/disabled-hooks')
         git('add', '.')
         git('commit', '--quiet', '-m', 'fixture')
+        git('tag', 'automator@1.0.0')
+        await write('packages/automator/src/connection.test.ts', 'export {}\n')
+        if (omitted) {
+          await write('packages/automator/src/Connection.ts', 'export const compatibility = true\n')
+        }
+        git('add', '.')
+        git('commit', '--quiet', '-m', 'prior main change without a changeset')
         const base = git('rev-parse', 'HEAD')
+        const planned = assertStableReleaseInputs(cwd, { mode: 'plan' })
+        if (omitted) {
+          await expect(planned).rejects.toThrow('packages/automator/src/Connection.ts')
+        }
+        else {
+          await expect(planned).resolves.toBeUndefined()
+        }
         await execa('pnpm', [
           '--config.verify-deps-before-run=false',
           '--config.manage-package-manager-versions=false',
@@ -92,8 +108,20 @@ describe('repoctl release preparation integration', () => {
         git('commit', '--quiet', '-m', 'prepare')
         const options = { cwd, base, head: git('rev-parse', 'HEAD'), headRef: 'release/pnpm-version' }
         const replayStart = requests.length
-        expect(await collectPreparedReleasePackages(options)).toEqual(new Set(['consumer', 'core', 'fixed']))
+        if (omitted) {
+          await expect(collectPreparedReleasePackages(options)).rejects.toThrow('packages/automator/src/Connection.ts')
+        }
+        else {
+          expect(await collectPreparedReleasePackages(options)).toEqual(new Set(['consumer', 'core', 'fixed']))
+        }
         await expectFixtureRequests(replayStart, registryUrl)
+        const publish = assertStableReleaseInputs(cwd, { mode: 'publish' })
+        if (omitted) {
+          await expect(publish).rejects.toThrow('packages/automator/src/Connection.ts')
+        }
+        else {
+          await expect(publish).resolves.toBeUndefined()
+        }
         await write('packages/core/src/index.ts', 'export const feature = true\n')
         git('add', '.')
         git('commit', '--quiet', '-m', 'unexpected source')
@@ -116,7 +144,7 @@ describe('repoctl release preparation integration', () => {
         throw new AggregateError(errors, 'Release preparation fixture failed')
       }
     })
-  }, 60_000)
+  })
 
   it('keeps the package completeness check inside the existing gated policy jobs', () => {
     const workflow = readWorkflowFixture('validate-ci-policy.yml') as { jobs: Record<string, { with?: { main_command?: string } }> }

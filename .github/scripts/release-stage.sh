@@ -4,7 +4,7 @@ set -euo pipefail
 # 仅供 Ubuntu Release workflow 使用；GNU timeout 管理本阶段整个子进程组。
 release_stage="${1:?Release stage is required}"
 case "$release_stage" in
-  plan|preflight|verify|prepare|upload|confirm|finalize) ;;
+  plan|stable-inputs|preflight|verify|prepare|upload|confirm|finalize) ;;
   *) echo "Unknown release stage: $release_stage" >&2; exit 2 ;;
 esac
 
@@ -31,7 +31,9 @@ exec "$release_timeout" --signal=TERM --kill-after="${release_kill_grace}s" \
     set -euo pipefail
     # 主命令可能先响应 TERM 退出；监督进程须保留到整个进程组被 KILL。
     trap '\''trap "" TERM; while :; do sleep 1; done'\'' TERM
-    if [[ "$1" == preflight ]]; then
+    if [[ "$1" == stable-inputs ]]; then
+      pnpm exec tsx scripts/release/stableInputs.ts "${STABLE_INPUT_MODE:?Missing stable input mode}" &
+    elif [[ "$1" == preflight ]]; then
       pnpm check:weapp-core-constants-changeset --release &
     else
       if [[ "$1" == upload && -n "${REPO_RELEASE_RECOVERY_SOURCE_SHA:-}" && "${REPO_RELEASE_NATIVE_REQUIRED:-false}" == true ]]; then
