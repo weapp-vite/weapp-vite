@@ -28,6 +28,52 @@ describe('compileJsxFile', () => {
     expect(warnings.length).toBeGreaterThan(1)
   })
 
+  it.each([
+    ['jsx', 'export const render = () => <Panel v-models={[[foo, "foo"], [bar, "bar"]]} />'],
+    ['tsx', 'export default { render() { return <Panel v-models={[[foo, "foo"], [bar, "bar"]]} /> } }'],
+  ])('warns once at the legacy v-models attribute without generating setters in %s', async (lang, source) => {
+    const warnings: string[] = []
+    const filename = `/project/src/legacy.${lang}`
+    const result = await compileJsxFile(source, filename, { warn: message => warnings.push(message) })
+    const diagnostics = result.diagnostics?.filter(item => item.message.includes('v-models'))
+    expect(diagnostics).toMatchObject([{
+      source: 'jsx',
+      severity: 'warning',
+      filename,
+      message: expect.stringContaining('v-model:foo={foo} v-model:bar={bar}'),
+      loc: { start: { offset: source.indexOf('v-models') }, end: { offset: source.indexOf('v-models') + 'v-models'.length } },
+    }])
+    expect(warnings.filter(message => message.includes('v-models'))).toEqual(diagnostics?.map(item => item.message))
+    expect(result.script).not.toMatch(/onUpdate:(foo|bar)/)
+    expect(result.meta?.jsxDynamicIslands).toEqual([])
+  })
+
+  it('reports each original v-models location once when expanding a shared JSX factory twice', async () => {
+    const shared = `export const panel = value => <Panel v-models={[[value, 'foo']]} />`
+    const source = `import { panel } from './shared.tsx'
+export default { render() { return <view>{panel(foo)}{panel(bar)}<Panel v-models={[[bar, 'bar']]} /></view> } }`
+    const result = await compileJsxFile(source, '/project/src/page.tsx', { jsx: { readFile: () => shared } })
+    const diagnostics = result.diagnostics?.filter(item => item.message.includes('v-models'))
+    expect(diagnostics?.map(item => item.loc?.start.offset).sort()).toEqual([
+      source.indexOf('v-models'),
+      shared.indexOf('v-models'),
+    ].sort())
+  })
+
+  it('keeps named models dynamic without treating text or other directives as legacy models', async () => {
+    const source = `let foo = 1, bar = 2
+export default { render() { return <view>
+  <text v-custom={foo}>v-models</text>
+  <Panel v-model:foo={foo} v-model:bar={bar} />
+</view> } }`
+    const result = await compileJsxFile(source, '/project/src/named.tsx')
+    expect(result.template).toContain('data-wv-jsx-island')
+    expect(result.script).toContain('onUpdate:foo')
+    expect(result.script).toContain('onUpdate:bar')
+    expect(result.diagnostics?.some(item => item.message.includes('v-custom'))).toBe(true)
+    expect(result.diagnostics?.some(item => item.message.includes('v-models'))).toBe(false)
+  })
+
   it('includes resolver-cycle warnings in JSX diagnostics', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'wevu-jsx-warning-cycle-'))
     const entry = path.join(root, 'page.tsx')

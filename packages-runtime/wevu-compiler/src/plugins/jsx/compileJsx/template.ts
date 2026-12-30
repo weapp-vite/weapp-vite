@@ -8,6 +8,7 @@ import { createBindingManifest } from '../../vue/compiler/template/bindingManife
 import { formatWxml } from '../../vue/compiler/template/format'
 import { getMiniProgramTemplatePlatform } from '../../vue/compiler/template/platforms'
 import * as analysis from './analysis'
+import { warnUnsupportedJsxModels } from './diagnostics'
 import { createJsxModuleResolver } from './moduleResolver'
 import { compileRenderableExpression, renderDynamicIslandSupportTemplate } from './render'
 
@@ -64,7 +65,7 @@ function collectImportedBindings(ast: File, context: JsxCompileContext) {
   }
 }
 
-export function compileJsxTemplate(source: string, filename: string, options?: CompileVueFileOptions) {
+function prepareJsxTemplate(source: string, filename: string, options?: CompileVueFileOptions) {
   const ast = babelParse(source, {
     ...BABEL_TS_MODULE_PARSER_OPTIONS,
     sourceFilename: filename,
@@ -75,6 +76,19 @@ export function compileJsxTemplate(source: string, filename: string, options?: C
   context.moduleResolver = createJsxModuleResolver(context.warnings, options?.jsx?.readFile)
   collectImportedBindings(ast, context)
 
+  // 在模板提取前检查整份脚本，覆盖独立导出的 JSX 和动态岛内部的属性。
+  if (source.includes('v-models')) {
+    t.traverseFast(ast, (node) => {
+      if (t.isJSXAttribute(node) && t.isJSXIdentifier(node.name, { name: 'v-models' })) {
+        warnUnsupportedJsxModels(context, node.name)
+      }
+    })
+  }
+  return { ast, context, moduleResolver: context.moduleResolver }
+}
+
+export function compileJsxTemplate(source: string, filename: string, options?: CompileVueFileOptions) {
+  const { ast, context } = prepareJsxTemplate(source, filename, options)
   const { renderExpression } = analysis.analyzeJsxAst(ast, context)
   if (!renderExpression) {
     context.warnings = context.warnings.map(message => (
@@ -120,16 +134,8 @@ export function collectJsxAutoComponents(source: string, filename: string, optio
  * 单次解析同时编译模板和收集自动组件上下文，避免重复 babelParse 和 traverse。
  */
 export function compileJsxTemplateAndCollectComponents(source: string, filename: string, options?: CompileVueFileOptions) {
-  const ast = babelParse(source, {
-    ...BABEL_TS_MODULE_PARSER_OPTIONS,
-    sourceFilename: filename,
-  }) as File
-  const context = createJsxCompileContext(options)
-  context.filename = filename
-  context.bindingManifest.sourceFile = options?.bindingManifestSourceFile ?? filename
-  context.moduleResolver = createJsxModuleResolver(context.warnings, options?.jsx?.readFile)
-  collectImportedBindings(ast, context)
-
+  const { ast, context, moduleResolver } = prepareJsxTemplate(source, filename, options)
+  const scriptWarningCount = context.warnings.length
   const { renderExpression, autoComponentContext } = analysis.analyzeJsxAst(ast, context)
 
   let template: string | undefined
@@ -152,6 +158,7 @@ export function compileJsxTemplateAndCollectComponents(source: string, filename:
 
   return {
     template,
+    scriptWarningCount,
     warnings: context.warnings,
     warningDiagnostics: context.warningDiagnostics,
     bindingManifest: context.bindingManifest,
@@ -159,6 +166,6 @@ export function compileJsxTemplateAndCollectComponents(source: string, filename:
     classStyleBindings: context.classStyleBindings,
     autoComponentContext,
     dynamicIslands: context.dynamicIslands,
-    dependencies: context.moduleResolver.getDependencies(),
+    dependencies: moduleResolver.getDependencies(),
   }
 }

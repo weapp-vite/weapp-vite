@@ -29,7 +29,7 @@ import {
 } from './ast'
 import { compileJsxAttributes, extractJsxKeyExpression, isStaticClassStyleExpression, readJsxAttributeExpression } from './attributes'
 import { recordJsxBinding } from './bindingManifest'
-import { collectJsxDirectives } from './directives'
+import { collectJsxDirectives, recordDynamicJsxDirective } from './directives'
 import { compileJsxTeleport } from './teleport'
 
 type JSXChild = JSXText | JSXExpressionContainer | JSXSpreadChild | JSXElement | JSXFragment
@@ -485,12 +485,7 @@ function compileJsxElement(node: JSXElement, context: JsxCompileContext): string
     return registerDynamicIsland(node as unknown as Expression, context, 'closure')
   }
   const directives = collectJsxDirectives(node)
-  if (directives.has('v-for') || directives.has('v-slots') || directives.has('v-model') || directives.has('v-models')) {
-    const directive = ['v-for', 'v-slots', 'v-model', 'v-models'].find(name => directives.has(name))!
-    if (directive === 'v-model' || directive === 'v-models') {
-      context.bindingManifest.features.model = true
-    }
-    context.warnings.push(`JSX ${directive} 无法直接映射当前静态 WXML，已生成 dynamic island。`)
+  if (recordDynamicJsxDirective(directives, context)) {
     return registerDynamicIsland(node as unknown as Expression, context, 'closure')
   }
   const attrs = compileJsxAttributes(node.openingElement.attributes, context, { isComponent, tagName: tag })

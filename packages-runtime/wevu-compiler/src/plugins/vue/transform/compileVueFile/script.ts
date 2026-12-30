@@ -373,14 +373,25 @@ export async function compileScriptPhase(
       )
       scriptCode = prepared.code
       scriptMap = composeSourceMaps(prepared.map, scriptMap)
-      if (reportJsxWarnings && jsxTemplate.warnings.length) {
-        jsxDiagnostics = createJsxDiagnostics(jsxTemplate.warnings, filename, jsxTemplate.warningDiagnostics)
-        reportJsxDiagnostics(jsxDiagnostics, options?.warn)
+      // 使用 SFC 模板时不报告缺少 render 等模板提取提示，但仍需报告脚本语法迁移。
+      if (!reportJsxWarnings) {
+        jsxTemplate.warnings.length = jsxTemplate.scriptWarningCount
+        for (const index of jsxTemplate.warningDiagnostics.keys()) {
+          if (index >= jsxTemplate.scriptWarningCount) {
+            jsxTemplate.warningDiagnostics.delete(index)
+          }
+        }
       }
     }
-    const jsxTransformed = isJsxScript
-      ? (await import('../../../jsx/vueJsxTransform')).transformVueJsxScript(scriptCode, filename, options?.sourceMap !== false)
+    const jsxTransformed = jsxTemplate
+      ? (await import('../../../jsx/vueJsxTransform')).transformVueJsxScript(scriptCode, filename, options?.sourceMap !== false, {
+          warn: message => jsxTemplate.warnings.push(message),
+        })
       : { code: scriptCode, map: null }
+    if (jsxTemplate?.warnings.length) {
+      jsxDiagnostics = createJsxDiagnostics(jsxTemplate.warnings, filename, jsxTemplate.warningDiagnostics)
+      reportJsxDiagnostics(jsxDiagnostics, options?.warn)
+    }
     const bindingManifest = jsxTemplate?.template
       ? jsxTemplate.bindingManifest
       : templateCompiled?.bindingManifest

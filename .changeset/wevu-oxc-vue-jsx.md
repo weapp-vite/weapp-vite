@@ -5,4 +5,4 @@
 'create-weapp-vite': patch
 ---
 
-perf(compiler): 使用 Oxc 转换 Vue JSX 和 TSX，减少独立脚本和单文件组件编译时的重复处理，保留小程序动态节点、指令和插槽语义，修复状态保持热更新后点击动态节点时显示旧值的问题。
+perf(compiler): 使用 `@vue-jsx/compiler` 转换 JSX/TSX 和 Vue 单文件组件的动态节点，修复状态保持热更新后点击动态节点时显示旧值的问题。旧版 `v-models` 不再生成双向绑定，编译时会提示改用多个具名 `v-model`。

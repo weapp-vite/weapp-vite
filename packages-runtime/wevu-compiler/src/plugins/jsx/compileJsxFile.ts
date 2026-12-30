@@ -170,7 +170,9 @@ export async function compileJsxFile(
   inputMap = composeSourceMaps(prepared.map, inputMap)
   // Oxc 原生绑定仅在 JSX 路径加载，普通 Vue 脚本不应触发它。
   const { transformVueJsxScript } = await import('./vueJsxTransform')
-  const vueJsxTransformed = transformVueJsxScript(prepared.code, filename, sourceMaps)
+  const vueJsxTransformed = transformVueJsxScript(prepared.code, filename, sourceMaps, {
+    warn: message => templateWarnings.push(message),
+  })
   const runtimeCapabilities = createWevuRuntimeCapabilityMetadataFromBindingManifest(bindingManifest)
   const transformedScript = transformScript(vueJsxTransformed.code, {
     skipComponentTransform: options?.skipComponentTransform ?? options?.isApp,

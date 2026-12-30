@@ -17,6 +17,8 @@ Wevu 提供五个 `jsxImportSource` 前缀。它们都是**纯类型入口**：�
 
 `compilerOptions.jsx` 必须保持为 `"preserve"`。TypeScript 完成类型检查后保留 JSX，由现有 Wevu 编译链继续处理；不要因为这些入口的名称而改用需要运行时工厂的 JSX 输出模式。
 
+Wevu 提取静态模板后，剩余 JSX 由 `@vue-jsx/compiler` 转换。一个组件需要多个双向绑定时，使用 `<Panel v-model:foo={foo} v-model:bar={bar} />`。旧版 Babel 的 `v-models` 写法会收到编译警告，不会生成对应的更新回调。
+
 更换这些前缀只改变类型归属，不改变编译器输出的 WXML、AXML 或 TTML，也不改变运行时渲染行为。
 
 ## 五个前缀

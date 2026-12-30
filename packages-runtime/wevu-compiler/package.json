@@ -74,6 +74,7 @@
   "dependencies": {
     "@jridgewell/remapping": "catalog:",
     "@jridgewell/trace-mapping": "catalog:",
+    "@vue-jsx/compiler": "catalog:",
     "@vue/compiler-core": "catalog:",
     "@vue/compiler-dom": "catalog:",
     "@vue/shared": "catalog:",
@@ -82,7 +83,6 @@
     "@weapp-vite/ast": "workspace:*",
     "@weapp-vite/wxml": "workspace:*",
     "comment-json": "catalog:",
-    "entities": "^9.0.0",
     "lru-cache": "catalog:",
     "magic-string": "catalog:",
     "merge": "catalog:",

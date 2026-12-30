@@ -1,15 +1,52 @@
+import type { NodePath } from '@weapp-vite/ast/babelTraverse'
 import type { TransformState } from './utils'
 import * as t from '@weapp-vite/ast/babelTypes'
-import { resolveWevuInternalImportModuleId, WE_VU_MODULE_ID, WE_VU_RUNTIME_APIS } from '../../../../constants'
+import { WE_VU_MODULE_ID, WE_VU_RUNTIME_APIS } from '../../../../constants'
 import { WE_VU_RUNTIME_CAPABILITY_INSTALLERS } from '../../../../runtimeCapabilities'
 import { ensureRuntimeImport } from '../scriptRuntimeImport'
 
+/** 只接管 Vue SFC 与 JSX 编译产物使用的运行时接口，不把整个 Vue 入口替换为 Wevu。 */
+const MOVED_VUE_RUNTIME_APIS = new Set([
+  'createCommentVNode',
+  'createSlots',
+  'createTextVNode',
+  'createVNode',
+  'Fragment',
+  'guardReactiveProps',
+  'isVNode',
+  'mergeModels',
+  'mergeProps',
+  'normalizeProps',
+  'normalizeStyle',
+  'renderList',
+  'renderSlot',
+  'resolveComponent',
+  'resolveDirective',
+  'toDisplayString',
+  'toHandlers',
+  'unref',
+  'useAttrs',
+  'useCssModule',
+  'useCssVars',
+  'useModel',
+  'useSlots',
+  'useTemplateRef',
+  'vModelCheckbox',
+  'vModelDynamic',
+  'vModelRadio',
+  'vModelSelect',
+  'vModelText',
+  'vShow',
+  'withDirectives',
+  'withKeys',
+  'withModifiers',
+])
+
 const INTERNAL_RUNTIME_VALUE_EXPORTS = new Set([
+  ...MOVED_VUE_RUNTIME_APIS,
   'addMutationRecorder',
   'batch',
   'computed',
-  'createTextVNode',
-  'createVNode',
   'createApp',
   'createWevuComponent',
   'createWevuScopedSlotComponent',
@@ -25,7 +62,6 @@ const INTERNAL_RUNTIME_VALUE_EXPORTS = new Set([
   'getCurrentScope',
   'getCurrentSetupContext',
   'getDeepWatchStrategy',
-  'Fragment',
   'getNavigationBarMetrics',
   'getReactiveVersion',
   'hasInjectionContext',
@@ -39,16 +75,14 @@ const INTERNAL_RUNTIME_VALUE_EXPORTS = new Set([
   'isRef',
   'isShallowReactive',
   'isShallowRef',
-  'isVNode',
   'markNoSetData',
   'markRaw',
-  'mergeModels',
-  'mergeProps',
   'mountRuntimeInstance',
   'nextTick',
   'normalizeClass',
   'normalizeJsxIsland',
-  'normalizeStyle',
+  'normalizeSlots',
+  'normalizeVNode',
   'onActivated',
   'onAddToFavorites',
   'onAttached',
@@ -88,8 +122,6 @@ const INTERNAL_RUNTIME_VALUE_EXPORTS = new Set([
   'provide',
   'provideGlobal',
   'reactive',
-  'resolveDirective',
-  'resolveComponent',
   'readonly',
   'ref',
   'registerApp',
@@ -120,14 +152,9 @@ const INTERNAL_RUNTIME_VALUE_EXPORTS = new Set([
   'toRef',
   'toRefs',
   'toValue',
-  'transformOn',
   'touchReactive',
   'traverse',
   'triggerRef',
-  'unref',
-  'useAttrs',
-  'useCssModule',
-  'useCssVars',
   'useAsyncDerivation',
   'useAsyncPullDownRefresh',
   'useBindModel',
@@ -138,7 +165,6 @@ const INTERNAL_RUNTIME_VALUE_EXPORTS = new Set([
   'useIntersectionObserver',
   'useLayoutBridge',
   'useLayoutHosts',
-  'useModel',
   'useNativeInstance',
   'useNativePageRouter',
   'useNativeRouter',
@@ -149,16 +175,8 @@ const INTERNAL_RUNTIME_VALUE_EXPORTS = new Set([
   'useScrollOffset',
   'useSelectorFields',
   'useSelectorQuery',
-  'useSlots',
-  'useTemplateRef',
   'useUpdatePerformanceListener',
   'version',
-  'vModelCheckbox',
-  'vModelRadio',
-  'vModelSelect',
-  'vModelText',
-  'vShow',
-  'withDirectives',
   'waitForLayoutHost',
   'watch',
   'watchEffect',
@@ -166,147 +184,52 @@ const INTERNAL_RUNTIME_VALUE_EXPORTS = new Set([
   'watchSyncEffect',
 ])
 
-function ensureInternalRuntimeImport(program: t.Program, importedName: string, localName = importedName) {
-  const runtimeImportPath = resolveWevuInternalImportModuleId(importedName)
-  let targetImport = program.body.find(
-    node => t.isImportDeclaration(node) && node.source.value === runtimeImportPath,
-  ) as t.ImportDeclaration | undefined
-
-  if (!targetImport) {
-    targetImport = t.importDeclaration([], t.stringLiteral(runtimeImportPath))
-    program.body.unshift(targetImport)
-  }
-
-  const hasSpecifier = targetImport.specifiers.some(
-    specifier =>
-      t.isImportSpecifier(specifier)
-      && t.isIdentifier(specifier.imported, { name: importedName })
-      && t.isIdentifier(specifier.local, { name: localName }),
-  )
-  if (!hasSpecifier) {
-    targetImport.specifiers.push(
-      t.importSpecifier(t.identifier(localName), t.identifier(importedName)),
-    )
-  }
-}
-
-function splitWevuNamedImportsToInternalRuntime(path: any, program: t.Program, state: TransformState) {
-  if (path.node.source.value !== WE_VU_MODULE_ID || path.node.importKind === 'type') {
-    return
-  }
-
-  const remaining = path.node.specifiers.filter((specifier: any) => {
-    if (!t.isImportSpecifier(specifier) || specifier.importKind === 'type' || !t.isIdentifier(specifier.imported) || !t.isIdentifier(specifier.local)) {
-      return true
-    }
-    const importedName = specifier.imported.name
-    if (!INTERNAL_RUNTIME_VALUE_EXPORTS.has(importedName)) {
-      return true
-    }
-    ensureInternalRuntimeImport(program, importedName, specifier.local.name)
-    state.transformed = true
-    return false
-  })
-
-  if (remaining.length === 0) {
-    path.remove()
-    return
-  }
-
-  if (remaining.length !== path.node.specifiers.length) {
-    path.node.specifiers = remaining
-  }
-}
-
 export function createImportVisitors(program: t.Program, state: TransformState) {
   return {
-    ImportDeclaration(path: any) {
-      // 移除 defineComponent 的导入，同时记录本地别名
-      if (path.node.source.value === 'vue') {
-        const movedVueRuntimeAPIs = new Set([
-          'createTextVNode',
-          'createVNode',
-          'Fragment',
-          'isVNode',
-          'mergeProps',
-          'resolveComponent',
-          'resolveDirective',
-          'unref',
-          'useAttrs',
-          'useCssModule',
-          'useCssVars',
-          'useSlots',
-          'useModel',
-          'mergeModels',
-          'useTemplateRef',
-          'vModelCheckbox',
-          'vModelRadio',
-          'vModelSelect',
-          'vModelText',
-          'vShow',
-          'withDirectives',
-        ])
-
-        // 将 Vue SFC 编译产物中的部分 Vue runtime API 迁移到 wevu：
-        // - defineSlots() => useSlots()
-        // - defineModel() => useModel()/mergeModels()
-        // - CSS v-bind() => useCssVars()/unref()
-        // - useAttrs()/useSlots()（用户手动导入）
-        const movedSpecifiers: Array<{ importedName: string, localName: string }> = []
-
-        const remaining = path.node.specifiers.filter((specifier: t.ImportSpecifier | t.ImportDefaultSpecifier | t.ImportNamespaceSpecifier) => {
-          if (t.isImportSpecifier(specifier) && specifier.imported.type === 'Identifier' && specifier.imported.name === WE_VU_RUNTIME_APIS.defineComponent) {
-            state.defineComponentAliases.add(specifier.local.name)
-            state.transformed = true
-            return false
-          }
-
-          if (t.isImportSpecifier(specifier) && t.isIdentifier(specifier.imported)) {
-            const importedName = specifier.imported.name
-            if (movedVueRuntimeAPIs.has(importedName) && t.isIdentifier(specifier.local)) {
-              movedSpecifiers.push({ importedName, localName: specifier.local.name })
-              state.transformed = true
-              return false
-            }
-          }
-          return true
-        })
-
-        if (movedSpecifiers.length) {
-          for (const { importedName, localName } of movedSpecifiers) {
-            ensureRuntimeImport(program, importedName, localName)
-          }
-        }
-
-        if (remaining.length === 0) {
-          path.remove()
-          return
-        }
-        path.node.specifiers = remaining
-      }
-
-      // 剔除 type-only 导入
-      if (path.node.importKind === 'type') {
+    ImportDeclaration(path: NodePath<t.ImportDeclaration>) {
+      const { node } = path
+      if (node.importKind === 'type') {
         state.transformed = true
         path.remove()
         return
       }
-      const kept = path.node.specifiers.filter((specifier: any) => {
-        if ('importKind' in specifier && specifier.importKind === 'type') {
+
+      const source = node.source.value
+      const runtimeAPIs = source === 'vue'
+        ? MOVED_VUE_RUNTIME_APIS
+        : source === WE_VU_MODULE_ID ? INTERNAL_RUNTIME_VALUE_EXPORTS : undefined
+
+      const remaining = node.specifiers.filter((specifier) => {
+        if (!t.isImportSpecifier(specifier)) {
+          return true
+        }
+        if (specifier.importKind === 'type') {
           state.transformed = true
           return false
         }
-        return true
-      })
-      if (kept.length !== path.node.specifiers.length) {
-        if (kept.length === 0) {
-          path.remove()
-          return
+        if (!runtimeAPIs || !t.isIdentifier(specifier.imported)) {
+          return true
         }
-        path.node.specifiers = kept
-      }
+        const name = specifier.imported.name
+        if (source === 'vue' && name === WE_VU_RUNTIME_APIS.defineComponent) {
+          state.defineComponentAliases.add(specifier.local.name)
+        }
+        else if (runtimeAPIs.has(name)) {
+          ensureRuntimeImport(program, name, specifier.local.name)
+        }
+        else {
+          return true
+        }
+        state.transformed = true
+        return false
+      })
 
-      splitWevuNamedImportsToInternalRuntime(path, program, state)
+      if (!remaining.length && (runtimeAPIs || node.specifiers.length)) {
+        path.remove()
+      }
+      else if (remaining.length !== node.specifiers.length) {
+        node.specifiers = remaining
+      }
     },
   }
 }

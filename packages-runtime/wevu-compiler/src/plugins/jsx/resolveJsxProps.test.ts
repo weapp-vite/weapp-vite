@@ -17,7 +17,7 @@ describe('resolveType for functional JSX components', () => {
     `)
     expect(code).toMatch(/label:\s*\{\s*type:\s*String,\s*required:\s*true/)
     expect(code).not.toMatch(/hidden:\s*\{/)
-    expect(code).toContain(`name: 'Card'`)
+    expect(code).toMatch(/name:\s*['"]Card['"]/)
     expect(code).toContain('props: LocalProps')
   })
 
@@ -27,7 +27,7 @@ describe('resolveType for functional JSX components', () => {
       const A = defineComponent((p: { title: string }) => <view />, { props: ['title'] })
       const B = defineComponent(function (p: { size?: number } = { size: 3 }) { return <view /> }, options)
     `)
-    expect(code).toContain(`props: ['title']`)
+    expect(code).toMatch(/props:\s*\[['"]title['"]\]/)
     expect(code).not.toMatch(/title:\s*\{/)
     expect(code).toMatch(/size:\s*\{\s*type:\s*Number,\s*required:\s*false,\s*default:\s*3\s*\}[\s\S]*\.\.\.\(?options/)
   })
@@ -38,7 +38,7 @@ describe('resolveType for functional JSX components', () => {
       export const el = <Panel v-slots={{ header: defineComponent((p: { title: string }) => <text>{p.title}</text>) }} title={x} />
     `)
     expect(parseSync('card.ts', code).errors).toEqual([])
-    expect(code).toMatch(/header: defineComponent[\s\S]*props:\s*\{[\s\S]*title:\s*\{ type: String/)
+    expect(code).toMatch(/header:\s*defineComponent[\s\S]*props:\s*\{[\s\S]*title:\s*\{\s*type: String/)
   })
 
   it('reports unresolved types against the original TSX source', () => {

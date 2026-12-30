@@ -80,9 +80,9 @@ const value = ref(1)
 
   it('moves Vue JSX helper imports to the Wevu runtime adapter', () => {
     const ast = parseJsLike(`
-import { transformOn } from 'wevu'
-import { resolveComponent } from 'vue'
-const props = transformOn({ tap })
+import { normalizeVNode as child, normalizeSlots as slots, normalizeClass as cls } from 'wevu'
+import { resolveComponent, normalizeStyle as style, normalizeProps, guardReactiveProps, createCommentVNode, toDisplayString, toHandlers, vModelDynamic, type createVNode as NodeFactory } from 'vue'
+const props = normalizeProps(guardReactiveProps(toHandlers({ tap })))
 const Panel = resolveComponent('Panel')
     `.trim())
 
@@ -97,8 +97,13 @@ const Panel = resolveComponent('Panel')
     const code = generate(ast).code
 
     expect(code).toContain('virtual:weapp-vite/runtime')
-    expect(code).toContain('transformOn')
+    expect(code).toContain('toHandlers')
     expect(code).toContain('resolveComponent')
+    expect(code).toContain('normalizeVNode as child')
+    expect(code).toContain('normalizeSlots as slots')
+    expect(code).toContain('import { normalizeClass as cls, normalizeStyle as style } from "virtual:weapp-vite/runtime/template"')
+    expect(code).toContain('vModelDynamic')
+    expect(code).not.toContain('NodeFactory')
     expect(code).not.toContain(`from 'wevu'`)
     expect(code).not.toContain(`from 'vue'`)
   })

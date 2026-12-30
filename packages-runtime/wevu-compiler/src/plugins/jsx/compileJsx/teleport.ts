@@ -9,7 +9,7 @@ import { normalizeInterpolationExpression, renderMustache } from './ast'
 import { compileJsxAttributes, readJsxAttributeExpression } from './attributes'
 import { recordJsxBinding } from './bindingManifest'
 import { addJsxDiagnostic } from './diagnostics'
-import { collectJsxDirectives } from './directives'
+import { collectJsxDirectives, recordDynamicJsxDirective } from './directives'
 
 const ROOT_PORTAL_TAG = 'root-portal'
 const TELEPORT_REMOVED_ATTRIBUTES = new Set(['to', 'defer', 'disabled', 'key'])
@@ -109,12 +109,7 @@ export function compileJsxTeleport(
     return wrapIf(compileJsxChildren(node.children, context))
   }
 
-  const dynamicDirective = ['v-for', 'v-slots', 'v-model', 'v-models'].find(name => directives.has(name))
-  if (dynamicDirective) {
-    if (dynamicDirective === 'v-model' || dynamicDirective === 'v-models') {
-      context.bindingManifest.features.model = true
-    }
-    context.warnings.push(`JSX ${dynamicDirective} 无法直接映射当前静态 WXML，已生成 dynamic island。`)
+  if (recordDynamicJsxDirective(directives, context)) {
     return registerDynamicIsland(node as unknown as Expression, context, 'closure')
   }
 

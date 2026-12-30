@@ -3,7 +3,10 @@ import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping'
 import * as fc from 'fast-check'
 import { parseSync } from 'oxc-parser'
 import { describe, expect, it } from 'vitest'
-import * as runtime from '../../../../wevu/src/runtime/jsxIsland'
+import * as runtime from '../../../../wevu/src/internal-runtime'
+import { getCurrentSetupContext, setCurrentSetupContext } from '../../../../wevu/src/runtime/hooks'
+import { runJsxIslandHandler } from '../../../../wevu/src/runtime/jsxIsland'
+import * as template from '../../../../wevu/src/runtime/template'
 import { compileJsxFile } from './compileJsxFile'
 import { UPSTREAM_COMPATIBILITY_CASES } from './upstreamCompatibility'
 import { transformVueJsxScript } from './vueJsxTransform'
@@ -18,12 +21,14 @@ async function evaluateJsx(source: string) {
     if (node.type !== 'ImportDeclaration') {
       break
     }
-    expect(node.source.value).toBe('virtual:weapp-vite/runtime')
+    const helpers = node.source.value === 'virtual:weapp-vite/runtime/template' ? template : runtime
+    expect(node.source.value).toMatch(/^virtual:weapp-vite\/runtime(?:\/template)?$/)
     for (const spec of node.specifiers) {
       if (spec.type !== 'ImportSpecifier' || spec.imported.type !== 'Identifier') {
         throw new Error('Unexpected JSX import')
       }
-      globals[spec.local.name] = runtime[spec.imported.name as keyof typeof runtime]
+      expect(helpers).toHaveProperty(spec.imported.name)
+      globals[spec.local.name] = Reflect.get(helpers, spec.imported.name)
     }
     start = node.end
   }
@@ -31,16 +36,13 @@ async function evaluateJsx(source: string) {
 }
 
 describe('transformVueJsxScript', () => {
-  it('transforms JSX into Vue vnode and text helpers', () => {
-    const result = transformVueJsxScript(
-      'export const fragment = <view class="card">hello</view>',
-      '/project/src/shared.tsx',
-      false,
-    )
-
-    expect(result.code).not.toContain('<view')
-    expect(result.code).toContain('createVNode')
-    expect(result.code).toContain('createTextVNode')
+  it('renders native text with the Wevu runtime instead of importing Vue DOM', async () => {
+    const view = await evaluateJsx('const fragment = <view class="card">hello</view>; fragment')
+    expect(runtime.normalizeJsxIsland.call({}, view, 'i0', template)).toMatchObject({
+      tag: 'view',
+      props: { class: 'card' },
+      children: [{ kind: 'text', text: 'hello' }],
+    })
   })
 
   it.each(UPSTREAM_COMPATIBILITY_CASES)(
@@ -146,7 +148,7 @@ describe('transformVueJsxScript', () => {
     const snapshot = await evaluateJsx(`
       let foo = 1, bar = 2, calls = 0
       function slots() { calls++; return { default: () => foo + bar } }
-      function render() { return <Card v-models={[[foo, 'foo'], [bar, 'bar']]}>{slots()}</Card> }
+      function render() { return <Card v-model:foo={foo} v-model:bar={bar}>{slots()}</Card> }
       const Card = () => null
       const node = render()
       node.props['onUpdate:foo'](3)
@@ -154,6 +156,136 @@ describe('transformVueJsxScript', () => {
       ;[node.type === Card, node.children.default(), calls, (<Unknown />).type]
     `)
     expect(snapshot).toEqual([true, 7, 1, 'Unknown'])
+  })
+
+  it('keeps spread order and user helper names in nested scripts and computed model targets', async () => {
+    const result = await evaluateJsx(`
+      const _createVNode = 'user', _normalizeVNode = 'text'
+      let $event = 'count'
+      const state = { count: 0 }
+      const Card = () => null
+      function render(_createVNode) {
+        const nodes = new Set(['first', 'second'])
+        return <view>{_createVNode}{...nodes}<Card v-model:count={state[$event]} /></view>
+      }
+      const view = render(_normalizeVNode)
+      view.children[3].props['onUpdate:count'](9)
+      ;[view.type, ...view.children.slice(0, 3), state.count, _createVNode, '$event']
+    `)
+    expect(result).toEqual(['view', 'text', 'first', 'second', 9, 'user', '$event'])
+  })
+
+  it('keeps control flow and unbound components independent of a fragment alias', async () => {
+    const result = await evaluateJsx(`
+      const _Fragment = 'user'
+      const _withCtx = () => 'user context'
+      const element = <><Unknown title={_Fragment}>{_withCtx()}</Unknown></>
+      ;[element.type, element.children[0].type, element.children[0].props.title, element.children[0].children.default()[0]]
+    `)
+    expect(result).toEqual([runtime.Fragment, 'Unknown', 'user', 'user context'])
+  })
+
+  it('preserves private props and live slot references that collide with helper names', async () => {
+    const result = await evaluateJsx(`
+      let _createVNode = 'initial'
+      const panel = <Panel _createVNode="private" user_name={_createVNode}>{_createVNode}</Panel>
+      _createVNode = 'latest'
+      ;[panel.props, panel.children.default()[0]]
+    `)
+    expect(result).toEqual([{ _createVNode: 'private', user_name: 'initial' }, 'latest'])
+  })
+
+  it('keeps camel-case directives, compact returns and nested native model events', async () => {
+    const result = await evaluateJsx(`
+      let value = 'before'
+      function render(show) { return<input vIf={show} vModel:query={value}/> }
+      const parent = <view><input v-model:query={value}/></view>
+      parent.children[0].props.onInput({ detail: { value: 'after' } })
+      ;[render(false), render(true).props.value, (<view vShow={false}/>).props.hidden]
+    `)
+    expect(result).toEqual([null, 'after', true])
+  })
+
+  it('keeps adjacent branches and updates each named native model without swallowing invalid inputs', async () => {
+    const render = await evaluateJsx(`
+      let foo = 1, bar = 2
+      function render(editing) {
+        return <view><input v-if={editing} v-model:foo={foo} v-model:bar={bar}/><text v-else>readonly</text></view>
+      }
+      render
+    `)
+    expect(render(false).children[0].type).toBe('text')
+    render(true).children[0].props.onInput({ detail: { value: 'next' } })
+    expect(render(true).children[0].props).toMatchObject({ foo: 'next', bar: 'next' })
+    expect(() => transformVueJsxScript('const v=<input type="file" v-model:name={x}/>', 'file.tsx')).toThrow(/file inputs/)
+  })
+
+  it('runs upstream lists, dynamic slots, event objects and modifiers without importing Vue DOM', async () => {
+    const snapshot = await evaluateJsx(`
+      const log = [], list = ['a', 'b'], ready = true
+      const node = <view v-for={(item, i) in list}>{item}{i}</view>
+      const panel = <Panel><template v-if={ready} v-slot:title>{list[0]}</template></Panel>
+      const tap = () => log.push('tap')
+      const button = <button v-on:tap_stop={tap}/>
+      button.props.onTap({ stopPropagation: () => log.push('stop') })
+      const input = <input onKeyup_enter={tap}/>
+      input.props.onKeyup({ key: 'Escape' })
+      input.props.onKeyup({ key: 'Enter' })
+      const handlers = { tap }
+      const view = <view v-on={handlers}/>
+      view.props.onTap()
+      ;[node.children.map(item => item.children), panel.children.title()[0], log]
+    `)
+    expect(snapshot).toEqual([[['a', 0], ['b', 1]], 'a', ['stop', 'tap', 'tap', 'tap']])
+  })
+
+  it('uses Vue text conversion rather than dropping false, true or null interpolations', async () => {
+    const values = await evaluateJsx(`
+      const values = [false, true, null, 0]
+      values.map(value => (<text v-text={value}/>).children[0])
+    `)
+    expect(values).toEqual(['false', 'true', '', '0'])
+  })
+
+  it('renders scoped slot content and fallback through the Wevu setup context', async () => {
+    const render = await evaluateJsx(`const render = () => <slot name="header" title="current">fallback</slot>; render`)
+    const previous = getCurrentSetupContext()
+    try {
+      setCurrentSetupContext({ slots: { header: ({ title }: { title: string }) => [title] } })
+      expect(render()).toEqual(['current'])
+      setCurrentSetupContext({ slots: {} })
+      expect(render()).toEqual(['fallback'])
+    }
+    finally {
+      setCurrentSetupContext(previous)
+    }
+  })
+
+  it('retains sole spread children and ignores non-slot objects during slot inference', async () => {
+    const snapshot = await evaluateJsx(`
+      const items = new Set(['first','last'])
+      const when = new Date(0)
+      const body = <view>{...items}</view>
+      const card = <Card>{when}</Card>
+      ;[body.children, card.children.default()[0] === when]
+    `)
+    expect(snapshot).toEqual([['first', 'last'], true])
+  })
+
+  it('keeps literal $event props, lowercase lexical components and hyphenated tags distinct', async () => {
+    const snapshot = await evaluateJsx(`
+      let $event = 1
+      const local = () => null
+      const node = <local $event="literal" v-model={$event}/>
+      node.props['onUpdate:modelValue'](2)
+      ;[node.type === local, node.props.$event, $event, (<User-card/>).type]
+    `)
+    expect(snapshot).toEqual([true, 'literal', 2, 'User-card'])
+  })
+
+  it('reports native compile errors against the real virtual input without exposing adapter offsets', () => {
+    const source = 'const node = <Panel v-model={a + 1}/>'
+    expect(() => transformVueJsxScript(source, 'page.vue?lang.tsx', false)).toThrow(`page.vue?lang.tsx:1:${source.indexOf('{') + 1} v-model`)
   })
 
   it('preserves source positions inside nested JSX through both script stages', async () => {
@@ -217,9 +349,9 @@ export const render = () => <view>
     `)
     const target = {}
     const island = runtime.normalizeJsxIsland.call(target, vnode, 'input', { normalizeClass: String, normalizeStyle: String })!
-    expect(island.props).toEqual({ query: 'first' })
+    expect(island.props).toEqual({ query: 'first', value: 'first' })
     for (const name of ['tap', 'input']) {
-      runtime.runJsxIslandHandler(target, {
+      runJsxIslandHandler(target, {
         currentTarget: { dataset: { wvJsxHandler: island.events![name] } },
         detail: { value: 'second' },
       })
@@ -233,7 +365,7 @@ export const render = () => <view>
       const node = <view class="a" class="b" style={{ color: 'red' }} style={{ top: 1 }} id="first" id="second" />
       node.props
     `)
-    expect(result).toEqual({ class: ['a', 'b'], style: [{ color: 'red' }, { top: 1 }], id: 'first' })
+    expect(result).toEqual({ class: 'a b', style: 'color:red;top:1', id: 'first' })
   })
 
   it('keeps TS model targets writable and avoids shadowing their bindings', async () => {
@@ -254,27 +386,27 @@ export const render = () => <view>
       '/project/src/options.tsx',
       false,
     )
-    expect(result.code).toContain('transformOn')
+    expect(result.code).toContain('toHandlers')
     expect(result.code).toContain('default:')
   })
 
-  it('supports the upstream optimize and mergeProps options', () => {
+  it('delegates prop merging to the upstream VDOM backend without browser block helpers', () => {
     const optimized = transformVueJsxScript(
       'export const render = props => <Panel class="base" {...props} />',
       '/project/src/optimized.tsx',
       false,
     )
     expect(optimized.code).toContain('mergeProps')
-    expect(optimized.code).toMatch(/createVNode\([\s\S]*,\s*16\)/)
+    expect(optimized.code).not.toMatch(/openBlock|createBlock|createVNodeCache/)
 
     const unmerged = transformVueJsxScript(
       'export const render = props => <Panel class="base" {...props} />',
       '/project/src/unmerged.tsx',
       false,
-      { mergeProps: false, optimize: false },
+      { mergeProps: false },
     )
     expect(unmerged.code).not.toContain('mergeProps')
-    expect(unmerged.code).toContain('...props')
+    expect(unmerged.code).toContain('Object.assign')
   })
 
   it('supports disabling object slot inference while retaining v-slots', () => {
@@ -283,7 +415,7 @@ export const render = () => <view>
       '/project/src/object-slots.tsx',
       false,
     )
-    expect(inferred.code).toContain('isSlot')
+    expect(inferred.code).toContain('normalizeSlots')
 
     const disabled = transformVueJsxScript(
       'export const render = slots => <Panel>{slots}</Panel>',
@@ -291,7 +423,7 @@ export const render = () => <view>
       false,
       { enableObjectSlots: false },
     )
-    expect(disabled.code).not.toContain('isSlot')
+    expect(disabled.code).not.toContain('normalizeSlots')
 
     const explicit = transformVueJsxScript(
       'export const render = slots => <Panel v-slots={slots} />',

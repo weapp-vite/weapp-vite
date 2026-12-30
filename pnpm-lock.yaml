@@ -300,6 +300,9 @@ catalogs:
     '@vitejs/plugin-vue':
       specifier: ^6.1.2
       version: 6.1.2
+    '@vue-jsx/compiler':
+      specifier: 3.3.0-rc.8
+      version: 3.3.0-rc.8
     '@vue/compiler-core':
       specifier: ^3.5.48
       version: 3.5.48
@@ -3035,6 +3038,9 @@ importers:
       '@vue/runtime-core':
         specifier: 'catalog:'
         version: 3.5.48
+      '@vue/shared':
+        specifier: 'catalog:'
+        version: 3.5.48
       '@weapp-core/constants':
         specifier: workspace:*
         version: link:../../@weapp-core/constants
@@ -3078,6 +3084,9 @@ importers:
       '@jridgewell/trace-mapping':
         specifier: 'catalog:'
         version: 0.3.31
+      '@vue-jsx/compiler':
+        specifier: 'catalog:'
+        version: 3.3.0-rc.8
       '@vue/compiler-core':
         specifier: 'catalog:'
         version: 3.5.48
@@ -3102,9 +3111,6 @@ importers:
       comment-json:
         specifier: 'catalog:'
         version: 5.0.0
-      entities:
-        specifier: ^9.0.0
-        version: 9.0.0
       lru-cache:
         specifier: 'catalog:'
         version: 11.6.6
@@ -11065,6 +11071,78 @@ packages:
   '@vscode/test-electron@4.0.0':
     resolution: {integrity: sha512-J4g9QMPjnwC/CcM1d2c1EmM0Lb05dfiT1hQHiNijmvBVaG71CPecZGOG+yeulPKgDDD8GL4L68Gg0LrlyO4eWw==}
     engines: {node: '>=24.5'}
+
+  '@vue-jsx/compiler-android-arm-eabi@3.3.0-rc.8':
+    resolution: {integrity: sha512-dQLDgN2OvgfOdIn4Nh1pUMuTPUL/NQE3EuoqfsgaJMPCq3R01VHTGMDobQ6u9kXKM5KBZNW57ANGnRK6YeA1+w==}
+    cpu: [arm]
+    os: [android]
+
+  '@vue-jsx/compiler-android-arm64@3.3.0-rc.8':
+    resolution: {integrity: sha512-J3aGB01s8vjG0/Eq0M/d0SPUxqYidWStytLKYzNkzSqQ6ojMak/LBuEvQYKLv6jEieD1gUkMHOxWMx2NBxfy6g==}
+    cpu: [arm64]
+    os: [android]
+
+  '@vue-jsx/compiler-darwin-arm64@3.3.0-rc.8':
+    resolution: {integrity: sha512-hkZWFBufkiOfhMv2NtEj6xEVd4ffSdLK0nSttvauzL1VfYx0n8Zn1gW2FNQk9AzRGaroA9fpkDQELHE5lGHeOA==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@vue-jsx/compiler-darwin-x64@3.3.0-rc.8':
+    resolution: {integrity: sha512-QALjifjoTJF9yfXlO7Kw4vwureIzPO7DlpsyIuoF2TgawY5ihCS7Jt6mbcvchupowjBgo9iY0j5pDaCFxK7Vjw==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@vue-jsx/compiler-linux-arm-gnueabihf@3.3.0-rc.8':
+    resolution: {integrity: sha512-h5hWtGuraFdx/MPctvnYbavAHtdv3Pn//CVf8B1R3H+wu3XUIfHwFLdd62Z2zqPeeiN4vLnsFt4D7XzCTe3lkg==}
+    cpu: [arm]
+    os: [linux]
+
+  '@vue-jsx/compiler-linux-arm64-gnu@3.3.0-rc.8':
+    resolution: {integrity: sha512-aOEWgIOK3h95Hv8/F60/yZNbmxvvSAK4gUfkwcg0W4oLZT628+fQihJZS1IO+TrbGt39eC+sEgj3zYE52+J+WA==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@vue-jsx/compiler-linux-arm64-musl@3.3.0-rc.8':
+    resolution: {integrity: sha512-PWCbflATAhGRBd4NhGaPqoQza98xxADD3ZZOOaROpvDm75pJ0eRzVF+5qMPmzkAu5cjDT9w+P7CLe+3gMZFW+A==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@vue-jsx/compiler-linux-x64-gnu@3.3.0-rc.8':
+    resolution: {integrity: sha512-H2A4LcYWEVFgE+A0rgGMQLKqdYDlODRXXZ0+hG3WkKL0l0GAipxz6PFML7LRB6fBc1occHNLRvegiAPlz1/a5g==}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@vue-jsx/compiler-linux-x64-musl@3.3.0-rc.8':
+    resolution: {integrity: sha512-ov9gd+l2jCXau/C/ZlgweRF6CpJQDfMKlSt+lqazhYufddCW/1fzUGQQ0/2LIJNn8bp/C2jgjl8e3HeiLiNM6w==}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@vue-jsx/compiler-wasm32-wasi@3.3.0-rc.8':
+    resolution: {integrity: sha512-ro6sHfhvmVprX7r9yIqO3xPh1wSBchsxJBjQPYAj7cDbkDI7+0AMweUE8sdBsOQfGDSIJoSziAMfXvitcznbZQ==}
+    engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
+    cpu: [wasm32]
+
+  '@vue-jsx/compiler-win32-arm64-msvc@3.3.0-rc.8':
+    resolution: {integrity: sha512-JA9PSK7W2U48Jjvyx7El7pxgG5cW3g3iUmPuYsBZshBN6ul0uW4dZnXdh6Evp+WI/+G2EbB3hbpjw+k28tYGcw==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@vue-jsx/compiler-win32-ia32-msvc@3.3.0-rc.8':
+    resolution: {integrity: sha512-/uzqZA1F6nHdxaMrfDAK6yBMP8jq6YfrjFzWQQDdREly5nBlq7qE91vd28OEZ1TW11KYCvq76f6HuiaL4RmAIQ==}
+    cpu: [ia32]
+    os: [win32]
+
+  '@vue-jsx/compiler-win32-x64-msvc@3.3.0-rc.8':
+    resolution: {integrity: sha512-G0dahB11It6x/jzk9J5/8v96zypbQSSgU0618TROSQAxShYmhCkp5l9xvSsTdIZUz8DalK+puOdBfkeqNxmRQA==}
+    cpu: [x64]
+    os: [win32]
+
+  '@vue-jsx/compiler@3.3.0-rc.8':
+    resolution: {integrity: sha512-uSk87A5CADkGIlaWtiI/GT8LZgow6njdrE0/yF+QUIfs7Ee873CM5D2+xzM2SiljNakLKEEU0tHKShOlw8Jjdg==}
 
   '@vue/compiler-core@3.5.48':
     resolution: {integrity: sha512-CmXQCSb3UJMwFzkKU1fHj6q/Ab36BsNwfSmeHF1L1DRNVGwkzOhVoIFtNb3oro0E24OoZWKp2mAe/LYi3wPFjg==}
@@ -23775,6 +23853,65 @@ snapshots:
       jszip: 3.10.2
       ora: 8.2.0
       semver: 7.8.6
+
+  '@vue-jsx/compiler-android-arm-eabi@3.3.0-rc.8':
+    optional: true
+
+  '@vue-jsx/compiler-android-arm64@3.3.0-rc.8':
+    optional: true
+
+  '@vue-jsx/compiler-darwin-arm64@3.3.0-rc.8':
+    optional: true
+
+  '@vue-jsx/compiler-darwin-x64@3.3.0-rc.8':
+    optional: true
+
+  '@vue-jsx/compiler-linux-arm-gnueabihf@3.3.0-rc.8':
+    optional: true
+
+  '@vue-jsx/compiler-linux-arm64-gnu@3.3.0-rc.8':
+    optional: true
+
+  '@vue-jsx/compiler-linux-arm64-musl@3.3.0-rc.8':
+    optional: true
+
+  '@vue-jsx/compiler-linux-x64-gnu@3.3.0-rc.8':
+    optional: true
+
+  '@vue-jsx/compiler-linux-x64-musl@3.3.0-rc.8':
+    optional: true
+
+  '@vue-jsx/compiler-wasm32-wasi@3.3.0-rc.8':
+    dependencies:
+      '@emnapi/core': 2.0.0-beta.3
+      '@emnapi/runtime': 2.0.0-beta.3
+      '@napi-rs/wasm-runtime': 1.2.7(@emnapi/core@2.0.0-beta.3)(@emnapi/runtime@2.0.0-beta.3)
+    optional: true
+
+  '@vue-jsx/compiler-win32-arm64-msvc@3.3.0-rc.8':
+    optional: true
+
+  '@vue-jsx/compiler-win32-ia32-msvc@3.3.0-rc.8':
+    optional: true
+
+  '@vue-jsx/compiler-win32-x64-msvc@3.3.0-rc.8':
+    optional: true
+
+  '@vue-jsx/compiler@3.3.0-rc.8':
+    optionalDependencies:
+      '@vue-jsx/compiler-android-arm-eabi': 3.3.0-rc.8
+      '@vue-jsx/compiler-android-arm64': 3.3.0-rc.8
+      '@vue-jsx/compiler-darwin-arm64': 3.3.0-rc.8
+      '@vue-jsx/compiler-darwin-x64': 3.3.0-rc.8
+      '@vue-jsx/compiler-linux-arm-gnueabihf': 3.3.0-rc.8
+      '@vue-jsx/compiler-linux-arm64-gnu': 3.3.0-rc.8
+      '@vue-jsx/compiler-linux-arm64-musl': 3.3.0-rc.8
+      '@vue-jsx/compiler-linux-x64-gnu': 3.3.0-rc.8
+      '@vue-jsx/compiler-linux-x64-musl': 3.3.0-rc.8
+      '@vue-jsx/compiler-wasm32-wasi': 3.3.0-rc.8
+      '@vue-jsx/compiler-win32-arm64-msvc': 3.3.0-rc.8
+      '@vue-jsx/compiler-win32-ia32-msvc': 3.3.0-rc.8
+      '@vue-jsx/compiler-win32-x64-msvc': 3.3.0-rc.8
 
   '@vue/compiler-core@3.5.48':
     dependencies:

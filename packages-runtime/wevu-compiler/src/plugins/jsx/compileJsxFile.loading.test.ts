@@ -1,3 +1,4 @@
+import type * as VueJsxCompiler from '@vue-jsx/compiler'
 import path from 'node:path'
 import { expect, it, vi } from 'vitest'
 
@@ -7,19 +8,19 @@ const state = vi.hoisted(() => ({
   failure: undefined as Error | undefined,
 }))
 
-vi.mock('./vueJsxTransform', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./vueJsxTransform')>()
+vi.mock('@vue-jsx/compiler', async (importOriginal) => {
+  const actual = await importOriginal<typeof VueJsxCompiler>()
   state.loaded()
   return {
     ...actual,
-    transformVueJsxScript(...args: Parameters<typeof actual.transformVueJsxScript>) {
+    transform(...args: Parameters<typeof actual.transform>) {
       state.transformed(...args)
       if (state.failure) {
         const error = state.failure
         state.failure = undefined
         throw error
       }
-      return actual.transformVueJsxScript(...args)
+      return actual.transform(...args)
     },
   }
 })

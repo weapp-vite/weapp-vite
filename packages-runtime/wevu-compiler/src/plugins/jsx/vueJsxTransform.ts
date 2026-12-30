@@ -1,264 +1,153 @@
-import type { Expression, JSXChild, JSXElement, JSXElementName, JSXFragment, Node } from 'oxc-parser'
 import type { EncodedSourceMapLike } from '../../utils/sourcemap'
-import type { JsxReplacement } from './vueJsxEmit'
-import type { JsxCode, JsxEmitContext } from './vueJsxProps'
-import { isHTMLTag, isSVGTag } from '@vue/shared'
-import { decodeHTMLStrict } from 'entities'
+import type { VueJsxInput } from './vueJsxInput'
+import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping'
+import { transform } from '@vue-jsx/compiler'
 import MagicString from 'magic-string'
 import { parseSync } from 'oxc-parser'
-import { ScopeTracker, walk } from 'oxc-walker'
-import { isBuiltinComponent } from '../../auto-import-components/builtin'
-import { resolveWevuInternalImportModuleId } from '../../constants'
+import { walk } from 'oxc-walker'
+import { WE_VU_MODULE_ID } from '../../constants'
 import { composeSourceMaps } from '../../utils/sourcemap'
 import { resolveJsxProps } from './resolveJsxProps'
-import { emitJsx } from './vueJsxEmit'
-import { compileJsxProps } from './vueJsxProps'
+import { prepareVueJsxInput } from './vueJsxInput'
 
 export interface VueJsxTransformOptions {
   enableObjectSlots?: boolean
   mergeProps?: boolean
-  optimize?: boolean
   resolveType?: boolean
   transformOn?: boolean
+  warn?: (message: string) => void
 }
 
-const NEWLINE = /\r\n?|\n/
-const TABS = /\t/g
-const FRAGMENT = /^_?Fragment\d*$/
-
-function jsxText(value: string) {
-  const lines = value.split(NEWLINE)
-  const text: string[] = []
-  for (let i = 0; i < lines.length; i++) {
-    let line = lines[i]!.replace(TABS, ' ')
-    if (i > 0) {
-      line = line.trimStart()
+/** Wevu 没有 Vue DOM 的渲染上下文。只解包编译器生成的 withCtx，保留用户自己的导入和调用。 */
+function adaptOutput(code: string, filename: string, input: VueJsxInput, map: EncodedSourceMapLike | null) {
+  const { prefix, protectedNames, propNames, spreadChild } = input
+  if (!protectedNames.size && !propNames.size && !spreadChild && !code.includes('_withCtx') && !code.includes(`${prefix}Local.`)) {
+    return { code, map }
+  }
+  const { program, errors } = parseSync(filename, code, { lang: 'ts', sourceType: 'module' })
+  if (errors.length) {
+    throw new SyntaxError(`${filename}: ${errors[0]!.message}`)
+  }
+  const output = new MagicString(code)
+  let unwrapContext = false
+  for (const node of program.body) {
+    if (node.type !== 'ImportDeclaration' || node.source.value !== 'vue') {
+      continue
     }
-    if (i < lines.length - 1) {
-      line = line.trimEnd()
-    }
-    if (line) {
-      text.push(line)
-    }
-  }
-  return decodeHTMLStrict(text.join(' '))
-}
-
-function resolveTag(name: JSXElementName | undefined, scope: ScopeTracker, ctx: JsxEmitContext) {
-  if (!name || (name.type === 'JSXIdentifier' && name.name === 'Fragment' && !scope.isDeclared('Fragment'))) {
-    return { tag: ctx.helper('Fragment'), component: false }
-  }
-  if (name.type === 'JSXNamespacedName') {
-    throw new SyntaxError(`${ctx.filename}: JSX namespaced tags are not supported`)
-  }
-  const id = name.type === 'JSXMemberExpression' ? name.property.name : name.name
-  if (name.type === 'JSXIdentifier' && (isBuiltinComponent(id) || isHTMLTag(id) || isSVGTag(id))) {
-    return { tag: JSON.stringify(id), component: false }
-  }
-  const tag = name.type === 'JSXMemberExpression' || scope.isDeclared(id)
-    ? name
-    : `${ctx.helper('resolveComponent')}(${JSON.stringify(id)})`
-  return { tag, component: id !== 'KeepAlive' && !FRAGMENT.test(id) }
-}
-
-function unwrapSlot(value: Expression) {
-  while (value.type === 'ParenthesizedExpression' || value.type === 'TSAsExpression' || value.type === 'TSSatisfiesExpression' || value.type === 'TSNonNullExpression') {
-    value = value.expression
-  }
-  return value
-}
-
-function compileChildren(children: JSXChild[], component: boolean, slots: JsxCode | undefined, text: Expression | string | undefined, ctx: JsxEmitContext, assigned?: string): JsxCode {
-  const values: Array<Expression | string | JsxCode[]> = []
-  if (text) {
-    values.push(text)
-  }
-  else {
-    for (const child of children) {
-      if (child.type === 'JSXText') {
-        const value = jsxText(child.value)
-        if (value) {
-          values.push(`${ctx.helper('createTextVNode')}(${JSON.stringify(value)})`)
-        }
+    const imports = node.specifiers
+    const index = imports.findIndex(spec => spec.type === 'ImportSpecifier' && spec.imported.type === 'Identifier' && spec.imported.name === 'withCtx' && spec.local.name === '_withCtx')
+    if (index !== -1) {
+      unwrapContext = true
+      if (imports.length === 1) {
+        output.remove(node.start, node.end)
       }
-      else if (child.type === 'JSXExpressionContainer') {
-        if (child.expression.type !== 'JSXEmptyExpression') {
-          values.push(child.expression)
-        }
-      }
-      else if (child.type === 'JSXSpreadChild') {
-        values.push(['...', child.expression])
+      else if (index > 0) {
+        output.remove(imports[index - 1]!.end, imports[index]!.end)
       }
       else {
-        values.push(child)
+        output.remove(imports[0]!.start, imports[1]!.start)
       }
     }
   }
-  if (!values.length) {
-    return slots ?? 'null'
-  }
-  const child = component && values.length === 1 && !slots ? values[0] : undefined
-  const stable = ctx.options.optimize === false ? '' : ', _: 1'
-  if (child && typeof child === 'object' && !Array.isArray(child)) {
-    const expression = unwrapSlot(child)
-    switch (expression.type) {
-      case 'ObjectExpression': return stable ? ['{ ...', child, stable, ' }'] : child
-      case 'ArrowFunctionExpression':
-      case 'FunctionExpression': return ['{ default: ', child, ' }']
-      case 'Identifier':
-        if (ctx.options.enableObjectSlots !== false) {
-          // 普通值在 slot 调用时读取；若当前赋值即将覆盖它，必须捕获赋值前的值。
-          const fallback = expression.name === assigned ? '' : [', () => [', child, ']']
-          return [`${ctx.helper('isSlot')}(`, child, fallback, ')']
-        }
-        break
-      case 'MemberExpression':
-        // 只有显式 slots 容器需要转发具名插槽。普通成员（含 getter）仍在 slot 调用时求值。
-        if (expression.computed || expression.property.type !== 'Identifier' || !['slots', '$slots'].includes(expression.property.name)) {
-          break
-        }
-        // fall through
-      case 'CallExpression':
-        if (ctx.options.enableObjectSlots !== false) {
-          return [`${ctx.helper('isSlot')}(`, child, ')']
-        }
-    }
-  }
-  const list: JsxCode[] = ['[']
-  let capture: Expression | undefined
-  for (const value of values) {
-    if (list.length > 1) {
-      list.push(', ')
-    }
-    if (component && assigned && typeof value === 'object' && !Array.isArray(value)) {
-      const expression = unwrapSlot(value)
-      if (expression.type === 'Identifier' && expression.name === assigned) {
-        capture = value
-        list.push(ctx.slotParam)
-        continue
+  const arrays = spreadChild ? new Set<number>() : undefined
+  walk(program, {
+    enter(node, parent) {
+      if (arrays && parent?.type === 'ArrayExpression' && node.type === 'CallExpression') {
+        arrays.add(node.start)
       }
-    }
-    list.push(value)
-  }
-  list.push(']')
-  if (!component) {
-    return list
-  }
-  const fallback: JsxCode = capture ? [`((${ctx.slotParam}) => () => `, list, ')(', capture, ')'] : ['() => ', list]
-  return ['{ default: ', fallback, slots ? [', ...', slots] : '', stable, ' }']
+      if (node.type === 'MemberExpression' && node.object.type === 'Identifier' && node.object.name === `${prefix}Local`) {
+        output.remove(node.start, node.property.start)
+      }
+      if (propNames.size && (node.type === 'Identifier' || node.type === 'Literal')) {
+        const key = node.type === 'Identifier' ? node.name : node.value
+        const original = typeof key === 'string' && propNames.get(key)
+        if (original) {
+          output.overwrite(node.start, node.end, JSON.stringify(original))
+          return
+        }
+      }
+      if (node.type === 'Identifier' && protectedNames.size) {
+        // rc.8 的 helper 和模型参数使用固定名称。仅恢复标识符，不能改写字符串、注释或属性值。
+        if (node.name.startsWith(prefix) && protectedNames.has(node.name.slice(prefix.length))) {
+          output.overwrite(node.start, node.end, node.name.slice(prefix.length))
+        }
+        else if (protectedNames.has(node.name) && node.name !== '_withCtx') {
+          output.overwrite(node.start, node.end, `${prefix}Generated${node.name}`)
+        }
+      }
+      if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier') {
+        return
+      }
+      if (unwrapContext && node.callee.name === '_withCtx') {
+        output.remove(node.callee.start, node.callee.end)
+      }
+      // vuejs/vue-jsx#93 发布前，把显式标记的 spread 还原到上游生成的子节点数组中。
+      if (spreadChild && node.callee.name === `${prefix}Spread`) {
+        if (parent?.type !== 'CallExpression' || !arrays?.has(parent.start) || parent.callee.type !== 'Identifier' || parent.callee.name !== '_normalizeVNode') {
+          throw new SyntaxError(`${filename}: 无法展开 JSX 子节点`)
+        }
+        output.overwrite(parent.start, node.callee.end, '...')
+        output.remove(node.end, parent.end)
+      }
+    },
+  })
+  const outputMap = map && output.generateMap({ source: filename, includeContent: true, hires: true })
+  return { code: output.toString(), map: composeSourceMaps(outputMap, map) }
 }
 
-function lowerElement(node: JSXElement | JSXFragment, parent: Node | null, scope: ScopeTracker, ctx: JsxEmitContext): JsxCode {
-  const opening = node.type === 'JSXElement' ? node.openingElement : undefined
-  const { tag, component } = resolveTag(opening?.name, scope, ctx)
-  const { props, directives, condition, slots, text, flags } = compileJsxProps(opening, component, ctx)
-  const assigned = parent?.type === 'AssignmentExpression' && parent.left.type === 'Identifier' ? parent.left.name : undefined
-  const children = compileChildren(node.children, component, slots, text, ctx, assigned)
-  let code: JsxCode = [`${ctx.helper('createVNode')}(`, tag, ', ', props, ', ', children, flags, ')']
-  if (directives.length) {
-    code = [`${ctx.helper('withDirectives')}(`, code, ', [', directives, '])']
-  }
-  if (condition) {
-    code = ['((', condition, ') ? ', code, ' : null)']
-  }
-  return parent?.type === 'NewExpression' && parent.callee === node ? ['(', code, ')'] : code
-}
-
-/** 只转换静态模板提取后剩余的 JSX；保留 TS 和用户表达式，交给后续脚本阶段处理。 */
+/** 静态模板已由 Wevu 提取；剩余 JSX 统一由 vue-jsx 的 VDOM 后端生成。 */
 export function transformVueJsxScript(source: string, filename: string, sourceMaps = true, options: VueJsxTransformOptions = {}) {
-  // 类型推导可能在 v-slots 等会被移动的表达式中插入选项，必须先完成并重新确定 JSX 区间。
-  let propsMap: EncodedSourceMapLike | undefined
+  let propsMap: EncodedSourceMapLike | null = null
   if (options.resolveType) {
     const typed = new MagicString(source)
     resolveJsxProps(source, filename, typed)
     if (typed.hasChanged()) {
-      source = typed.toString()
       if (sourceMaps) {
         propsMap = typed.generateMap({ hires: true, source: filename, includeContent: true })
       }
+      source = typed.toString()
     }
   }
   if (!source.includes('<')) {
-    const map = sourceMaps ? propsMap ?? new MagicString(source).generateMap({ hires: true, source: filename, includeContent: true }) : null
-    return { code: source, map }
+    return { code: source, map: sourceMaps ? propsMap ?? new MagicString(source).generateMap({ hires: true, source: filename, includeContent: true }) : null }
   }
-  // TSX 语法禁止无括号的 JSX 成员访问等表达式；纯 JSX 可以完整解析时才接受第二次解析。
-  let parsed = parseSync(filename, source, { lang: 'tsx', sourceType: 'module' })
-  const error = parsed.errors[0]
-  if (error) {
-    parsed = parseSync(filename, source, { lang: 'jsx', sourceType: 'module' })
-    if (parsed.errors.length) {
-      throw new SyntaxError(`${filename}: ${error.message}`)
-    }
-  }
-  const names = new Set<string>()
-  const scope = new ScopeTracker({ preserveExitedScopes: true })
-  // 先收集整个词法作用域，支持后声明的组件，并避免生成的导入被局部变量遮蔽。
-  walk(parsed.program, {
-    scopeTracker: scope,
-    enter(node) {
-      if (node.type === 'Identifier' || node.type === 'JSXIdentifier') {
-        names.add(node.name)
-      }
-    },
+  const input = prepareVueJsxInput(source, filename, options)
+  // rc.8 遇到 .vue 或虚拟 ID 会中止进程。只给解析器传入脚本扩展名，映射和诊断使用真实文件名。
+  const result = transform(input.source.toString(), {
+    filename: `script.${input.lang}`,
+    sourceMap: sourceMaps,
+    runtimeModuleName: WE_VU_MODULE_ID,
+    mergeProps: options.mergeProps ?? true,
+    // 小程序没有 DOM block tree 和组件渲染缓存。
+    optimize: false,
   })
-  scope.freeze()
-  function freeName(name: string) {
-    while (names.has(name)) {
-      name = `_${name}`
+  const inputMap = (sourceMaps || result.errors.length || result.warnings.length) && input.source.hasChanged()
+    ? input.source.generateMap({ hires: true, includeContent: true, source: filename })
+    : null
+  const originalMap = composeSourceMaps(inputMap, propsMap)
+  if (result.errors.length || result.warnings.length) {
+    const trace = originalMap && new TraceMap(JSON.stringify(originalMap))
+    const format = ({ message, loc }: typeof result.errors[number]) => {
+      const position = trace && originalPositionFor(trace, loc)
+      return `${filename}:${position?.line ?? loc.line}:${(position?.column ?? loc.column) + 1} ${message}`
     }
-    return name
-  }
-  const helpers = new Map<string, string>()
-  function helper(name: string) {
-    const existing = helpers.get(name)
-    if (existing) {
-      return existing
+    for (const warning of result.warnings) {
+      options.warn?.(format(warning))
     }
-    const local = freeName(`_${name}`)
-    helpers.set(name, local)
-    return local
-  }
-  const ctx = { filename, options, helper, eventParam: freeName('$event'), slotParam: freeName('_slotValue') }
-  const replacements: JsxReplacement[] = []
-  walk(parsed.program, {
-    scopeTracker: scope,
-    leave(node, parent) {
-      if (node.type === 'JSXElement' || node.type === 'JSXFragment') {
-        let first = replacements.length
-        while (first && replacements[first - 1]!.start >= node.start) {
-          first--
-        }
-        const children = replacements.splice(first)
-        const code = lowerElement(node, parent, scope, ctx)
-        replacements.push({ start: node.start, end: node.end, children, code })
+    for (const error of result.errors) {
+      // rc.8 未暴露错误码。仅 Vue DOM 的 VModelArgOnElement 与小程序规则不同：
+      // 编译器仍生成了完整的参数和更新器，Wevu 的 withDirectives 可直接消费。
+      if (error.message === 'v-model argument is not supported on plain elements.') {
+        options.warn?.(format({ ...error, message: '原生控件的具名 v-model 按 Wevu 的 value 和事件规则绑定，不适用于 Vue DOM。' }))
+        continue
       }
-    },
-  })
-  const slot = helpers.get('isSlot')
-  const imports: string[] = []
-  let preamble = ''
-  if (slot) {
-    preamble += `function ${slot}(s, fallback) { if (typeof s === 'function') return { default: s }; return Object.prototype.toString.call(s) === '[object Object]' && !${helper('isVNode')}(s) ? s : { default: fallback || (() => [s]) } }\n`
-  }
-  for (const [name, local] of helpers) {
-    if (name === 'transformOn') {
-      preamble += `import { transformOn as ${local} } from '${resolveWevuInternalImportModuleId(name)}';\n`
-    }
-    else if (name !== 'isSlot') {
-      imports.push(`${name} as ${local}`)
+      throw new SyntaxError(format(error))
     }
   }
-  if (imports.length) {
-    preamble += `import { ${imports.join(', ')} } from 'vue';\n`
+  const map: EncodedSourceMapLike | null = result.map ? JSON.parse(result.map) : null
+  if (map) {
+    map.sources = [filename]
   }
-  let insertAt = parsed.program.hashbang?.end ?? 0
-  for (const statement of parsed.program.body) {
-    if (statement.type !== 'ExpressionStatement' || statement.directive == null) {
-      break
-    }
-    insertAt = statement.end
-  }
-  const { code, map } = emitJsx(source, filename, sourceMaps, replacements, insertAt && preamble ? `\n${preamble}` : preamble, insertAt)
-  return { code, map: composeSourceMaps(map, propsMap) }
+  const adapted = adaptOutput(result.code, filename, input, map)
+  return { code: adapted.code, map: sourceMaps ? composeSourceMaps(adapted.map, originalMap) : null }
 }

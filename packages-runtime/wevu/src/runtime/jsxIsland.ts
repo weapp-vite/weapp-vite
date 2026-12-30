@@ -1,7 +1,14 @@
 import type { WevuJsxVNode } from '../jsxTypes'
+import { isPlainObject, toHandlerKey } from '@vue/shared'
 import { WEVU_JSX_ISLAND_HANDLER_MAP_KEY } from '@weapp-core/constants'
+import { isProxy } from '../reactivity'
+import { normalizeClass, normalizeStyle } from './template'
+
+export { withKeys, withModifiers } from './emit'
+export { toDisplayString } from '@vue/shared'
 
 export const Fragment = Symbol.for('wevu.jsx.fragment')
+const Text = Symbol.for('wevu.jsx.text')
 
 export interface WevuJsxIslandNode {
   children?: WevuJsxIslandNode[]
@@ -18,22 +25,108 @@ export interface WevuJsxIslandAdapters {
 }
 
 export function createVNode(type: unknown, props?: Record<string, any> | null, children?: unknown): WevuJsxVNode {
+  if (typeof type === 'string' && props && 'textContent' in props) {
+    children = [props.textContent]
+  }
+  else if (typeof children === 'function') {
+    children = { default: children }
+  }
   return { type, props, children }
 }
 
+/** 文本叶子与可携带样式、事件的原生 <text> 必须分开。 */
 export function createTextVNode(text: unknown): WevuJsxVNode {
-  return { type: 'text', props: null, children: String(text ?? '') }
+  return createVNode(Text, null, String(text ?? ''))
+}
+
+/** 小程序没有注释占位节点，未命中的条件分支不参与渲染。 */
+export function createCommentVNode() {
+  return null
 }
 
 export function isVNode(value: unknown): value is WevuJsxVNode {
   return !!value && typeof value === 'object' && 'type' in value
 }
 
+/** 只求值编译器传入的惰性子节点，保留宿主可直接消费的原始值和数组。 */
+export function normalizeVNode(value: unknown): unknown {
+  const child = typeof value === 'function' ? value() : value
+  return child == null || typeof child === 'boolean' ? createCommentVNode() : child
+}
+
+/** 函数是默认插槽，具名插槽保持原对象；普通子节点可由编译器延迟读取。 */
+export function normalizeSlots(value: unknown, fallback?: () => unknown) {
+  if (isPlainObject(value) && !isVNode(value)) {
+    return value
+  }
+  return { default: typeof value === 'function' ? value : fallback ?? (() => [value]) }
+}
+
+/** 展开响应式属性时先读取快照，避免后续规范化写回数据源。 */
+export function guardReactiveProps(props: WevuJsxVNode['props']) {
+  return props && (isProxy(props) || Object.isFrozen(props)) ? { ...props } : props
+}
+
+export function normalizeProps(props: WevuJsxVNode['props']) {
+  if (props?.class != null && typeof props.class !== 'string') {
+    props.class = normalizeClass(props.class)
+  }
+  if (props?.style != null && typeof props.style !== 'string') {
+    props.style = normalizeStyle(props.style)
+  }
+  return props
+}
+
+// 开发模式保留模块边界，不能从 @vue/runtime-core 导入列表和插槽工具，否则会一并启动 Vue HMR。
+interface DynamicSlot {
+  name: string
+  fn: (...args: any[]) => unknown
+}
+
+/** 上游为 v-if 和 v-for 插槽分别生成可选描述符和描述符数组。 */
+export function createSlots(slots: Record<string, unknown>, dynamic: (DynamicSlot | DynamicSlot[] | undefined)[]) {
+  for (const entry of dynamic) {
+    if (Array.isArray(entry)) {
+      for (const slot of entry) {
+        slots[slot.name] = slot.fn
+      }
+    }
+    else if (entry) {
+      slots[entry.name] = entry.fn
+    }
+  }
+  return slots
+}
+
+/** 与静态模板一致，数值循环的值从 1 起，索引从 0 起。 */
+export function renderList(source: unknown, render: (value: unknown, key: string | number, index?: number) => unknown) {
+  if (typeof source === 'number') {
+    return Number.isSafeInteger(source) && source > 0 ? Array.from({ length: source }, (_, i) => render(i + 1, i)) : []
+  }
+  if (typeof source === 'string' || Array.isArray(source)) {
+    return Array.from({ length: source.length }, (_, i) => render(source[i], i))
+  }
+  if (!source || typeof source !== 'object') {
+    return []
+  }
+  if (Symbol.iterator in source && typeof source[Symbol.iterator] === 'function') {
+    return Array.from(source as Iterable<unknown>, render)
+  }
+  return Object.keys(source).map((key, index) => render(Reflect.get(source, key), key, index))
+}
+
+/** 动态岛没有 Vue 渲染实例，直接调用当前小程序上下文中的插槽或其回退内容。 */
+export function renderSlot(slots: Record<string, unknown>, name: string, props: Record<string, unknown>, fallback?: () => unknown) {
+  const slot = slots[name]
+  return typeof slot === 'function' ? slot(props) : fallback?.()
+}
+
 function eventNameFromProp(name: string) {
   if (!/^on[A-Z]/.test(name)) {
     return undefined
   }
-  return name.slice(2).toLowerCase()
+  const event = name.slice(2).toLowerCase()
+  return event === 'click' || event === 'dblclick' ? 'tap' : event
 }
 
 /** Vue JSX 可将重复的 onXxx 声明合并为数组，宿主事件表只接受单个函数。 */
@@ -75,10 +168,12 @@ export function mergeProps(...sources: Array<Record<string, any> | null | undefi
   return output
 }
 
-export function transformOn(events: Record<string, unknown>) {
+export function toHandlers(events: Record<string, unknown> | null | undefined) {
   const output: Record<string, unknown> = {}
-  for (const [name, handler] of Object.entries(events)) {
-    output[`on${name.charAt(0).toUpperCase()}${name.slice(1)}`] = handler
+  if (events) {
+    for (const name of Object.keys(events)) {
+      output[toHandlerKey(name)] = events[name]
+    }
   }
   return output
 }
@@ -90,6 +185,7 @@ export function resolveComponent(name: string) {
 export const vShow = 'show'
 export const vModelText = 'model-text'
 export const vModelCheckbox = 'model-checkbox'
+export const vModelDynamic = 'model-dynamic'
 export const vModelRadio = 'model-radio'
 export const vModelSelect = 'model-select'
 
@@ -107,15 +203,25 @@ export function withDirectives(vnode: WevuJsxVNode, directives: unknown[]) {
     if (
       directive === vModelText
       || directive === vModelCheckbox
+      || directive === vModelDynamic
       || directive === vModelRadio
       || directive === vModelSelect
     ) {
       const modelName = typeof argument === 'string' && argument ? argument : 'modelValue'
       const updater = eventHandler(props[`onUpdate:${modelName}`])
-      props[modelName === 'modelValue' ? 'value' : modelName] = value
+      if (modelName !== 'modelValue') {
+        props[modelName] = value
+      }
+      props.value = value
       if (updater) {
-        const eventName = directive === vModelText ? 'onInput' : 'onChange'
-        props[eventName] = (event: any) => updater(event?.detail?.value ?? event?.detail)
+        const text = directive === vModelText
+          || (directive === vModelDynamic && vnode.type !== 'select' && props.type !== 'checkbox' && props.type !== 'radio')
+        const eventName = text ? 'onInput' : 'onChange'
+        const listener = eventHandler(props[eventName])
+        props[eventName] = function (this: unknown, event: { detail?: { value?: unknown } }) {
+          updater(event?.detail?.value ?? event?.detail)
+          return listener?.call(this, event)
+        }
       }
     }
   }
@@ -149,8 +255,8 @@ function normalizeChildren(
   seed: { value: number },
   adapters: WevuJsxIslandAdapters,
 ): WevuJsxIslandNode[] {
-  const resolved = typeof value === 'function' ? value() : value
-  if (resolved == null || resolved === false || resolved === true) {
+  const resolved = normalizeVNode(value)
+  if (resolved == null) {
     return []
   }
   if (Array.isArray(resolved)) {
@@ -191,7 +297,7 @@ function normalizeNode(
   if (value.type === Fragment) {
     return { kind: 'fragment', children: normalizeChildren(value.children, target, islandId, seed, adapters) }
   }
-  if (value.type === 'text') {
+  if (value.type === Text) {
     return { kind: 'text', text: String(value.children ?? '') }
   }
   if (typeof value.type === 'function') {
@@ -209,6 +315,9 @@ function normalizeNode(
   const events: Record<string, string> = {}
   const handlers = getHandlerMap(target)
   for (const [name, raw] of Object.entries(value.props ?? {})) {
+    if (name === 'key' || name === 'textContent' || name.startsWith('onUpdate:')) {
+      continue
+    }
     const eventName = eventNameFromProp(name)
     const handler = eventName && eventHandler(raw)
     if (eventName && handler) {

@@ -95,21 +95,33 @@ export {
 export { useIntersectionObserver } from './runtime/intersectionObserver'
 
 export {
+  createCommentVNode,
+  createSlots,
   createTextVNode,
   createVNode,
   Fragment,
+  guardReactiveProps,
   isVNode,
   mergeProps,
   normalizeJsxIsland,
+  normalizeProps,
+  normalizeSlots,
+  normalizeVNode,
+  renderList,
+  renderSlot,
   resolveComponent,
   resolveDirective,
-  transformOn,
+  toDisplayString,
+  toHandlers,
   vModelCheckbox,
+  vModelDynamic,
   vModelRadio,
   vModelSelect,
   vModelText,
   vShow,
   withDirectives,
+  withKeys,
+  withModifiers,
 } from './runtime/jsxIsland'
 export { isNoSetData, markNoSetData } from './runtime/noSetData'
 export {
