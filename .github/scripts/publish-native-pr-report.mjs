@@ -59,7 +59,8 @@ export async function resolveNativeReportSource(repository, runId, request = git
     const metadata = await request('')
     validateNativeRefreshRun({ ...nativeRefreshPinsFromRun(run), runId: run.id, runAttempt: run.run_attempt, driverSha: run.head_sha, controlRef: metadata.default_branch }, run, repository, metadata.default_branch)
   }
-  const jobs = await pages(`/actions/runs/${run.id}/jobs?filter=latest`, request, 'jobs')
+  // 大矩阵重跑时每个 job 携带完整步骤，按 GitHub 默认的 30 条分批读取，避免百条响应触发网关超时。
+  const jobs = await pages(`/actions/runs/${run.id}/jobs?filter=latest`, request, 'jobs', 30)
   return { run, jobs, shouldReport: hasApprovedContext(jobs) }
 }
 

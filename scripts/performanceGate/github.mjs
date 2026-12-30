@@ -32,16 +32,16 @@ export async function request(endpoint, body, method) {
   }
 }
 
-export async function pages(endpoint, get = request, field) {
+export async function pages(endpoint, get = request, field, perPage = 100) {
   const all = []
   for (let page = 1; ; page++) {
-    const response = await get(`${endpoint}${endpoint.includes('?') ? '&' : '?'}per_page=100&page=${page}`)
+    const response = await get(`${endpoint}${endpoint.includes('?') ? '&' : '?'}per_page=${perPage}&page=${page}`)
     const rows = field ? response[field] : response
     if (!Array.isArray(rows)) {
       throw new TypeError('Invalid GitHub paginated response')
     }
     all.push(...rows)
-    if (rows.length < 100) {
+    if (rows.length < perPage) {
       return all
     }
   }
