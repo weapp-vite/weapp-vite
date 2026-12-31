@@ -124,38 +124,39 @@ function extractStaticComponentMeta(scriptSetupContent: string): VueSfcStaticCom
 
   let componentName: string | undefined
   let isMiniProgramComponent = false
-  traverse(ast, {
-    CallExpression(path) {
-      const callee = path.node.callee
-      const arg = path.node.arguments[0]
-      if (!t.isObjectExpression(arg)) {
-        return
-      }
+  t.traverseFast(ast, (node) => {
+    if (node.type !== 'CallExpression') {
+      return
+    }
+    const callee = node.callee
+    const arg = node.arguments[0]
+    if (!t.isObjectExpression(arg)) {
+      return
+    }
 
-      if (t.isIdentifier(callee, { name: 'defineOptions' })) {
-        componentName ??= extractStringPropertyFromObject(arg, 'name')
-        return
-      }
+    if (t.isIdentifier(callee, { name: 'defineOptions' })) {
+      componentName ??= extractStringPropertyFromObject(arg, 'name')
+      return
+    }
 
-      if (!t.isIdentifier(callee, { name: 'defineComponentJson' })) {
+    if (!t.isIdentifier(callee, { name: 'defineComponentJson' })) {
+      return
+    }
+    for (const property of arg.properties) {
+      if (!t.isObjectProperty(property)) {
+        continue
+      }
+      const key = property.key
+      const matched = t.isIdentifier(key)
+        ? key.name === 'component'
+        : t.isStringLiteral(key)
+          ? key.value === 'component'
+          : false
+      if (matched && t.isBooleanLiteral(property.value) && property.value.value) {
+        isMiniProgramComponent = true
         return
       }
-      for (const property of arg.properties) {
-        if (!t.isObjectProperty(property)) {
-          continue
-        }
-        const key = property.key
-        const matched = t.isIdentifier(key)
-          ? key.name === 'component'
-          : t.isStringLiteral(key)
-            ? key.value === 'component'
-            : false
-        if (matched && t.isBooleanLiteral(property.value) && property.value.value) {
-          isMiniProgramComponent = true
-          return
-        }
-      }
-    },
+    }
   })
   return {
     componentName,

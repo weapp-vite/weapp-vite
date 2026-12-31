@@ -244,6 +244,7 @@ export async function compileVueFile(
     componentSourceInfo,
     scriptCompiled,
     {
+      compiledScriptAst,
       propsAliases,
       propsDerivedKeys,
       cssModules: result.cssModules,

@@ -102,8 +102,10 @@ describe('compileVueFile native default export reuse', () => {
     const result = await compileVueFile(source, 'src/component.vue')
 
     expect(result).toEqual(baseline)
-    // 仅省去 Options API 组件分析的解析，最终 transformScript 仍保留自己的 Babel AST。
-    expect(parseComponents.mock.calls.filter(([code]) => code === staticScript)).toHaveLength(baselineComponentParses - 1)
+    // 默认路径复用导出检查的树。native 同时跳过两项检查，只有最终转换需要解析。
+    expect(baselineComponentParses).toBe(1)
+    expect(baselineParses).toBe(1)
+    expect(parseComponents.mock.calls.filter(([code]) => code === staticScript)).toHaveLength(1)
     expect(parse).toHaveBeenCalledTimes(baselineParses - 1)
     expect(analyze).toHaveBeenCalledTimes(1)
   })

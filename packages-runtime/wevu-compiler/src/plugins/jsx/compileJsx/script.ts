@@ -76,6 +76,7 @@ function rewriteSetupRenderClosure(node: ObjectExpression) {
     const captures = new Set<string>()
     const file = t.file(t.program([t.expressionStatement(t.cloneNode(jsx, true) as t.Expression)]))
     traverse(file, {
+      noScope: true,
       ReferencedIdentifier(path) {
         if (localNames.has(path.node.name)) {
           captures.add(path.node.name)
@@ -111,6 +112,7 @@ export function stripRenderOptionFromScript(
   let removedJsonMacroImport = false
 
   traverse(ast, {
+    noScope: true,
     ImportDeclaration(path) {
       const importSource = path.node.source.value
 
