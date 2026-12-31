@@ -1,3 +1,4 @@
+import type { AstEngineName } from '@weapp-vite/ast'
 import type { Expression } from '@weapp-vite/ast/babelTypes'
 import type { WevuRuntimeCapabilityMetadata } from '../../../../runtimeCapabilities'
 import type { WevuBindingManifestV1, WevuRuntimeBindingManifestMode } from '../../../../types/bindingManifest'
@@ -98,6 +99,7 @@ export interface TemplateCompileResult {
  * 模板转换上下文。
  */
 export interface TransformContext {
+  astEngine?: AstEngineName
   source: string
   rawScriptModules?: TemplateScriptModules
   filename: string
@@ -238,6 +240,8 @@ export interface ResolvedTeleportCompileOptions {
  * 模板编译选项。
  */
 export interface TemplateCompileOptions {
+  /** 表达式分析引擎，复杂语法继续使用 Babel。 */
+  astEngine?: AstEngineName
   platform?: MiniProgramPlatform
   isPage?: boolean
   /** Vue Teleport 映射为小程序 root-portal 的编译配置。 */

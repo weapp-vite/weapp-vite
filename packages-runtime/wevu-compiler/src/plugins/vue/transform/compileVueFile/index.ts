@@ -103,6 +103,7 @@ export async function compileVueFile(
     ? withCompilerPhase('compileScriptSfc', () => compileScript(parsed.descriptorForCompile, {
         id: sfcId,
         isProd: false,
+        sourceMap: options?.sourceMap !== false,
       }))
     : undefined
   let compiledScriptAst: ReturnType<typeof parseJsLike> | undefined
@@ -179,7 +180,7 @@ export async function compileVueFile(
     filename,
     source,
     parsed.templateResolvedId,
-    templateOptions,
+    { ...templateOptions, astEngine: options?.astEngine ?? templateOptions.astEngine },
     result,
     options?.bindingManifestSourceFile,
   ))

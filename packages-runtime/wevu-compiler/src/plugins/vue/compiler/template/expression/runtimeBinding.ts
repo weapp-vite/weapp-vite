@@ -43,7 +43,7 @@ export function shouldFallbackToRuntimeBinding(
   if (WXML_PARENTHESIZED_MEMBER_RE.test(normalized)) {
     return true
   }
-  const facts = analyzeExpression(normalized)
+  const facts = analyzeExpression(normalized, context?.astEngine)
   if (!facts) {
     return false
   }

@@ -1,7 +1,9 @@
+import type { AstEngineName } from '@weapp-vite/ast'
 import type { WevuBindingUpdateMode } from '../../../../../types/bindingManifest'
 import * as t from '@weapp-vite/ast/babelTypes'
 import { LRUCache } from 'lru-cache'
 import { traverse } from '../../../../../utils/babel'
+import { analyzeOxcExpression } from './oxc'
 import { parseBabelExpressionFile } from './parse'
 
 export interface BindingDependency {
@@ -47,7 +49,7 @@ function resolveMemberDependency(node: t.Expression): BindingDependency | null {
   return { root: current.name, path, mode: 'exact-path' }
 }
 
-interface ExpressionFacts {
+export interface ExpressionFacts {
   dependencies: BindingDependency[]
   calls: string[]
   snapshot: boolean
@@ -56,12 +58,21 @@ interface ExpressionFacts {
 }
 
 // 只留与模板作用域无关的值，局部别名、安全调用和 props 冲突每次重新判定。
-const cache = new LRUCache<string, ExpressionFacts>({ max: 1024 })
+const babelCache = new LRUCache<string, ExpressionFacts>({ max: 1024 })
+const oxcCache = new LRUCache<string, ExpressionFacts>({ max: 1024 })
 
-export function analyzeExpression(normalized: string): ExpressionFacts | null {
+export function analyzeExpression(normalized: string, engine?: AstEngineName): ExpressionFacts | null {
+  const cache = engine === 'oxc' ? oxcCache : babelCache
   const cached = cache.get(normalized)
   if (cached) {
     return cached
+  }
+  if (engine === 'oxc' && normalized.length <= 2048) {
+    const result = analyzeOxcExpression(normalized)
+    if (result) {
+      cache.set(normalized, result)
+      return result
+    }
   }
   const parsed = parseBabelExpressionFile(normalized)
   if (!parsed) {

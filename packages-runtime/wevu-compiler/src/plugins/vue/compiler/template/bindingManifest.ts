@@ -66,7 +66,7 @@ function collectDependencies(
   const normalized = context
     ? normalizeWxmlExpressionWithContext(expression, context)
     : expression
-  const facts = analyzeExpression(normalized)
+  const facts = analyzeExpression(normalized, context?.astEngine)
   if (!facts) {
     return null
   }
