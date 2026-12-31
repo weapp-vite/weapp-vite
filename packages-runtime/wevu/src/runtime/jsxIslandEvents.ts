@@ -1,3 +1,4 @@
+import type { IslandTree } from './jsxIslandTree'
 import { camelize, looseToNumber, toHandlerKey } from '@vue/shared'
 import { hyphenate } from '../utils'
 import { hasStopModifier } from './emit'
@@ -98,7 +99,7 @@ export function componentEmit(props: Record<string, unknown>, event: string, arg
   eventHandler(handler)?.(...args)
 }
 
-export function hostHandler(props: Record<string, unknown>, name: string, event: string, raw: unknown) {
+export function hostHandler(props: Record<string, unknown>, name: string, event: string, raw: unknown, tree: IslandTree) {
   const handler = eventHandler(raw)
   if (!handler) {
     return
@@ -111,10 +112,12 @@ export function hostHandler(props: Record<string, unknown>, name: string, event:
     }
   }
   if (eventOptions.exec(name)?.[0].includes('Once')) {
-    let called = false
+    const once = tree.node.once ??= new Map()
+    const status = tree.previous?.once?.get(name) ?? { called: false }
+    once.set(name, status)
     return function (this: unknown, payload: unknown) {
-      if (!called) {
-        called = true
+      if (!status.called) {
+        status.called = true
         return handler.call(this, payload)
       }
     }

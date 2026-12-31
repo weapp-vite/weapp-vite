@@ -1,7 +1,7 @@
 import type { WevuRuntimeBindingManifestV1 } from '@weapp-core/constants'
 import type { WritableComputedOptions } from '../../reactivity'
 import type { ComputedDefinitions, SetDataSnapshotOptions } from '../types'
-import { WEVU_SLOT_OWNER_ID_KEY } from '@weapp-core/constants'
+import { WEVU_JSX_ISLAND_DATA_KEY, WEVU_SLOT_OWNER_ID_KEY } from '@weapp-core/constants'
 import { hasOwn } from '../../utils'
 import { resolveSetDataOptions } from '../app/setDataOptions'
 import { toPlain } from '../diff'
@@ -105,7 +105,8 @@ export function resolveInitialComputedData(options: {
   const resolving = new Set<string>()
   let proxy!: Record<string, any>
   const resolveComputedValue = (key: string): { ok: true, value: any } | { ok: false } => {
-    if (hasOwn(data, key) || !shouldIncludeKey(key)) {
+    // 原生定义的预计算没有组件实例，不能提前运行岛内 setup 或写入 ref。
+    if (key === WEVU_JSX_ISLAND_DATA_KEY || hasOwn(data, key) || !shouldIncludeKey(key)) {
       return { ok: false }
     }
     if (hasOwn(resolved, key)) {

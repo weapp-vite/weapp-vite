@@ -1,5 +1,5 @@
 import type { RolldownWatcher } from 'rolldown'
-import type { ViteDevServer } from 'vite'
+import type { InlineConfig, ViteDevServer } from 'vite'
 import type { DevBuildWatcherController } from '../buildPlugin/devBuildWatcher'
 import type { StatefulHmrOutputFile } from './outputWriter'
 import type { StatefulHmrDevEngineUpdate } from './viteAdapter'
@@ -15,6 +15,25 @@ import { isStatefulHmrSnapshotAsset } from './outputOwnership'
 type StatefulHmrAssetSource = Extract<StatefulHmrOutputFile, { type: 'asset' }>['source']
 interface ClosableStatefulHmrSession {
   close: () => Promise<void>
+}
+
+/** DevEngine 创建时就校验 ESM 输出；不能修改小程序宿主共享的 CJS 配置。 */
+export function withStatefulHmrOutputFormat(buildOptions: InlineConfig): InlineConfig {
+  const rolldownOptions = buildOptions.build?.rolldownOptions
+  const configuredOutput = rolldownOptions?.output
+  const output = Array.isArray(configuredOutput)
+    ? configuredOutput.map(item => ({ ...item, format: 'esm' as const }))
+    : { ...(configuredOutput ?? {}), format: 'esm' as const }
+  return {
+    ...buildOptions,
+    build: {
+      ...(buildOptions.build ?? {}),
+      rolldownOptions: {
+        ...(rolldownOptions ?? {}),
+        output,
+      },
+    },
+  }
 }
 
 /** 判断路径是否为 JS/TS/Vue 可执行源码。 */

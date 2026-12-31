@@ -13,6 +13,9 @@ export const JSX_OPTION_CHECKPOINTS: DomCheckpoint[] = [
     { selector: '#vue-tsx-slot-0', text: 'first' },
     { selector: '#vue-tsx-slot-1', text: 'second' },
     { selector: '#vue-tsx-action', text: 'ready' },
+    { selector: '#vue-tsx-tea', text: 'Breakfast 1. tea × 0' },
+    { selector: '#vue-tsx-coffee', text: 'Breakfast 2. coffee × 0' },
+    { selector: '#vue-tsx-juice', text: 'Breakfast 3. juice × 0' },
   ] },
   { id: 'vue-tsx:input', route: '/pages/vue-tsx/index', action: '检查输入修饰符与原生 input 监听器同时生效', nodes: [
     { selector: '#vue-tsx-model', text: '42' },
@@ -29,6 +32,32 @@ export const JSX_OPTION_CHECKPOINTS: DomCheckpoint[] = [
   { id: 'vue-tsx:disabled', route: '/pages/vue-tsx/index', action: '切换后检查禁用状态与样式 class', nodes: [
     { selector: '#vue-tsx-state.card-off', text: '当前状态：未启用 ⛔️' },
     { selector: '#vue-tsx-state.card-on', count: 0 },
+  ] },
+  { id: 'vue-tsx:tea', route: '/pages/vue-tsx/index', action: '点茶只更新茶的局部数量，并向页面提交饮品', nodes: [
+    { selector: '#vue-tsx-tea', text: 'Breakfast 1. tea × 1' },
+    { selector: '#vue-tsx-coffee', text: 'Breakfast 2. coffee × 0' },
+    { selector: '#vue-tsx-order', text: 'Breakfast: tea' },
+  ] },
+  { id: 'vue-tsx:juice', route: '/pages/vue-tsx/index', action: '点果汁后保留茶的数量', nodes: [
+    { selector: '#vue-tsx-tea', text: 'Breakfast 1. tea × 1' },
+    { selector: '#vue-tsx-juice', text: 'Breakfast 3. juice × 1' },
+    { selector: '#vue-tsx-order', text: 'Breakfast: juice' },
+  ] },
+  { id: 'vue-tsx:lunch', route: '/pages/vue-tsx/index', action: '切换午餐，更新插槽和序号，重排饮品并替换果汁', nodes: [
+    { selector: '#vue-tsx-coffee', text: 'Lunch 1. coffee × 0' },
+    { selector: '#vue-tsx-milk', text: 'Lunch 2. milk × 0' },
+    { selector: '#vue-tsx-tea', text: 'Lunch 3. tea × 1' },
+    { selector: '#vue-tsx-juice', count: 0 },
+  ] },
+  { id: 'vue-tsx:lunch-tea', route: '/pages/vue-tsx/index', action: '再次点茶，数量累加且事件使用午餐菜单', nodes: [
+    { selector: '#vue-tsx-tea', text: 'Lunch 3. tea × 2' },
+    { selector: '#vue-tsx-milk', text: 'Lunch 2. milk × 0' },
+    { selector: '#vue-tsx-order', text: 'Lunch: tea' },
+  ] },
+  { id: 'vue-tsx:breakfast', route: '/pages/vue-tsx/index', action: '切回早餐，保留茶的数量，重新加入的果汁从零计数', nodes: [
+    { selector: '#vue-tsx-tea', text: 'Breakfast 1. tea × 2' },
+    { selector: '#vue-tsx-juice', text: 'Breakfast 3. juice × 0' },
+    { selector: '#vue-tsx-milk', count: 0 },
   ] },
 ]
 

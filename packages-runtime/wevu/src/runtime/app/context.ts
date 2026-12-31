@@ -19,6 +19,9 @@ import { setComputedValue } from '../internal'
 import { isNativeBridgeMethod, markNativeBridgeMethod } from '../nativeBridge'
 import { createComputedAccessors } from './computed'
 
+/** 供按需加载的渲染能力登记实例私有字段，不写入可能被多个挂载共享的原始 data。 */
+export const runtimeInstanceFields = Symbol('wevu.instanceFields')
+
 export function createRuntimeContext<D extends object, C extends ComputedDefinitions, M extends MethodDefinitions>(options: {
   state: D
   setupState: Record<string, any>
@@ -163,6 +166,9 @@ export function createRuntimeContext<D extends object, C extends ComputedDefinit
 
   const publicInstance = new Proxy(state as ComponentPublicInstance<D, C, M>, {
     get(target, key, receiver) {
+      if (key === runtimeInstanceFields) {
+        return instanceFields
+      }
       if (typeof key === 'string') {
         // setup 返回的方法会在运行时后置注入，读取版本号可确保相关 computed 在方法注入后失效重算。
         void setupMethodVersion.value

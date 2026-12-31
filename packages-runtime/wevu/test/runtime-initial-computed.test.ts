@@ -1,4 +1,5 @@
 import {
+  WEVU_JSX_ISLAND_DATA_KEY,
   WEVU_SLOT_OWNER_ID_KEY,
 } from '@weapp-core/constants'
 import { describe, expect, it } from 'vitest'
@@ -19,6 +20,7 @@ describe('runtime: initial computed data', () => {
       data: {},
       computed: {
         normal: normalGetter,
+        [WEVU_JSX_ISLAND_DATA_KEY]: () => ({ editor: 'unmounted' }),
         __wv_bind_0: staticTemplateGetter,
         __wv_bind_1: dynamicTemplateGetter,
         __wv_cls_0: classGetter,

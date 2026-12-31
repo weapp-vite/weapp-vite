@@ -1,6 +1,8 @@
+import type { WevuJsxIslandNode } from '../../../../../wevu/src/runtime/jsxIsland'
 import { runInNewContext } from 'node:vm'
 import { WEVU_JSX_ISLAND_DATA_KEY } from '@weapp-core/constants'
 import * as t from '@weapp-vite/ast/babelTypes'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import * as runtime from '../../../../../wevu/src/internal-runtime'
 import * as template from '../../../../../wevu/src/internal-template'
@@ -91,6 +93,20 @@ describe('functional JSX entry', () => {
     })
   })
 
+  it('observes a Vue ref in a separately compiled named TSX child without a page manifest', async () => {
+    const result = await compileJsxFile(`import { defineComponent, ref as local } from 'vue'
+      export const Counter = defineComponent({ setup() {
+        const n = local(0)
+        return () => <button onTap={() => n.value++}>{n.value}</button>
+      } })`, filename)
+    const Counter = evaluateEntry(result.script!, 'Counter')
+    const owner = {}
+    const button = reactivity.computed(() => runtime.normalizeJsxIsland.call(owner, runtime.createVNode(Counter), 'child', template)!)
+    expect(button.value.children![0]!.text).toBe('0')
+    runJsxIslandHandler(owner, { type: 'tap', currentTarget: { dataset: { wvJsxHandler: button.value.events } } })
+    expect(button.value.children![0]!.text).toBe('1')
+  })
+
   it('keeps parameter aliases, a local ref and its handler together after JSON macro stripping', async () => {
     const source = `import { definePageJson } from 'weapp-vite'
       import { ref } from 'wevu'
@@ -143,6 +159,59 @@ describe('functional JSX entry', () => {
     const state = options.setup()
     const fragment = options.computed[WEVU_JSX_ISLAND_DATA_KEY].call(state).i0
     expect(fragment.children.map((row: any) => row.children[0].children[0].text)).toEqual(['AAA', 'BBB', 'CCC'])
+  })
+
+  it('keeps taps with live keys while updating forwarded slots, props, attrs and listeners', async () => {
+    const result = await compileJsxFile(`import { defineComponent, ref as local, computed } from 'vue'
+      const Forward = (_, { slots }) => <>{slots.title()}{slots.default()}</>
+      const Row = defineComponent({
+        props: ['label'], emits: ['pick'],
+        setup(props, { attrs, slots, emit }) {
+          const taps = local(0)
+          const caption = computed(() => props.label)
+          return () => <button id={attrs.id} onTap={() => emit('pick', ++taps.value)}>
+            {caption.value}<Forward>{slots}</Forward>{taps.value}
+          </button>
+        }
+      })
+      export default { render() {
+        return this.rows.map(row => <Row key={row.key} id={'row-' + row.value} label={row.value}
+          onPick={count => this.picks.push([row.value, count])}>{{
+            default: () => <><text>{row.value}</text><text>!</text></>,
+            title: () => <text>#{row.key}:</text>
+          }}</Row>)
+      } }`, filename, { skipComponentTransform: true })
+    const options = evaluateEntry(result.script!)
+    function text(node: WevuJsxIslandNode): string {
+      return node.text ?? node.children!.map(text).join('')
+    }
+
+    const keys = fc.uniqueArray(fc.integer({ min: 0, max: 5 }))
+    const edits = [[0, 1], [0, 1], [1, 0], [0, 2], [], [0, 2]]
+    await fc.assert(fc.property(fc.array(keys, { minLength: 2, maxLength: 8 }), (frames) => {
+      const state = { rows: [] as { key: number, value: string }[], picks: [] as [string, number][] }
+      let taps = new Map<number, number>()
+      for (const [version, frame] of frames.entries()) {
+        state.rows = frame.map(key => ({ key, value: `${key}-${version}` }))
+        taps = new Map(frame.map(key => [key, taps.get(key) ?? 0]))
+        const buttons: WevuJsxIslandNode[] = options.computed[WEVU_JSX_ISLAND_DATA_KEY].call(state).i0.children
+        expect(buttons.map(button => [button.props!.id, text(button)])).toEqual(
+          state.rows.map(({ key, value }) => [`row-${value}`, `${value}#${key}:${value}!${taps.get(key)}`]),
+        )
+        const first = state.rows[0]
+        if (first) {
+          const count = taps.get(first.key)! + 1
+          taps.set(first.key, count)
+          runJsxIslandHandler(state, { type: 'tap', currentTarget: { dataset: { wvJsxHandler: buttons[0]!.events } } })
+          expect(state.picks).toEqual([[first.value, count]])
+          state.picks.length = 0
+        }
+      }
+    }), {
+      examples: [[edits]],
+      seed: Number(process.env.WEAPP_VITE_PBT_SEED ?? 20261231),
+      numRuns: Number(process.env.WEAPP_VITE_PBT_RUNS ?? 30),
+    })
   })
 
   it('binds colon events on PascalCase auto-imported components in the actual host spelling', async () => {

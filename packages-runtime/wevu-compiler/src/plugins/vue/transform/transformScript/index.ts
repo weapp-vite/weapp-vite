@@ -71,7 +71,7 @@ export function transformScript(source: string, options?: TransformScriptOptions
 
   const vueSfcVisitors = vueSfcTransformPlugin().visitor as Record<string, any>
   const macroVisitors = createMacroVisitors(ast, state, source)
-  const importVisitors = createImportVisitors(ast.program, state)
+  const importVisitors = createImportVisitors(ast.program, state, options?.runtimeCapabilities?.required.includes('jsxIslands'))
   const collectVisitors = createCollectVisitors(state)
   const visitor = {
     ...vueSfcVisitors,

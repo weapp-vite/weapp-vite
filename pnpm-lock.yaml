@@ -3008,6 +3008,9 @@ importers:
       htmlparser2:
         specifier: 'catalog:'
         version: 12.0.0
+      oxc-walker:
+        specifier: 'catalog:'
+        version: 1.1.1(@oxc-project/types@0.165.1)(oxc-parser@0.165.1)(rolldown@1.6.0)
 
   packages-runtime/web-apis:
     dependencies:

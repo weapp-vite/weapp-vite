@@ -307,7 +307,7 @@ export function renderIslandTemplates(context: JsxCompileContext) {
     }
   }
   const leaf = `<template ${directives.ifAttr}="{{${terminalTests.join('||')}}}" is="__wv_leaf" data="{{tag,text,props,events${terminalModes ? ',eventModes' : ''}}}"/>`
-  const loop = `${directives.forAttr}="{{children}}" ${directives.keyAttr}="index"`
+  const loop = `${directives.forAttr}="{{children}}" ${directives.keyAttr}="key"`
   const names = [...slots]
   const layers = Array.from({ length: depth }, (_, i) => {
     const name = layerName(i)

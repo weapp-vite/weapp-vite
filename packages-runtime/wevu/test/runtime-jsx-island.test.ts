@@ -3,7 +3,7 @@ import { WEVU_JSX_ISLAND_DATA_KEY, WEVU_JSX_ISLAND_HANDLER_MAP_KEY } from '@weap
 import { describe, expect, it, vi } from 'vitest'
 import { createApp, getCurrentSetupContext, useAttrs, useSlots } from '../src/internal-runtime'
 import { normalizeClass, normalizeProps, normalizeStyle } from '../src/internal-template'
-import { reactive, ref } from '../src/reactivity'
+import { computed, effectScope, onScopeDispose, reactive, ref, watchSyncEffect } from '../src/reactivity'
 import {
   createCommentVNode,
   createSlots,
@@ -70,7 +70,8 @@ describe('Wevu JSX dynamic island runtime', () => {
     expect(source.class).toEqual(['label', { active: true }])
     expect(source.style).toEqual({ fontSize: '12px' })
     expect(vnode.props).toMatchObject({ class: 'label active', style: 'font-size:12px' })
-    expect(node.children).toEqual([{ kind: 'text', text: '0' }, { kind: 'text', text: ' items' }])
+    expect(node.children).toEqual([{ kind: 'text', text: '0', key: expect.any(Number) }, { kind: 'text', text: ' items', key: expect.any(Number) }])
+    expect(node.children![0]!.key).not.toBe(node.children![1]!.key)
     runJsxIslandHandler(target, { currentTarget: { dataset: { wvJsxHandler: node.events?.tap } } })
     expect(tap).toHaveBeenCalledOnce()
   })
@@ -269,6 +270,21 @@ describe('Wevu JSX dynamic island runtime', () => {
     expect(save.mock.calls).toEqual([['current', false], ['current', false]])
   })
 
+  it.each([['my-title', 'col-1'], ['myTitle', 'col1']])('separates the root slot owner and passes %s and %s as declared props', (title, column) => {
+    const Panel = {
+      props: ['my-title', 'col-1'],
+      setup(props: { myTitle: string, col1: string }, { slots, attrs }: WevuJsxContext) {
+        return () => createVNode('view', attrs, [props.myTitle, props.col1, slots.default!()])
+      },
+    }
+    const vnode = createVNode(Panel, { [title]: 'title', [column]: 'A', id: 'panel' }, {
+      default: () => getCurrentSetupContext() ? 'wrong owner' : 'root',
+    })
+    const panel = normalizeJsxIsland.call({}, vnode, 'slot', islandAdapters)!
+    expect(panel.props).toEqual({ id: 'panel' })
+    expect(panel.children!.map(child => child.text)).toEqual(['title', 'A', 'root'])
+  })
+
   it('projects named content to native slots and camelizes only serialized host props', () => {
     const raw = { 'is': 'my-card', 'scroll-y': false, 'data-item-id': 0, 'aria-label': 'card' }
     const node = normalizeJsxIsland.call({}, createVNode('component', raw, {
@@ -289,7 +305,7 @@ describe('Wevu JSX dynamic island runtime', () => {
   it('reports actual island depth instead of silently dropping rendered leaves', () => {
     const root = createVNode(() => createVNode('view', null, createVNode(Fragment, null, 'last')))
     const render = (maxDepth: number) => normalizeJsxIsland.call({}, root, 'depth-id', { ...islandAdapters, maxDepth })
-    expect(render(3)?.children?.[0]?.children).toEqual([{ kind: 'text', text: 'last' }])
+    expect(render(3)?.children?.[0]?.children).toEqual([{ kind: 'text', text: 'last', key: expect.any(Number) }])
     expect(() => render(2)).toThrow('JSX 动态岛 depth-id 节点深度 3 超出模板上限 2')
   })
 
@@ -386,6 +402,216 @@ describe('Wevu JSX dynamic island runtime', () => {
     }
     expect(update.mock.calls).toEqual([[3.5], ['x'], [''], [0], [false], [null], [undefined]])
     expect(Object.keys(node.events!).sort()).toEqual(['change', 'input'])
+  })
+
+  it('isolates two mounts backed by the same data object and retires each mount exactly once', () => {
+    let next = 0
+    const disposed: number[] = []
+    const clicked: number[] = []
+    const Counter = {
+      setup() {
+        const id = ++next
+        onScopeDispose(() => disposed.push(id))
+        return () => createVNode('button', { onTap: () => clicked.push(id) }, id)
+      },
+    }
+    const app = createApp({
+      data: {},
+      computed: {
+        [WEVU_JSX_ISLAND_DATA_KEY]() {
+          return normalizeJsxIsland.call(this, createVNode(Counter), 'counter', islandAdapters)!
+        },
+      },
+    })
+    const first = app.mount()
+    const second = app.mount()
+    first.unmount()
+    expect(disposed).toEqual([1])
+    const node = second.computed[WEVU_JSX_ISLAND_DATA_KEY]
+    runJsxIslandHandler(second.proxy, { type: 'tap', currentTarget: { dataset: { wvJsxHandler: node.events } } })
+    expect(clicked).toEqual([2])
+    second.unmount()
+    const outer = effectScope()
+    const third = outer.run(() => app.mount())!
+    outer.stop()
+    expect(disposed).toEqual([1, 2])
+    third.unmount()
+    expect(disposed).toEqual([1, 2, 3])
+  })
+
+  it('preserves nested keyed setups, updates captured inputs and releases refs and effects on replacement or unmount', () => {
+    const mounts: string[] = []
+    const stopped: string[] = []
+    const seen: string[] = []
+    const signal = ref(0)
+    const editor = ref<{ edit: (value: string) => void } | null>(null)
+    const Field = {
+      props: ['label'],
+      setup(props: { label: string }, { attrs, expose, slots }: WevuJsxContext) {
+        const initial = props.label
+        mounts.push(initial)
+        const draft = ref('')
+        const caption = computed(() => `${props.label}${attrs.suffix ?? ''}${draft.value}`)
+        watchSyncEffect(() => seen.push(`${initial}:${signal.value}`))
+        onScopeDispose(() => stopped.push(initial))
+        expose({
+          edit(value: string) {
+            draft.value = value
+          },
+        })
+        return () => createVNode('button', null, [caption.value, slots.hint?.()])
+      },
+    }
+    const app = createApp({
+      data: () => ({ rows: ['a', 'b'], decorated: true }),
+      computed: {
+        [WEVU_JSX_ISLAND_DATA_KEY](this: { rows: string[], decorated: boolean }) {
+          const rows = this.rows.map((key, index) => createVNode(Fragment, { key }, [
+            createVNode(Field, {
+              key: 'local',
+              label: `${key}${index}`,
+              ref: key === 'a' ? editor : null,
+              ...this.decorated ? { suffix: ':' } : {},
+            }, this.decorated ? { hint: () => '!' } : {}),
+          ]))
+          return normalizeJsxIsland.call(this, rows, 'editor', islandAdapters)!
+        },
+      },
+    })
+    const runtime = app.mount({ setData() {} })
+    const rows = () => runtime.computed[WEVU_JSX_ISLAND_DATA_KEY].children!.map(row => row.children![0]!.children!.map(text => text.text).join(''))
+    try {
+      expect(rows()).toEqual(['a0:!', 'b1:!'])
+      const exposed = editor.value!
+      exposed.edit('draft')
+      runtime.state.rows = ['b', 'a', 'c']
+      runtime.state.decorated = false
+      expect(rows()).toEqual(['b0', 'a1draft', 'c2'])
+      expect(editor.value).toBe(exposed)
+      expect(mounts).toEqual(['a0', 'b1', 'c2'])
+      runtime.state.rows = ['b']
+      expect(rows()).toEqual(['b0'])
+      expect(editor.value).toBeNull()
+      expect(stopped.sort()).toEqual(['a0', 'c2'])
+      seen.length = 0
+      signal.value++
+      expect(seen).toEqual(['b1:1'])
+      runtime.state.rows = ['a']
+      expect(rows()).toEqual(['a0'])
+      expect(editor.value).not.toBe(exposed)
+    }
+    finally {
+      runtime.unmount()
+    }
+    expect(editor.value).toBeNull()
+    expect(stopped).toEqual(['a0', 'c2', 'b1', 'a0'])
+    seen.length = 0
+    signal.value++
+    expect(seen).toEqual([])
+  })
+
+  it('keeps queued taps and once modifiers on their original keyed nodes and rejects retired datasets', () => {
+    const target = {}
+    const taps: (number | string)[] = []
+    const list = (ids: (number | string)[]) => normalizeJsxIsland.call(target, ids.map(key =>
+      createVNode('button', { key, onTapOnce: () => taps.push(key) })), 'list', islandAdapters)!.children!
+    const tap = (events: unknown) => runJsxIslandHandler(target, { type: 'tap', currentTarget: { dataset: { wvJsxHandler: events } } })
+    const before = list([1, '1'])
+    tap(before[0]!.events)
+    const after = list(['1', 1])
+    expect(after.map(row => row.key)).toEqual([before[1]!.key, before[0]!.key])
+    tap(after[1]!.events)
+    tap(before[1]!.events)
+    list([])
+    const added = list([1])
+    tap(before[0]!.events)
+    expect(taps).toEqual([1, '1'])
+    tap(added[0]!.events)
+    expect(taps).toEqual([1, '1', 1])
+  })
+
+  it('keeps sibling lists and the following unkeyed editor in separate identity scopes', () => {
+    let mounts = 0
+    const Row = {
+      setup() {
+        const id = ++mounts
+        return () => createVNode('text', null, id)
+      },
+    }
+    const owner = {}
+    const list = (ids: string[]) => normalizeJsxIsland.call(owner, createVNode('view', null, [
+      ids.map(key => createVNode(Row, { key })),
+      [createVNode(Row, { key: 'a' })],
+      createVNode(Row),
+    ]), 'groups', islandAdapters)!.children!.map(row => row.children![0]!.text)
+    expect(list(['a'])).toEqual(['1', '2', '3'])
+    expect(list(['b', 'a'])).toEqual(['4', '1', '2', '3'])
+    expect(list([])).toEqual(['2', '3'])
+  })
+
+  it('publishes matching nodes and listeners even when an old exposed ref throws on removal', () => {
+    const owner = {}
+    const tap = vi.fn()
+    const badRef = (value: unknown) => {
+      if (value === null) {
+        throw new Error('detach failed')
+      }
+    }
+    const Button = {
+      setup(_: unknown, { expose }: WevuJsxContext) {
+        expose({})
+        return () => createVNode('button')
+      },
+    }
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      normalizeJsxIsland.call(owner, [createVNode(Button, { ref: badRef })], 'ref', islandAdapters)
+      const next = normalizeJsxIsland.call(owner, [createVNode('button', { onTap: tap }, 'new')], 'ref', islandAdapters)!.children![0]!
+      expect(next.children![0]!.text).toBe('new')
+      runJsxIslandHandler(owner, { type: 'tap', currentTarget: { dataset: { wvJsxHandler: next.events } } })
+      expect(tap).toHaveBeenCalledOnce()
+      expect(report).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ message: 'detach failed' }))
+    }
+    finally {
+      report.mockRestore()
+    }
+  })
+
+  it('keeps the last successful event table and drops tentative setup effects after a render failure', () => {
+    const owner = {}
+    const release = vi.fn(() => {
+      throw new Error('cleanup failed')
+    })
+    const tapped = vi.fn()
+    const seen: string[] = []
+    const Row = {
+      props: ['label'],
+      setup(props: { label: string }, { slots, emit, attrs }: WevuJsxContext) {
+        watchSyncEffect(() => seen.push(props.label))
+        return () => createVNode('button', { onTap: () => emit('pick', props.label, attrs.id, slots.default!()[0]) })
+      },
+    }
+    const row = (value: string) => createVNode(Row, {
+      label: value,
+      id: value,
+      onPick: (...args: string[]) => tapped(value, ...args),
+    }, () => [value])
+    const saved = normalizeJsxIsland.call(owner, [row('ready')], 'one', islandAdapters)!.children![0]!
+    const Broken = {
+      setup() {
+        onScopeDispose(release)
+        return () => {
+          throw new Error('broken render')
+        }
+      },
+    }
+    expect(() => normalizeJsxIsland.call(owner, [row('pending'), createVNode(Broken)], 'one', islandAdapters)).toThrow('broken render')
+    expect(release).toHaveBeenCalledOnce()
+    runJsxIslandHandler(owner, { type: 'tap', currentTarget: { dataset: { wvJsxHandler: saved.events } } })
+    expect(tapped).toHaveBeenCalledExactlyOnceWith('ready', 'ready', 'ready', 'ready')
+    expect(seen).toEqual(['ready'])
+    normalizeJsxIsland.call(owner, [row('next')], 'one', islandAdapters)
+    expect(seen).toEqual(['ready', 'next'])
   })
 
   it('dispatches a multi-event dataset by host type without cross-firing listeners', () => {

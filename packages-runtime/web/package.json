@@ -99,7 +99,8 @@
   },
   "devDependencies": {
     "happy-dom": "catalog:",
-    "htmlparser2": "catalog:"
+    "htmlparser2": "catalog:",
+    "oxc-walker": "catalog:"
   },
   "publishConfig": {
     "access": "public",

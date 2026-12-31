@@ -82,6 +82,7 @@ import {
   shouldRestartStatefulHmrServer,
   shouldUseStatefulHmrSnapshotOnly,
   stampStatefulHmrFullBuild,
+  withStatefulHmrOutputFormat,
 } from './sessionHelpers'
 import { createStatefulHmrSnapshotDiagnostics } from './snapshotDiagnostics'
 import { offerStatefulHmrSnapshot } from './snapshotHandoff'
@@ -117,29 +118,6 @@ interface ActiveSnapshotBatch {
   isSuperseded: () => boolean
   outputTasks: Promise<void>[]
   snapshot: StatefulHmrSnapshot
-}
-
-/**
- * DevEngine 在创建时就会校验 experimental.devMode 的输出格式。
- * Vite 的共享构建配置默认使用小程序宿主需要的 CJS，必须在创建 bundled-dev
- * server 之前切换为 ESM；适配器后续仍会重复校验并强制保持该格式。
- */
-function withStatefulHmrOutputFormat(buildOptions: InlineConfig): InlineConfig {
-  const rolldownOptions = buildOptions.build?.rolldownOptions
-  const configuredOutput = rolldownOptions?.output
-  const output = Array.isArray(configuredOutput)
-    ? configuredOutput.map(item => ({ ...item, format: 'esm' as const }))
-    : { ...(configuredOutput ?? {}), format: 'esm' as const }
-  return {
-    ...buildOptions,
-    build: {
-      ...(buildOptions.build ?? {}),
-      rolldownOptions: {
-        ...(rolldownOptions ?? {}),
-        output,
-      },
-    },
-  }
 }
 
 interface PreparedStatefulHost {

@@ -17,7 +17,7 @@ import {
   WEVU_PROPS_KEY,
   WEVU_SETUP_STATE_KEY,
 } from '@weapp-core/constants'
-import { effect, isReactive, reactive, shallowReactive, stop, touchReactive, watch } from '../../reactivity'
+import { effect, effectScope, isReactive, reactive, shallowReactive, stop, touchReactive, watch } from '../../reactivity'
 import { queueJob } from '../../scheduler'
 import { hasOwn } from '../../utils'
 import { createBindModel } from '../bindModel'
@@ -202,6 +202,8 @@ export function createRuntimeMount<D extends object, C extends ComputedDefinitio
       ? 'always'
       : debugWhen
 
+    // 计算属性的执行期资源随本次挂载退出，不应在卸载后继续消费外部响应式输入。
+    const renderScope = effectScope(true)
     const {
       boundMethods,
       computedRefs,
@@ -210,7 +212,7 @@ export function createRuntimeMount<D extends object, C extends ComputedDefinitio
       computedProxy,
       publicInstance,
       touchSetupMethodsVersion,
-    } = createRuntimeContext({
+    } = renderScope.run(() => createRuntimeContext({
       state,
       setupState: setupState as Record<string, any>,
       computedDefs,
@@ -218,7 +220,8 @@ export function createRuntimeMount<D extends object, C extends ComputedDefinitio
       appConfig,
       includeComputed,
       setDataStrategy,
-    })
+    }))!
+    stopHandles.push(createWatchStopHandle(() => renderScope.stop()))
 
     const currentAdapter: CommitAwareSetDataAdapter = adapter ?? { setData: () => {} }
     const targetLabel = (currentAdapter as any).__wevu_targetLabel as string | undefined

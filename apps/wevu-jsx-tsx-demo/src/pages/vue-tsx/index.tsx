@@ -1,4 +1,4 @@
-import { defineComponent } from 'vue'
+import { defineComponent, ref } from 'vue'
 import { definePageJson } from 'weapp-vite'
 
 function SlotList(_props: object, { slots }: { slots: { default: () => string[] } }) {
@@ -13,6 +13,43 @@ function AmountButton(props: { field: string }, { emit }: { emit: (event: string
   return <button id="vue-tsx-set" onTap={() => emit(`update:${props.field}`, ' 007 ')}>设置金额</button>
 }
 
+const DrinkCounter = defineComponent({
+  props: {
+    drink: { type: String, required: true },
+    position: { type: Number, required: true },
+  },
+  emits: ['add'],
+  setup(props, { emit, slots }) {
+    const quantity = ref(0)
+    function add() {
+      quantity.value += 1
+      emit('add', props.drink)
+    }
+    return () => (
+      <button id={`vue-tsx-${props.drink}`} onTap={add}>
+        {slots.default?.({ position: props.position, quantity: quantity.value })}
+      </button>
+    )
+  },
+})
+
+const breakfast = ['tea', 'coffee', 'juice']
+const lunch = ['coffee', 'milk', 'tea']
+
+function DrinkMenu(props: { isLunch: boolean, onOrder: (order: string) => void }) {
+  const label = props.isLunch ? 'Lunch' : 'Breakfast'
+  const drinks = props.isLunch ? lunch : breakfast
+  return (
+    <>
+      {drinks.map((drink, index) => (
+        <DrinkCounter key={drink} drink={drink} position={index + 1} onAdd={(item: string) => props.onOrder(`${label}: ${item}`)}>
+          {{ default: ({ position, quantity }: { position: number, quantity: number }) => `${label} ${position}. ${drink} × ${quantity}` }}
+        </DrinkCounter>
+      ))}
+    </>
+  )
+}
+
 definePageJson({
   navigationBarTitleText: 'Vue 风格 TSX 页面',
 })
@@ -24,11 +61,19 @@ export default defineComponent({
       amount: 0,
       field: 'amount',
       action: 'ready',
+      isLunch: false,
+      lastOrder: '',
     }
   },
   methods: {
     toggleEnabled() {
       this.enabled = !this.enabled
+    },
+    switchMenu() {
+      this.isLunch = !this.isLunch
+    },
+    recordOrder(order: string) {
+      this.lastOrder = order
     },
     runE2E() {
       const initial = this.enabled
@@ -66,6 +111,9 @@ export default defineComponent({
         </view>
         <text id="vue-tsx-model">{this.amount}</text>
         <text id="vue-tsx-action">{this.action}</text>
+        <button id="vue-tsx-switch-menu" class="btn" onTap={this.switchMenu}>切换早餐 / 午餐菜单</button>
+        <DrinkMenu isLunch={this.isLunch} onOrder={this.recordOrder} />
+        <text id="vue-tsx-order">{this.lastOrder}</text>
         <button class="btn" onTap={this.backHome}>回到 JSX 首页</button>
       </view>
     )

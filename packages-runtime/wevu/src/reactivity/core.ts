@@ -21,13 +21,13 @@ export interface ReactiveEffect<T = any> {
 const targetMap = new WeakMap<object, Map<PropertyKey, Dep>>()
 
 let activeEffect: ReactiveEffect | null = null
-const effectStack: ReactiveEffect[] = []
 let shouldTrack = true
 let activeEffectScope: EffectScopeImpl | undefined
 
 let batchDepth = 0
 let isFlushingBatch = false
 const batchedEffects = new Set<ReactiveEffect>()
+let stagedEffects: Set<ReactiveEffect> | undefined
 const batchedCallbacks = new Set<() => void>()
 
 function runScheduledEffect(ef: ReactiveEffect) {
@@ -177,13 +177,24 @@ export function stop(runner: ReactiveEffect) {
     return
   }
   runner.active = false
+  const scope = (runner as ScopedReactiveEffect)._scope
+  if (scope?.active) {
+    const index = scope.effects.indexOf(runner)
+    if (index !== -1) {
+      scope.effects.splice(index, 1)
+    }
+  }
   cleanupEffect(runner)
-  cleanupNestedEffects(runner)
   if (runner._parent?._children) {
     runner._parent._children.delete(runner)
     runner._parent = undefined
   }
-  runner.onStop?.()
+  try {
+    cleanupNestedEffects(runner)
+  }
+  finally {
+    runner.onStop?.()
+  }
 }
 
 export interface EffectScope {
@@ -331,6 +342,18 @@ export function runWithoutTracking<T>(fn: () => T): T {
   }
 }
 
+/** 子组件的 setup 由自己的作用域管理，不成为外层渲染重算时要销毁的嵌套副作用。 */
+export function runOutsideEffect<T>(fn: () => T): T {
+  const previous = activeEffect
+  activeEffect = null
+  try {
+    return fn()
+  }
+  finally {
+    activeEffect = previous
+  }
+}
+
 function recordEffectScope(effect: ReactiveEffect) {
   if (!activeEffectScope) {
     return
@@ -357,20 +380,19 @@ export function createReactiveEffect<T>(fn: () => T, options: EffectOptions = {}
       return fn()
     }
     cleanupEffect(effect)
+    const previousEffect = activeEffect
     const previousScope = activeEffectScope
     activeEffectScope = effect._scope
     const previousShouldTrack = shouldTrack
     try {
       shouldTrack = true
       effect._running = true
-      effectStack.push(effect)
       activeEffect = effect
       cleanupNestedEffects(effect)
       return fn()
     }
     finally {
-      effectStack.pop()
-      activeEffect = effectStack[effectStack.length - 1] ?? null
+      activeEffect = previousEffect
       effect._running = false
       activeEffectScope = previousScope
       shouldTrack = previousShouldTrack
@@ -446,11 +468,41 @@ function scheduleEffect(ef: ReactiveEffect) {
     runScheduledEffect(ef)
     return
   }
+  if (stagedEffects) {
+    stagedEffects.add(ef)
+    return
+  }
   if (batchDepth > 0 || isFlushingBatch) {
     batchedEffects.add(ef)
     return
   }
   runScheduledEffect(ef)
+}
+
+/** 暂存输入同步引发的消费者通知，计算属性仍立即失效，以便渲染读取本次值。 */
+export function stageInputEffects(pending: Set<ReactiveEffect>, update: () => void) {
+  const previous = stagedEffects
+  stagedEffects = pending
+  try {
+    runOutsideEffect(update)
+  }
+  finally {
+    stagedEffects = previous
+  }
+}
+
+/** 仅在宿主事件表已切换后唤醒订阅者。不能在外层计算仍执行时丢掉重入更新。 */
+export function publishInputEffects(pending: Set<ReactiveEffect>) {
+  if (!pending.size) {
+    return
+  }
+  const flush = () => batch(() => pending.forEach(scheduleEffect))
+  if (activeEffect) {
+    queueJob(flush)
+  }
+  else {
+    flush()
+  }
 }
 
 export function trigger(target: object, key: PropertyKey) {

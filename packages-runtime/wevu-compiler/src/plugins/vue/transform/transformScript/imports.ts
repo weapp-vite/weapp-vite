@@ -1,7 +1,7 @@
 import type { NodePath } from '@weapp-vite/ast/babelTraverse'
 import type { TransformState } from './utils'
 import * as t from '@weapp-vite/ast/babelTypes'
-import { WE_VU_MODULE_ID, WE_VU_RUNTIME_APIS } from '../../../../constants'
+import { WE_VU_INTERNAL_REACTIVITY_APIS, WE_VU_MODULE_ID, WE_VU_RUNTIME_APIS } from '../../../../constants'
 import { WE_VU_RUNTIME_CAPABILITY_INSTALLERS } from '../../../../runtimeCapabilities'
 import { ensureRuntimeImport } from '../scriptRuntimeImport'
 
@@ -184,7 +184,19 @@ const INTERNAL_RUNTIME_VALUE_EXPORTS = new Set([
   'watchSyncEffect',
 ])
 
-export function createImportVisitors(program: t.Program, state: TransformState) {
+// JSX 动态岛的 setup 和渲染必须共享响应式依赖图，否则 Vue ref 的更新不会触发宿主 setData。
+const ISLAND_VUE_APIS = new Set([...MOVED_VUE_RUNTIME_APIS, ...WE_VU_INTERNAL_REACTIVITY_APIS])
+
+export function createImportVisitors(program: t.Program, state: TransformState, jsxIslands = false) {
+  // 单独导出的子组件没有页面清单。上游可能从 vue 或 wevu 导入 createVNode，
+  // 两种写法都会落到同一 Wevu 渲染器，不能按导入顺序决定 ref 的归属。
+  const rendersJsx = jsxIslands || program.body.some(node =>
+    t.isImportDeclaration(node) && node.importKind !== 'type'
+    && (node.source.value === 'vue' || node.source.value === WE_VU_MODULE_ID)
+    && node.specifiers.some(specifier => t.isImportSpecifier(specifier)
+      && specifier.importKind !== 'type' && t.isIdentifier(specifier.imported, { name: 'createVNode' })),
+  )
+  const vueAPIs = rendersJsx ? ISLAND_VUE_APIS : MOVED_VUE_RUNTIME_APIS
   return {
     ImportDeclaration(path: NodePath<t.ImportDeclaration>) {
       const { node } = path
@@ -196,7 +208,7 @@ export function createImportVisitors(program: t.Program, state: TransformState) 
 
       const source = node.source.value
       const runtimeAPIs = source === 'vue'
-        ? MOVED_VUE_RUNTIME_APIS
+        ? vueAPIs
         : source === WE_VU_MODULE_ID ? INTERNAL_RUNTIME_VALUE_EXPORTS : undefined
 
       const remaining = node.specifiers.filter((specifier) => {
