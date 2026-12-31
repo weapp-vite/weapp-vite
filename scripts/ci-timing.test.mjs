@@ -85,33 +85,44 @@ it('renders one overview comment with failing checks, timings and the rerun hint
 })
 
 it('collects failed jobs of the triggering run as gate checks', async () => {
-  const pages = [
-    { jobs: Array.from({ length: 100 }, (_, index) => ({ name: `matrix-${index}`, status: 'completed', conclusion: 'success' })) },
-    {
-      jobs: [
-        { name: 'Build and Test (ubuntu-latest / Node LTS-1)', status: 'completed', conclusion: 'failure' },
-        { name: 'Coverage shard 2', status: 'completed', conclusion: 'skipped' },
-        { name: 'Website Preview', status: 'completed', conclusion: 'cancelled' },
-        { name: 'Acceptance and Agent', status: 'in_progress', conclusion: null },
-      ],
-    },
+  const jobs = [
+    ...Array.from({ length: 181 }, (_, index) => ({ name: `matrix-${index}`, status: 'completed', conclusion: 'success' })),
+    { name: 'Build and Test (ubuntu-latest / Node LTS-1)', status: 'completed', conclusion: 'failure' },
+    { name: 'Coverage shard 2', status: 'completed', conclusion: 'skipped' },
+    { name: 'Website Preview', status: 'completed', conclusion: 'cancelled' },
+    { name: 'Acceptance and Agent', status: 'in_progress', conclusion: null },
   ]
+  const requests = []
   const request = async (_apiUrl, _token, pathname) => {
-    const page = Number(new URL(pathname, 'https://api.test').searchParams.get('page'))
-    return pages[page - 1]
+    requests.push(pathname)
+    const params = new URL(pathname, 'https://api.test').searchParams
+    const page = Number(params.get('page'))
+    const size = Number(params.get('per_page'))
+    if (size > 30) {
+      throw new Error('GitHub API 502')
+    }
+    return { jobs: jobs.slice((page - 1) * size, page * size) }
   }
   const options = { apiUrl: 'https://api.test', token: 'token', repository: 'owner/repo', runId: '42' }
   await expect(collectFailedChecks({ ...options, request })).resolves.toEqual([
     { context: 'Build and Test (ubuntu-latest / Node LTS-1)', state: 'failure' },
     { context: 'Website Preview', state: 'cancelled' },
   ])
-  // 读取检查失败只影响概览内容，不能让报告作业失败。
-  expect(await collectFailedChecks({
+  expect(requests).toEqual(Array.from({ length: 7 }, (_, index) => `/repos/owner/repo/actions/runs/42/jobs?filter=latest&per_page=30&page=${index + 1}`))
+  // 后续分页不可用时概览仍能发布，但不得把不完整列表报为全部通过。
+  const checks = await collectFailedChecks({
     ...options,
-    request: async () => {
-      throw new Error('boom')
+    request: async (...args) => {
+      if (args[2].endsWith('&page=2')) {
+        throw new Error('boom')
+      }
+      return request(...args)
     },
-  })).toEqual([])
+  })
+  const overview = renderOverview({ runId: '42', runUrl: 'https://api.test/run/42', conclusion: 'failure', checks })
+  expect(overview).toContain('未能读取完整检查列表')
+  expect(overview).toContain('`failure`')
+  expect(overview).not.toContain('没有未通过的检查')
 })
 
 it('collects downloaded timing artifacts and skips broken evidence', async () => {

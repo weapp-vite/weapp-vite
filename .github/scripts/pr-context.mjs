@@ -47,7 +47,20 @@ export function profilePaths(name, profile, alwaysPaths = []) {
     : []
 }
 
-/** 手动 PR 验证只读解析一次目标，后续任务消费固定的提交信息。 */
+function normalizedJobScopes(jobScopes) {
+  return jobScopes && typeof jobScopes === 'object' && !Array.isArray(jobScopes) ? jobScopes : {}
+}
+
+/** 任务范围命中只依赖已冻结的变更文件；公共路径或截断结果保持保守全选。 */
+export function resolveJobScopes(jobScopes, files, alwaysPaths = [], conservative = false) {
+  const paths = files.flatMap(file => [file.filename, file.previous_filename].filter(Boolean))
+  return Object.fromEntries(Object.entries(normalizedJobScopes(jobScopes)).map(([name, filters]) => [
+    name,
+    conservative || matchesFilters(paths, [...alwaysPaths, ...filters]),
+  ]))
+}
+
+/** 手动 PR 验证只读解析一次目标，后续任务消费固定的提交信息；任务范围仅由原生 PR 上下文计算。 */
 export async function resolvePrContext({ repository, runId, runAttempt = 1, driverSha, refName, prNumber = '', paths = [], baseBranches = [], checkoutMode = 'merge' }, get) {
   if (!['head', 'merge'].includes(checkoutMode)) {
     throw new Error('PR checkout mode must be head or merge')
@@ -68,6 +81,7 @@ export async function resolvePrContext({ repository, runId, runAttempt = 1, driv
     headRepository: repository,
     checkoutSha: sha(driverSha),
     checkoutMode: 'ref',
+    scopes: {},
   }
   const input = String(prNumber).trim()
   if (!input) {
@@ -113,7 +127,8 @@ export async function resolvePrContext({ repository, runId, runAttempt = 1, driv
         }
       }
       // API 超过三千条时可能截断；宁可保留验证，不把未知变更当作无关路径。
-      context.shouldRun = files.length >= 3000 || matchesFilters(files.flatMap(file => [file.filename, file.previous_filename].filter(Boolean)), pathFilters)
+      const truncated = files.length >= 3000
+      context.shouldRun = truncated || matchesFilters(files.flatMap(file => [file.filename, file.previous_filename].filter(Boolean)), pathFilters)
     }
     if (context.shouldRun && checkoutMode === 'merge') {
       if (!pull.merge_commit_sha) {

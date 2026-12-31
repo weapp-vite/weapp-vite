@@ -236,8 +236,9 @@ jobs:
       main_command: pnpm vitest run -c e2e/vitest.e2e.ci.config.ts e2e/ci/hmr-layout-shared-template-wxs.test.ts
       e2e_platform: weapp
     secrets: inherit
+  # 手动 PR 上下文可能来自尚未返回 scopes 的默认分支脚本；toJSON 区分缺失（null）与显式 false，缺失时保守执行。
   shared-compiler-hosts:
-    if: ${{ !cancelled() && ((!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event))) && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
+    if: ${{ !cancelled() && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full') && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event)) || toJSON(fromJSON(inputs.pr_context).scopes.sharedCompilerHosts) != 'false')) }}
     name: Shared Compiler Hosts (${{ matrix.os }} / Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})
     strategy:
       fail-fast: false
@@ -266,7 +267,7 @@ jobs:
         .tmp/shared-hosts/artifacts.json
     secrets: inherit
   e2e-workspace-build-ubuntu:
-    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') }}
+    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event)) || inputs.hmr-diagnostic == 'workspace-hmr' || toJSON(fromJSON(inputs.pr_context).scopes.miniappPlatform) != 'false' || toJSON(fromJSON(inputs.pr_context).scopes.workspaceHmr) != 'false' || toJSON(fromJSON(inputs.pr_context).scopes.webProjectBuilds) != 'false' || toJSON(fromJSON(inputs.pr_context).scopes.webBrowserSmoke) != 'false' || toJSON(fromJSON(inputs.pr_context).scopes.webE2eBaseline) != 'false') }}
     name: Shared Workspace Build (Ubuntu / Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})
     uses: ./.github/workflows/reusable-node-command.yml
     with:
@@ -281,7 +282,7 @@ jobs:
       build_artifact_name: e2e-workspace-ubuntu-weapp-build
     secrets: inherit
   e2e-workspace-build-macos:
-    if: ${{ fromJSON(inputs.pr_context).platformLane != 'non-macos' && !cancelled() && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
+    if: ${{ fromJSON(inputs.pr_context).platformLane != 'non-macos' && !cancelled() && (fromJSON(inputs.pr_context).isPr && (toJSON(fromJSON(inputs.pr_context).scopes.webE2eBaseline) != 'false' || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event))) && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
     name: Shared Workspace Build (macOS / Node lts)
     uses: ./.github/workflows/reusable-node-command.yml
     with:
@@ -297,7 +298,7 @@ jobs:
       build_artifact_name: ${{ inputs.shared_macos_build_artifact == '' && 'e2e-workspace-macos-weapp-build' || '' }}
     secrets: inherit
   miniapp-platform-build-gate:
-    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
+    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && (fromJSON(inputs.pr_context).isPr && (toJSON(fromJSON(inputs.pr_context).scopes.miniappPlatform) != 'false' || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event))) && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
     name: Miniapp Platform Build Gate (Ubuntu / Node lts)
     needs: e2e-workspace-build-ubuntu
     uses: ./.github/workflows/reusable-node-command.yml
@@ -339,7 +340,7 @@ jobs:
     secrets: inherit
   web-component-behavior-pr:
     # 常规 PR 只在 macOS 做构建冒烟，使用已有的 Ubuntu 产物验证真实组件交互。
-    if: ${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && fromJSON(inputs.pr_context).isPr && fromJSON(inputs.pr_context).platformLane == 'non-macos' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full') }}
+    if: ${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && fromJSON(inputs.pr_context).isPr && fromJSON(inputs.pr_context).platformLane == 'non-macos' && (toJSON(fromJSON(inputs.pr_context).scopes.webE2eBaseline) != 'false' || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event))) && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full') }}
     name: Web Component Behavior (Chromium / Node lts)
     needs: e2e-workspace-build-ubuntu
     uses: ./.github/workflows/reusable-node-command.yml
@@ -359,7 +360,7 @@ jobs:
         -t 逐页完成移动与桌面行为断言
     secrets: inherit
   web-e2e-baseline-pr:
-    if: ${{ fromJSON(inputs.pr_context).platformLane != 'non-macos' && !cancelled() && (inputs.shared_macos_build_artifact != '' || needs.e2e-workspace-build-macos.result == 'success') && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
+    if: ${{ fromJSON(inputs.pr_context).platformLane != 'non-macos' && !cancelled() && (inputs.shared_macos_build_artifact != '' || needs.e2e-workspace-build-macos.result == 'success') && (fromJSON(inputs.pr_context).isPr && (toJSON(fromJSON(inputs.pr_context).scopes.webE2eBaseline) != 'false' || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event))) && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
     name: Web E2E Baseline (Node lts)
     needs: e2e-workspace-build-macos
     uses: ./.github/workflows/reusable-node-command.yml
@@ -381,7 +382,7 @@ jobs:
         .tmp/wot-ui-compat/web/**
     secrets: inherit
   web-project-builds:
-    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event))) }}
+    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event)) || toJSON(fromJSON(inputs.pr_context).scopes.webProjectBuilds) != 'false') }}
     name: Web Project Builds (Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})
     needs: e2e-workspace-build-ubuntu
     uses: ./.github/workflows/reusable-node-command.yml
@@ -396,7 +397,7 @@ jobs:
       main_command: pnpm e2e:web:build-projects
     secrets: inherit
   web-browser-smoke:
-    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event))) }}
+    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event)) || toJSON(fromJSON(inputs.pr_context).scopes.webBrowserSmoke) != 'false') }}
     name: Web Browser Smoke (Firefox / WebKit / Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})
     needs: e2e-workspace-build-ubuntu
     uses: ./.github/workflows/reusable-node-command.yml
@@ -413,7 +414,7 @@ jobs:
       playwright_browsers: firefox webkit
     secrets: inherit
   workspace-hmr-pr:
-    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') && !startsWith((fromJSON(inputs.pr_context).headRef), 'release/pnpm-version')) }}
+    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && (fromJSON(inputs.pr_context).isPr && (toJSON(fromJSON(inputs.pr_context).scopes.workspaceHmr) != 'false' || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event)) || inputs.hmr-diagnostic == 'workspace-hmr') && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') && !startsWith((fromJSON(inputs.pr_context).headRef), 'release/pnpm-version')) }}
     name: Workspace HMR Changed Projects (Node lts)
     needs: e2e-workspace-build-ubuntu
     uses: ./.github/workflows/reusable-node-command.yml
@@ -483,7 +484,7 @@ jobs:
       actions: read
       checks: read
     name: Miniapp (${{ matrix.os }} / Node ${{ matrix.node-version }})
-    if: ${{ !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full') }}
+    if: ${{ !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full') && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event)) || toJSON(fromJSON(inputs.pr_context).scopes.miniappPlatform) != 'false') }}
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(inputs.pr_context).ciToolchain.parallel.macos }}

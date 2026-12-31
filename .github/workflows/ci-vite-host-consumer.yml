@@ -1,6 +1,8 @@
 name: Vite Host Consumer
 
 on:
+  schedule:
+    - cron: '20 2 * * *'
   workflow_dispatch:
     inputs:
       pr-number:
@@ -20,6 +22,7 @@ permissions:
 
 jobs:
   pr-context:
+    if: ${{ github.repository == 'weapp-vite/weapp-vite' || github.event_name != 'schedule' }}
     uses: ./.github/workflows/reusable-pr-context.yml
     permissions:
       contents: read

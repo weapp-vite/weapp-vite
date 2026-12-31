@@ -32,16 +32,25 @@ export async function request(endpoint, body, method) {
   }
 }
 
-export async function pages(endpoint, get = request, field) {
+export function pages(endpoint, get = request, field) {
+  return readPages(endpoint, get, field, 100)
+}
+
+/** 大矩阵重跑时每个任务携带完整步骤，按 GitHub 默认的 30 条分批读取，避免百条响应触发网关超时。 */
+export function latestRunJobs(runId, get = request) {
+  return readPages(`/actions/runs/${runId}/jobs?filter=latest`, get, 'jobs', 30)
+}
+
+async function readPages(endpoint, get, field, perPage) {
   const all = []
   for (let page = 1; ; page++) {
-    const response = await get(`${endpoint}${endpoint.includes('?') ? '&' : '?'}per_page=100&page=${page}`)
+    const response = await get(`${endpoint}${endpoint.includes('?') ? '&' : '?'}per_page=${perPage}&page=${page}`)
     const rows = field ? response[field] : response
     if (!Array.isArray(rows)) {
       throw new TypeError('Invalid GitHub paginated response')
     }
     all.push(...rows)
-    if (rows.length < 100) {
+    if (rows.length < perPage) {
       return all
     }
   }

@@ -145,9 +145,10 @@ describe('manual PR workflow entry points', () => {
   })
 
   it('retains scheduled checks and production push triggers', async () => {
-    for (const name of ['ci.yml', 'ci-policy.yml', 'ci-e2e.yml', 'ci-tutorial-e2e.yml', 'ci-create-weapp-vite.yml', 'nightly-performance.yml']) {
+    for (const name of ['ci.yml', 'ci-policy.yml', 'ci-e2e.yml', 'ci-tutorial-e2e.yml', 'ci-create-weapp-vite.yml', 'ci-vite-host-consumer.yml', 'nightly-performance.yml']) {
       expect((await readWorkflow(name)).on.schedule, name).toHaveLength(1)
     }
+    expect((await readWorkflow('ci-vite-host-consumer.yml')).jobs['pr-context'].if).toBe(expression(`github.repository == 'weapp-vite/weapp-vite' || github.event_name != 'schedule'`))
     expect((await readWorkflow('deploy-website.yml')).on).not.toHaveProperty('push')
     expect((await readWorkflow('repoctl-docs.yml')).on.push.branches).toEqual(['main'])
     expect((await readWorkflow('release.yml')).on.push.branches).toContain('main')

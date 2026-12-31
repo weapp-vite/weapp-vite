@@ -23,8 +23,10 @@ function sourceRequest(source, jobs = approvedJobs, metadata = { id: 1, full_nam
       return metadata
     }
     if (endpoint.startsWith('/actions/runs/123/jobs?')) {
-      const page = Number(new URL(endpoint, 'https://api.example.test').searchParams.get('page'))
-      return { jobs: jobs.slice((page - 1) * 100, page * 100) }
+      const params = new URL(endpoint, 'https://api.example.test').searchParams
+      const page = Number(params.get('page'))
+      const size = Number(params.get('per_page'))
+      return { jobs: jobs.slice((page - 1) * size, page * size) }
     }
     throw new Error(`Unexpected API: ${endpoint}`)
   })
@@ -88,25 +90,22 @@ describe('native report source before artifact downloads', () => {
     expect((await resolveNativeReportSource(repository, '123', request)).shouldReport).toBe(false)
   })
 
-  it('finds successful approval and freeze beyond the first 100 jobs, including a failed overall run', async () => {
-    const jobs = [...Array.from({ length: 100 }).fill({ name: 'Other job', conclusion: 'failure' }), ...approvedJobs]
-    const request = vi.fn(async (endpoint) => {
-      if (endpoint === '/actions/runs/123') {
-        return run
-      }
-      const page = Number(new URL(endpoint, 'https://api.example.test').searchParams.get('page'))
-      return { jobs: jobs.slice((page - 1) * 100, page * 100) }
-    })
-    expect(await resolveNativeReportSource(repository, '123', request)).toMatchObject({ run, jobs, shouldReport: true })
-    expect(request.mock.calls).toHaveLength(3)
-    expect(request.mock.calls[2][0]).toContain('page=2')
+  it('keeps all 185 jobs and verifies approval and freeze across small pages of a failed run', async () => {
+    const jobs = Array.from({ length: 185 }, (_, id) => ({ name: `Other job ${id}`, conclusion: 'failure' }))
+    jobs[119] = approvedJobs[0]
+    jobs[180] = approvedJobs[1]
+    const request = sourceRequest(run, jobs)
+    expect(await resolveNativeReportSource(repository, '123', request)).toEqual({ run, jobs, shouldReport: true })
+    expect(request.mock.calls.slice(1).map(([endpoint]) => endpoint)).toEqual(
+      Array.from({ length: 7 }, (_, index) => `/actions/runs/123/jobs?filter=latest&per_page=30&page=${index + 1}`),
+    )
   })
 
   it('authenticates protected control provenance before admitting a failed refresh as a report source', async () => {
     const source = refreshRun()
     const request = sourceRequest(source)
     expect(await resolveNativeReportSource(repository, '123', request)).toMatchObject({ run: source, jobs: approvedJobs, shouldReport: true })
-    expect(request.mock.calls.map(([endpoint]) => endpoint)).toEqual(['/actions/runs/123', '', '/actions/runs/123/jobs?filter=latest&per_page=100&page=1'])
+    expect(request.mock.calls.map(([endpoint]) => endpoint)).toEqual(['/actions/runs/123', '', '/actions/runs/123/jobs?filter=latest&per_page=30&page=1'])
   })
 
   it.each([

@@ -332,22 +332,22 @@ it('collectRolldownDependencyMatrix and formatter print package specs', () => {
 it('verifyRolldownCatalogReferences accepts package manifests wired to catalog', () => {
   const projectRoot = '/workspace'
   const manifests = new Map([
-    [`${projectRoot}/package.json`, {
+    [path.join(projectRoot, 'package.json'), {
       devDependencies: {
         rolldown: 'catalog:',
       },
     }],
-    [`${projectRoot}/packages-runtime/web/package.json`, {
+    [path.join(projectRoot, 'packages-runtime/web/package.json'), {
       dependencies: {
         rolldown: 'catalog:',
       },
     }],
-    [`${projectRoot}/packages/weapp-vite/package.json`, {
+    [path.join(projectRoot, 'packages/weapp-vite/package.json'), {
       dependencies: {
         rolldown: 'catalog:',
       },
     }],
-    [`${projectRoot}/packages/rolldown-require/package.json`, {
+    [path.join(projectRoot, 'packages/rolldown-require/package.json'), {
       peerDependencies: {
         rolldown: 'catalog:',
       },
@@ -362,22 +362,22 @@ it('verifyRolldownCatalogReferences accepts package manifests wired to catalog',
 it('verifyRolldownCatalogReferences rejects literal rolldown versions in managed manifests', () => {
   const projectRoot = '/workspace'
   const manifests = new Map([
-    [`${projectRoot}/package.json`, {
+    [path.join(projectRoot, 'package.json'), {
       devDependencies: {
         rolldown: '1.0.0-rc.12',
       },
     }],
-    [`${projectRoot}/packages-runtime/web/package.json`, {
+    [path.join(projectRoot, 'packages-runtime/web/package.json'), {
       dependencies: {
         rolldown: '1.0.0-rc.12',
       },
     }],
-    [`${projectRoot}/packages/weapp-vite/package.json`, {
+    [path.join(projectRoot, 'packages/weapp-vite/package.json'), {
       dependencies: {
         rolldown: '1.0.0-rc.9',
       },
     }],
-    [`${projectRoot}/packages/rolldown-require/package.json`, {
+    [path.join(projectRoot, 'packages/rolldown-require/package.json'), {
       peerDependencies: {
         rolldown: 'catalog:',
       },
@@ -392,22 +392,22 @@ it('verifyRolldownCatalogReferences rejects literal rolldown versions in managed
 it('syncRolldownCatalogReferences rewrites managed manifests back to catalog protocol', () => {
   const projectRoot = '/workspace'
   const manifests = new Map([
-    [`${projectRoot}/package.json`, {
+    [path.join(projectRoot, 'package.json'), {
       devDependencies: {
         rolldown: '1.0.0-rc.12',
       },
     }],
-    [`${projectRoot}/packages-runtime/web/package.json`, {
+    [path.join(projectRoot, 'packages-runtime/web/package.json'), {
       dependencies: {
         rolldown: '1.0.0-rc.12',
       },
     }],
-    [`${projectRoot}/packages/weapp-vite/package.json`, {
+    [path.join(projectRoot, 'packages/weapp-vite/package.json'), {
       dependencies: {
         rolldown: '1.0.0-rc.12',
       },
     }],
-    [`${projectRoot}/packages/rolldown-require/package.json`, {
+    [path.join(projectRoot, 'packages/rolldown-require/package.json'), {
       peerDependencies: {
         rolldown: '^1.0.0-rc.12',
       },
@@ -425,36 +425,36 @@ it('syncRolldownCatalogReferences rewrites managed manifests back to catalog pro
   })
 
   assert.deepEqual(changedFiles, [
-    `${projectRoot}/package.json`,
-    `${projectRoot}/packages-runtime/web/package.json`,
-    `${projectRoot}/packages/weapp-vite/package.json`,
-    `${projectRoot}/packages/rolldown-require/package.json`,
+    path.join(projectRoot, 'package.json'),
+    path.join(projectRoot, 'packages-runtime/web/package.json'),
+    path.join(projectRoot, 'packages/weapp-vite/package.json'),
+    path.join(projectRoot, 'packages/rolldown-require/package.json'),
   ])
-  assert.equal(writes.get(`${projectRoot}/package.json`)?.devDependencies?.rolldown, 'catalog:')
-  assert.equal(writes.get(`${projectRoot}/packages-runtime/web/package.json`)?.dependencies?.rolldown, 'catalog:')
-  assert.equal(writes.get(`${projectRoot}/packages/weapp-vite/package.json`)?.dependencies?.rolldown, 'catalog:')
-  assert.equal(writes.get(`${projectRoot}/packages/rolldown-require/package.json`)?.peerDependencies?.rolldown, 'catalog:')
+  assert.equal(writes.get(path.join(projectRoot, 'package.json'))?.devDependencies?.rolldown, 'catalog:')
+  assert.equal(writes.get(path.join(projectRoot, 'packages-runtime/web/package.json'))?.dependencies?.rolldown, 'catalog:')
+  assert.equal(writes.get(path.join(projectRoot, 'packages/weapp-vite/package.json'))?.dependencies?.rolldown, 'catalog:')
+  assert.equal(writes.get(path.join(projectRoot, 'packages/rolldown-require/package.json'))?.peerDependencies?.rolldown, 'catalog:')
 })
 
 it('syncRolldownCatalogReferences keeps already-synced manifests untouched', () => {
   const projectRoot = '/workspace'
   const manifests = new Map([
-    [`${projectRoot}/package.json`, {
+    [path.join(projectRoot, 'package.json'), {
       devDependencies: {
         rolldown: 'catalog:',
       },
     }],
-    [`${projectRoot}/packages-runtime/web/package.json`, {
+    [path.join(projectRoot, 'packages-runtime/web/package.json'), {
       dependencies: {
         rolldown: 'catalog:',
       },
     }],
-    [`${projectRoot}/packages/weapp-vite/package.json`, {
+    [path.join(projectRoot, 'packages/weapp-vite/package.json'), {
       dependencies: {
         rolldown: 'catalog:',
       },
     }],
-    [`${projectRoot}/packages/rolldown-require/package.json`, {
+    [path.join(projectRoot, 'packages/rolldown-require/package.json'), {
       peerDependencies: {
         rolldown: 'catalog:',
       },

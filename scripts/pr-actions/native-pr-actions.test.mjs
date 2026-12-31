@@ -267,6 +267,138 @@ describe('native PR approval context', () => {
     }
   })
 
+  it('freezes job scopes from changed files and keeps shared, fallback and truncated inputs conservative', async () => {
+    const { options, get, state } = fixture()
+    const policy = resolvePrCheckPolicy(JSON.parse(await readFile(new URL('../../.github/pr-checks.json', import.meta.url), 'utf8')))
+    options.profiles = policy.prProfiles
+    options.alwaysPaths = policy.alwaysPaths
+    options.jobScopes = policy.jobScopes
+    state.workload = { ...workload, profiles: ['ci'] }
+    const allScopes = {
+      webProjectBuilds: true,
+      webBrowserSmoke: true,
+      webE2eBaseline: true,
+      sharedCompilerHosts: true,
+      miniappPlatform: true,
+      workspaceHmr: true,
+      templateCorpus: true,
+      weapiCompat: true,
+    }
+    state.files = [{ filename: 'packages/agent-core/src/index.ts', status: 'modified' }]
+    const agentOnly = await resolveNativePrContext(options, get)
+    expect(agentOnly.selections).toMatchObject({ 'ci': true, 'ci-e2e': false })
+    expect(agentOnly.selectionSources['ci-e2e']).toBe('skipped')
+    expect(agentOnly.scopes).toEqual({
+      webProjectBuilds: false,
+      webBrowserSmoke: false,
+      webE2eBaseline: false,
+      sharedCompilerHosts: false,
+      miniappPlatform: false,
+      workspaceHmr: false,
+      templateCorpus: false,
+      weapiCompat: false,
+    })
+    // 旧策略未声明某项范围时仍保守执行，不能让单个缺失项关闭整个 profile。
+    const { miniappPlatform: omitted, ...legacyScopes } = policy.jobScopes
+    expect(omitted.length).toBeGreaterThan(0)
+    expect((await resolveNativePrContext({ ...options, jobScopes: legacyScopes }, get)).selections['ci-e2e']).toBe(true)
+    state.files = [{ filename: 'docs/moved.md', previous_filename: 'integrations/shared-hmr-tailwind/prepare.mjs', status: 'renamed' }]
+    const moved = await resolveNativePrContext(options, get)
+    expect(moved.selections['ci-e2e']).toBe(true)
+    expect(moved.scopes).toMatchObject({ sharedCompilerHosts: true, miniappPlatform: false })
+    state.files = [{ filename: 'packages/hmr/src/index.ts', status: 'modified' }]
+    expect((await resolveNativePrContext(options, get)).scopes).toEqual({
+      webProjectBuilds: true,
+      webBrowserSmoke: true,
+      webE2eBaseline: true,
+      sharedCompilerHosts: true,
+      miniappPlatform: true,
+      workspaceHmr: true,
+      templateCorpus: false,
+      weapiCompat: false,
+    })
+    state.files = [{ filename: 'apps/weapp-vite-web-demo/src/main.ts', status: 'modified' }]
+    expect((await resolveNativePrContext(options, get)).scopes).toEqual({
+      webProjectBuilds: false,
+      webBrowserSmoke: true,
+      webE2eBaseline: true,
+      sharedCompilerHosts: false,
+      miniappPlatform: true,
+      workspaceHmr: true,
+      templateCorpus: false,
+      weapiCompat: false,
+    })
+    for (const dependency of ['packages-runtime/i18n/src/index.ts', 'packages-runtime/wevu-compiler/src/index.ts', 'packages/devtools-runtime/src/index.ts', 'packages/qr/src/index.ts']) {
+      state.files = [{ filename: dependency, status: 'modified' }]
+      expect((await resolveNativePrContext(options, get)).scopes, dependency).toEqual({
+        webProjectBuilds: true,
+        webBrowserSmoke: true,
+        webE2eBaseline: true,
+        sharedCompilerHosts: true,
+        miniappPlatform: true,
+        workspaceHmr: true,
+        templateCorpus: false,
+        weapiCompat: false,
+      })
+    }
+    for (const dependency of ['scripts/run-scoped-turbo.ts', 'scripts/vite/nodeTestSourceTransform.ts']) {
+      state.files = [{ filename: dependency, status: 'modified' }]
+      expect((await resolveNativePrContext(options, get)).scopes, dependency).toEqual(allScopes)
+    }
+    state.files = [{ filename: 'packages/wxml/src/index.ts', status: 'modified' }]
+    expect((await resolveNativePrContext(options, get)).scopes).toEqual({
+      ...allScopes,
+      weapiCompat: false,
+    })
+    state.files = [{ filename: 'packages/devtools-runtime/src/lease/machine.ts', status: 'modified' }]
+    expect((await resolveNativePrContext(options, get)).scopes).toMatchObject({
+      miniappPlatform: true,
+      workspaceHmr: true,
+      templateCorpus: true,
+      weapiCompat: false,
+    })
+    for (const changed of ['@weapp-core/api/src/index.ts', '@weapp-core/types/src/index.ts', 'packages-runtime/weapi/src/index.ts']) {
+      state.files = [{ filename: changed, status: 'modified' }]
+      expect((await resolveNativePrContext(options, get)).scopes, changed).toMatchObject({
+        miniappPlatform: true,
+        workspaceHmr: true,
+        templateCorpus: false,
+        weapiCompat: true,
+      })
+    }
+    state.files = [{ filename: 'e2e/scripts/run-e2e-suite.ts', status: 'modified' }]
+    expect((await resolveNativePrContext(options, get)).scopes).toEqual({
+      webProjectBuilds: false,
+      webBrowserSmoke: false,
+      webE2eBaseline: true,
+      sharedCompilerHosts: true,
+      miniappPlatform: true,
+      workspaceHmr: true,
+      templateCorpus: false,
+      weapiCompat: false,
+    })
+    state.files = [{ filename: 'e2e/vitest.e2e.dom.setup.ts', status: 'modified' }]
+    expect((await resolveNativePrContext(options, get)).scopes).toEqual({
+      webProjectBuilds: false,
+      webBrowserSmoke: false,
+      webE2eBaseline: true,
+      sharedCompilerHosts: true,
+      miniappPlatform: true,
+      workspaceHmr: true,
+      templateCorpus: false,
+      weapiCompat: false,
+    })
+    state.files = [{ filename: '.github/workflows/validate-ci-e2e.yml', status: 'modified' }]
+    expect((await resolveNativePrContext(options, get)).scopes).toEqual(allScopes)
+    state.files = [{ filename: '.unclassified-root-input', status: 'modified' }]
+    expect((await resolveNativePrContext(options, get)).scopes).toEqual(allScopes)
+    state.files = Array.from({ length: 3000 }, (_, index) => ({ filename: `docs/page-${index}.md`, status: 'modified' }))
+    expect((await resolveNativePrContext(options, get)).scopes).toEqual(allScopes)
+    state.workload = { ...workload, pullRequests: [42], profiles: ['ci'] }
+    state.files = [{ filename: 'packages/agent-core/src/index.ts', status: 'modified' }]
+    expect((await resolveNativePrContext(options, get)).scopes).toEqual(allScopes)
+  })
+
   it('keeps ordinary PR selections unchanged and adds only explicitly approved workload profiles', async () => {
     const { options, get, state } = fixture()
     state.files = [{ filename: 'docs/guide.md', status: 'modified' }]
