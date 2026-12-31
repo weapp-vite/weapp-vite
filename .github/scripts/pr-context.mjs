@@ -51,12 +51,40 @@ function normalizedJobScopes(jobScopes) {
   return jobScopes && typeof jobScopes === 'object' && !Array.isArray(jobScopes) ? jobScopes : {}
 }
 
+function changedPaths(files) {
+  return files.flatMap(file => [file.filename, file.previous_filename].filter(Boolean))
+}
+
+const CHANGED_PROJECT_ROOTS = new Set(['apps', 'e2e-apps', 'templates'])
+const NON_RUNTIME_CHANGE_PREFIXES = ['.changeset/', 'docs/', 'website/']
+const NON_RUNTIME_CHANGE_FILE = /\.mdx?$/iu
+
+/** 只有全部有效改动都落在明确的项目目录时才能缩小测试矩阵；共享、截断或未知路径保持全选。 */
+export function resolveChangedProjects(files, conservative = false) {
+  if (conservative) {
+    return null
+  }
+  const projects = new Set()
+  for (const file of changedPaths(files)) {
+    if (NON_RUNTIME_CHANGE_PREFIXES.some(prefix => file.startsWith(prefix)) || NON_RUNTIME_CHANGE_FILE.test(file)) {
+      continue
+    }
+    const [root, name, ...rest] = file.split('/')
+    if (!CHANGED_PROJECT_ROOTS.has(root) || !name || !rest.length || name === 'shared' || name === '__temp__' || name.startsWith('.')) {
+      return null
+    }
+    projects.add(`${root}/${name}`)
+  }
+  return projects.size ? [...projects].sort() : null
+}
+
 /** 任务范围命中只依赖已冻结的变更文件；公共路径或截断结果保持保守全选。 */
 export function resolveJobScopes(jobScopes, files, alwaysPaths = [], conservative = false) {
-  const paths = files.flatMap(file => [file.filename, file.previous_filename].filter(Boolean))
+  const paths = changedPaths(files)
+  const always = alwaysPaths.length > 0 && matchesFilters(paths, alwaysPaths)
   return Object.fromEntries(Object.entries(normalizedJobScopes(jobScopes)).map(([name, filters]) => [
     name,
-    conservative || matchesFilters(paths, [...alwaysPaths, ...filters]),
+    conservative || always || matchesFilters(paths, filters),
   ]))
 }
 

@@ -310,7 +310,7 @@ describe('bounded HMR workflow diagnosis', () => {
       'web-browser-smoke': 'webBrowserSmoke',
       'e2e-workspace-build-macos': 'webE2eBaseline',
       'web-e2e-baseline-pr': 'webE2eBaseline',
-      'web-component-behavior-pr': 'webE2eBaseline',
+      'web-component-behavior-pr': 'webComponentBehavior',
       'miniapp-platform': 'miniappPlatform',
       'workspace-hmr-pr': 'workspaceHmr',
     }
@@ -329,9 +329,9 @@ describe('bounded HMR workflow diagnosis', () => {
     expect(String(jobs['workspace-hmr-pr']?.if)).toContain(`(toJSON(fromJSON(inputs.pr_context).scopes.workspaceHmr) != 'false' || ${manualFull} || inputs.hmr-diagnostic == 'workspace-hmr')`)
     expect(String(jobs['e2e-workspace-build-macos']?.if)).toContain(`fromJSON(inputs.pr_context).isPr && (toJSON(fromJSON(inputs.pr_context).scopes.webE2eBaseline) != 'false' || ${manualFull})`)
     expect(String(jobs['web-e2e-baseline-pr']?.if)).toContain(`fromJSON(inputs.pr_context).isPr && (toJSON(fromJSON(inputs.pr_context).scopes.webE2eBaseline) != 'false' || ${manualFull})`)
-    expect(String(jobs['web-component-behavior-pr']?.if)).toContain(`fromJSON(inputs.pr_context).platformLane == 'non-macos' && (toJSON(fromJSON(inputs.pr_context).scopes.webE2eBaseline) != 'false' || ${manualFull})`)
+    expect(String(jobs['web-component-behavior-pr']?.if)).toContain(`fromJSON(inputs.pr_context).platformLane == 'non-macos' && (toJSON(fromJSON(inputs.pr_context).scopes.webComponentBehavior) != 'false' || ${manualFull})`)
     const workspaceBuild = String(jobs['e2e-workspace-build-ubuntu']?.if)
-    for (const scope of ['miniappPlatform', 'workspaceHmr', 'webProjectBuilds', 'webBrowserSmoke', 'webE2eBaseline']) {
+    for (const scope of ['miniappPlatform', 'workspaceHmr', 'webProjectBuilds', 'webBrowserSmoke', 'webE2eBaseline', 'webComponentBehavior']) {
       expect(workspaceBuild, scope).toContain(`toJSON(fromJSON(inputs.pr_context).scopes.${scope}) != 'false'`)
     }
     expect(workspaceBuild).toContain(`(!fromJSON(inputs.pr_context).isPr || ${manualFull} || inputs.hmr-diagnostic == 'workspace-hmr'`)
@@ -364,7 +364,7 @@ describe('bounded HMR workflow diagnosis', () => {
       }
     }
     expect(gated).toBeGreaterThanOrEqual(10)
-    expect([...scopes].sort()).toEqual(['miniappPlatform', 'sharedCompilerHosts', 'templateCorpus', 'webBrowserSmoke', 'webE2eBaseline', 'webProjectBuilds', 'workspaceHmr'])
+    expect([...scopes].sort()).toEqual(['miniappPlatform', 'sharedCompilerHosts', 'templateCorpus', 'webBrowserSmoke', 'webComponentBehavior', 'webE2eBaseline', 'webProjectBuilds', 'workspaceHmr'])
   })
 
   it.each<DiagnosticScenario>([
@@ -446,7 +446,7 @@ describe('bounded HMR workflow diagnosis', () => {
   it('runs the workspace build dependency for manual full diagnostics but keeps scoped gating on native PRs', async () => {
     const { jobs } = await workflow()
     const build = jobs['e2e-workspace-build-ubuntu']!
-    const noScopes = { sharedCompilerHosts: false, webProjectBuilds: false, webBrowserSmoke: false, miniappPlatform: false, workspaceHmr: false, webE2eBaseline: false }
+    const noScopes = { sharedCompilerHosts: false, webProjectBuilds: false, webBrowserSmoke: false, miniappPlatform: false, workspaceHmr: false, webE2eBaseline: false, webComponentBehavior: false }
     expect(evaluateJobCondition(build, { context: { isPr: true, scopes: noScopes } })).toBe(true)
     expect(evaluateJobCondition(build, { eventName: 'pull_request', context: { isPr: true, event: 'pull_request', scopes: noScopes } })).toBe(false)
     expect(evaluateJobCondition(build, { context: { isPr: true, event: 'native_refresh', scopes: noScopes } })).toBe(false)
@@ -455,7 +455,8 @@ describe('bounded HMR workflow diagnosis', () => {
     const webComponent = jobs['web-component-behavior-pr']!
     const webComponentContext = { isPr: true, platformLane: 'non-macos', scopes: noScopes }
     expect(evaluateJobCondition(webComponent, { eventName: 'pull_request', context: { ...webComponentContext, event: 'pull_request' } })).toBe(false)
-    expect(evaluateJobCondition(webComponent, { eventName: 'pull_request', context: { ...webComponentContext, event: 'pull_request', scopes: { ...noScopes, webE2eBaseline: true } } })).toBe(true)
+    expect(evaluateJobCondition(webComponent, { eventName: 'pull_request', context: { ...webComponentContext, event: 'pull_request', scopes: { ...noScopes, webE2eBaseline: true } } })).toBe(false)
+    expect(evaluateJobCondition(webComponent, { eventName: 'pull_request', context: { ...webComponentContext, event: 'pull_request', scopes: { ...noScopes, webComponentBehavior: true } } })).toBe(true)
     expect(evaluateJobCondition(webComponent, { eventName: 'workflow_dispatch', context: webComponentContext })).toBe(true)
     expect(evaluateJobCondition(webComponent, { eventName: 'workflow_dispatch', context: { ...webComponentContext, event: 'native_refresh' } })).toBe(false)
     expect(evaluateJobCondition(webComponent, { eventName: 'workflow_dispatch', diagnostic: 'lifecycle', context: webComponentContext })).toBe(false)

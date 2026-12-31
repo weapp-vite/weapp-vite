@@ -189,6 +189,7 @@ jobs:
       BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ fromJSON(inputs.pr_context || '{}').checkoutSha || github.sha }}
       PR_BASE_SHA: ${{ fromJSON(inputs.pr_context || '{}').baseSha }}
       PR_HEAD_REF: ${{ fromJSON(inputs.pr_context || '{}').headRef }}
+      PR_CHANGED_PROJECTS: ${{ toJSON(fromJSON(inputs.pr_context || '{}').changedProjects) }}
       RESOLVED_PR_NUMBER: ${{ format('{0}', fromJSON(inputs.pr_context || '{}').prNumber || '') }}
       WEAPP_VITE_E2E_EXCLUDE_PROJECTS: ${{ inputs.e2e_exclude_projects }}
       BUILD_ARTIFACT_EXPECTED_SCOPE: ${{ inputs.build_artifact_scope }}
