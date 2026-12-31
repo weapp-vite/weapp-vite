@@ -134,6 +134,7 @@ it.each(['native', 'weapp'] as const)('closes a real %s host after stop races an
   const release = path.join(root, 'release-config')
   const configFile = path.join(root, 'original.config.mjs')
   const adapter = pathToFileURL(path.resolve(import.meta.dirname, '../../packages/weapp-vite/dist/vite.mjs')).href
+  // Vite 内置的 Chokidar 在读取轮询环境变量前就会选择 FSEvents，需在配置中明确监听后端。
   const original = `
 import { existsSync } from 'node:fs'
 import process from 'node:process'
@@ -147,6 +148,7 @@ export default async () => {
     while (!existsSync(${JSON.stringify(release)})) await delay(10)
   }
   return {
+    server: { watch: { usePolling: true } },
     ${profile === 'weapp' ? 'weapp: { srcRoot: \'src\', autoRoutes: false, mcp: false, hmr: { runtime: \'stateful-experimental\' } },' : ''}
     plugins: [${profile === 'weapp' ? 'weapp(),' : ''}{
       name: 'native-restart-close-observer',
