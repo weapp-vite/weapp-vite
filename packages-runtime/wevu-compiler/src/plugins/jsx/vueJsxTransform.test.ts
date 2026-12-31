@@ -468,4 +468,44 @@ export default defineComponent((props: Props) => <view>{props.title}</view>)
     expect(result.code).toMatch(/title:\s*\{\s*type:\s*String,\s*required:\s*true/)
     expect(result.code).toMatch(/count:\s*\{\s*type:\s*Number,\s*required:\s*false/)
   })
+
+  it('compiles local functional component onPick_once to onPickOnce and preserves once semantics across reorder and remount', async () => {
+    const compiled = transformVueJsxScript(
+      'export const render = (Picker, onPick) => <Picker onPick_once={onPick} />',
+      '/project/src/local-once.tsx',
+      false,
+    )
+    expect(compiled.code).toContain('onPickOnce')
+
+    const { renderRows, picked } = await evaluateJsx(`
+      const picked = []
+      const Picker = (props, { emit }) => <button onTap={() => emit('pick', props.id)}>{props.id}</button>
+      const renderRows = ids => ids.map(id => <Picker key={id} id={id} onPick_once={value => picked.push(value)} />)
+      ;({ renderRows, picked })
+    `)
+    const target = {}
+    const render = (ids: string[]) => runtime.normalizeJsxIsland.call(
+      target,
+      renderRows(ids),
+      'local-once-compiled',
+      { normalizeClass: String, normalizeStyle: String },
+    )!.children!
+    const tap = (events: unknown) => runJsxIslandHandler(target, {
+      type: 'tap',
+      currentTarget: { dataset: { wvJsxHandler: events } },
+    })
+
+    const initial = render(['a', 'b'])
+    tap(initial[0]!.events)
+    const reordered = render(['b', 'a'])
+    tap(reordered[1]!.events)
+    tap(reordered[0]!.events)
+    expect(picked).toEqual(['a', 'b'])
+
+    render([])
+    const remounted = render(['a'])
+    tap(remounted[0]!.events)
+    tap(remounted[0]!.events)
+    expect(picked).toEqual(['a', 'b', 'a'])
+  })
 })

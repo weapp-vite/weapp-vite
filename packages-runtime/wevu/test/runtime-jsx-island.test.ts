@@ -535,6 +535,58 @@ describe('Wevu JSX dynamic island runtime', () => {
     expect(taps).toEqual([1, '1', 1])
   })
 
+  it.each([
+    [
+      'functional component',
+      (props: { id: string }, { emit }: WevuJsxContext) =>
+        createVNode('button', { onTap: () => emit('pick', props.id) }, props.id),
+    ],
+    [
+      'object component',
+      {
+        props: { id: String },
+        emits: ['pick'],
+        setup(props: { id: string }, { emit }: WevuJsxContext) {
+          return () => createVNode('button', { onTap: () => emit('pick', props.id) }, props.id)
+        },
+      },
+    ],
+  ] as const)('preserves local %s onPickOnce across keyed reorder and resets after unmount/remount', (_kind, Picker) => {
+    const target = {}
+    const picked: string[] = []
+    const renderList = (ids: string[]) => normalizeJsxIsland.call(
+      target,
+      ids.map(id => createVNode(Picker as any, { key: id, id, onPickOnce: (value: string) => picked.push(value) })),
+      'local-once',
+      islandAdapters,
+    )!.children!
+    const tap = (events: unknown) => runJsxIslandHandler(target, {
+      type: 'tap',
+      currentTarget: { dataset: { wvJsxHandler: events } },
+    })
+
+    // 首次挂载：触发 a 一次，再次触发不重复回调
+    const initial = renderList(['a', 'b'])
+    tap(initial[0]!.events)
+    tap(initial[0]!.events)
+    expect(picked).toEqual(['a'])
+
+    // 同 key 重排：a 保留已触发状态不重复触发；b 首次触发仅回调一次
+    const reordered = renderList(['b', 'a'])
+    expect(reordered.map(row => row.key)).toEqual([initial[1]!.key, initial[0]!.key])
+    tap(reordered[1]!.events)
+    tap(reordered[0]!.events)
+    tap(reordered[0]!.events)
+    expect(picked).toEqual(['a', 'b'])
+
+    // 卸载后再挂载同 key：重置 once 状态，可再次触发一次
+    renderList([])
+    const remounted = renderList(['a'])
+    tap(remounted[0]!.events)
+    tap(remounted[0]!.events)
+    expect(picked).toEqual(['a', 'b', 'a'])
+  })
+
   it('keeps sibling lists and the following unkeyed editor in separate identity scopes', () => {
     let mounts = 0
     const Row = {
