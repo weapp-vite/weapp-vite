@@ -89,6 +89,21 @@ async function scheduler(machine) {
 /** 由 execute 本身发出开始信号，关闭前不放行，避免依靠固定延时猜测去抖窗口。 */
 async function snapshotScheduler(machine) {
   const { StatefulHmrSnapshotScheduler } = await tsImport('../../packages/weapp-vite/src/runtime/statefulHmr/snapshotScheduler.ts', import.meta.url)
+  const refresh = new StatefulHmrSnapshotScheduler({
+    execute: async () => { throw new Error('已交接的刷新不应再次执行') },
+  })
+  let refreshState = machine.step(machine.initial, 'requestSnapshot', ['refresh'])
+  refresh.request('refresh', ['page.tsx'])
+  const stale = refresh.captureRefreshHandoff('page.tsx')
+  refresh.request('refresh', ['page.tsx'])
+  refreshState = machine.step(refreshState, 'requestSnapshot', ['refresh'])
+  stale()
+  refreshState = machine.step(refreshState, 'handoffRefresh', [false])
+  assert.equal(refresh.isPending(), refreshState.timerActive)
+  refresh.captureRefreshHandoff('page.tsx')()
+  refreshState = machine.step(refreshState, 'handoffRefresh', [true])
+  assert.equal(refresh.isPending(), refreshState.timerActive)
+  await refresh.close()
   for (const sameCause of [true, false]) {
     const started = Promise.withResolvers()
     const pending = Promise.withResolvers()

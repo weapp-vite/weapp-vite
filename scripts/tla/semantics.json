@@ -60,9 +60,9 @@
     "digest": "7293bdbed88ca4ef415f4f19fbca4257d7046db0ee79b7d333e5c56d1f5a564a"
   },
   "packages/weapp-vite/src/runtime/statefulHmr/snapshotScheduler.tla.ts": {
-    "states": 146,
-    "edges": 271,
-    "digest": "2d4319632e1659ee430f0a5dc8ef8404878c55d04540d5b07a7286f0c1013eed"
+    "states": 152,
+    "edges": 295,
+    "digest": "39a2c1499cc0dbd38de84c09068912fb5816a361157aba13909cbe77f2909955"
   },
   "packages/weapp-vite/src/runtime/statefulHmr/transport.tla.ts": {
     "states": 2084,

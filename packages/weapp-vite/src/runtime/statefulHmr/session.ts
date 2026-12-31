@@ -31,7 +31,7 @@ import { ENTRY_GRAPH_CHANGE_REASON } from '../../plugins/hooks/useLoadEntry/entr
 import { prepareOutputOwnership } from '../../plugins/outputFinalizer/ownership'
 import { isReactHmrTemplateSource, resolveReactTemplateHmrCapability } from '../../plugins/react/hmr'
 import { setTailwindStyleOwners } from '../../plugins/tailwindcss/styleOwners'
-import { readCompilerInputSync } from '../../plugins/utils/sourceSnapshot'
+import { compilerSnapshotSourceId, readCompilerInputSync } from '../../plugins/utils/sourceSnapshot'
 import { collectJsxTemplateOwners } from '../../plugins/vue/transform/componentResolutionDependencies'
 import { resolveOutputExtensions } from '../../utils/outputExtensions'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
@@ -1139,6 +1139,12 @@ class StatefulHmrSession {
       this.buildEvents.emitEvent({ code: 'ERROR', error: failure, result: undefined as never })
       return false
     }
+    // 同一次入口保存会先排入 watcher 刷新，再收到原生 Patch。交付本身仍完整构建、
+    // 核验注册并提交资产；无 Patch、共享依赖或不含该入口原始源码时保留独立刷新。
+    const entry = files.length === 1 && patches.length ? files[0] : undefined
+    const handoff = entry && /\.[jt]sx$/.test(entry) && this.entryIds.has(entry) && compilerHmrHost.isRawInput(entry)
+      ? this.snapshotScheduler.captureRefreshHandoff(entry)
+      : undefined
     let preparation: ReturnType<ReturnType<typeof getCompilerHmrHost>['prepare']> | undefined
     const prepareProviders = () => {
       preparation ??= getCompilerHmrHost(this.ctx).prepare(input).catch((error) => {
@@ -1161,7 +1167,17 @@ class StatefulHmrSession {
             needsSnapshot,
             patches,
             prepareProviders,
-            rebuild: (files, sources) => sources ? this.snapshots.rebuild(files, sources) : this.snapshots.rebuild(files),
+            rebuild: (changed, sources) => {
+              if (handoff && entry && sources) {
+                const capturedId = compilerSnapshotSourceId(sources, entry)
+                const source = sources.get(capturedId)
+                // 等待期间软链可能改指；即使内容相同，新目标也不能由旧快照接管。
+                if (typeof source === 'string' && capturedId === compilerSourceId(entry) && source === compilerHmrHost.readSource(entry)) {
+                  handoff()
+                }
+              }
+              return sources ? this.snapshots.rebuild(changed, sources) : this.snapshots.rebuild(changed)
+            },
             sourcemap: Boolean(this.server.config.build.sourcemap),
             onPreparationStage: this.diagnostics
               ? observation => this.diagnostics!.preparation(input.revision, files, observation)

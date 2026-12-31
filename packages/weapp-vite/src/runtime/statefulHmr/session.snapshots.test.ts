@@ -686,6 +686,89 @@ describe('stateful snapshot output transactions', () => {
     expect(delta).toHaveBeenCalledOnce()
   })
 
+  it.each(['jsx', 'tsx'])('publishes one frozen snapshot and waits for the client on a direct %s patch', async (ext) => {
+    const file = path.join(root, `src/page.${ext}`)
+    const session = await start(registeredSnapshot(snapshot('red'), [file]), [file])
+    const host = getCompilerHmrHost(session.ctx)
+    const source = 'export default { render() { return <view /> } }'
+    host.captureRaw(file, source)
+    const ack = Promise.withResolvers<void>()
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockReturnValue(ack.promise)
+    session.rebuild.mockResolvedValue(registeredSnapshot(snapshot('blue'), [file]))
+    harness.writeOutput.mockClear()
+
+    session.sourceChange(file)
+    expect(emitUpdate([file], { type: 'Patch', code: 'void 0', filename: 'update.js' })).toBe(true)
+    let settled = false
+    const done = session.whenSettled().then(() => {
+      settled = true
+    })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(session.rebuild).toHaveBeenCalledOnce()
+    expect(session.rebuild.mock.calls[0]?.[1]?.get(file)).toBe(source)
+    expect(writtenAssets()).toContainEqual(expect.objectContaining({ fileName: contentFile, source: '<view data-color="blue"></view>' }))
+    expect(delta).toHaveBeenCalledOnce()
+    expect(settled).toBe(false)
+    ack.resolve()
+    await done
+    expect(session.runtime.phase).toBe('stateful')
+  })
+
+  it('preserves a newer JSX refresh while the first delivery waits for its provider', async () => {
+    const file = path.join(root, 'src/page.tsx')
+    const session = await start(registeredSnapshot(snapshot('red'), [file]), [file])
+    const host = getCompilerHmrHost(session.ctx)
+    const pending = Promise.withResolvers<WeappCompilerHmrPreparation>()
+    host.register('delayed', () => pending.promise)
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
+    const original = 'export default () => <text>original</text>'
+    const changed = original.replace('original', 'changed')
+    session.rebuild.mockImplementation(async (_, sources) => registeredSnapshot(
+      snapshot('blue'),
+      [file],
+      sources?.get(file) === changed ? 'changed-template' : undefined,
+    ))
+    host.captureRaw(file, original)
+    session.sourceChange(file)
+    emitUpdate([file], { type: 'Patch', code: 'void 0', filename: 'update.js' })
+    host.captureRaw(file, changed)
+    session.sourceChange(file)
+    pending.resolve({})
+    await vi.advanceTimersByTimeAsync(100)
+    expect(session.rebuild.mock.calls.map(([, sources]) => sources?.get(file))).toEqual([original, changed])
+    expect(delta).toHaveBeenCalledOnce()
+    expect(session.runtime.fallback).toMatchObject({ code: 'native-registration', files: [file] })
+  })
+
+  it('rejects settlement without sending a delta if the handed-off JSX snapshot fails', async () => {
+    const file = path.join(root, 'src/page.jsx')
+    const session = await start(registeredSnapshot(snapshot('red'), [file]), [file])
+    getCompilerHmrHost(session.ctx).captureRaw(file, 'export default () => <view />')
+    const failure = new Error('JSX snapshot failed')
+    session.rebuild.mockRejectedValue(failure)
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
+    session.sourceChange(file)
+    emitUpdate([file], { type: 'Patch', code: 'void 0', filename: 'update.js' })
+    const rejected = expect(session.whenSettled()).rejects.toBe(failure)
+    await vi.advanceTimersByTimeAsync(100)
+    await rejected
+    expect(delta).not.toHaveBeenCalled()
+    expect(session.rebuild).toHaveBeenCalledOnce()
+  })
+
+  it('retains the JSX watcher fallback when the native update is a Noop', async () => {
+    const file = path.join(root, 'src/page.tsx')
+    const session = await start(registeredSnapshot(snapshot('red'), [file]), [file])
+    getCompilerHmrHost(session.ctx).captureRaw(file, 'export default () => <text>changed</text>')
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
+    session.rebuild.mockResolvedValue(registeredSnapshot(snapshot('blue'), [file], 'changed-template'))
+    session.sourceChange(file)
+    emitUpdate([file], { type: 'Noop' })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(session.runtime.fallback).toMatchObject({ code: 'native-registration', files: [file] })
+    expect(delta).not.toHaveBeenCalled()
+  })
+
   it('keeps settlement pending through a debounced refresh and its final output write', async () => {
     const session = await start()
     const rebuilt = Promise.withResolvers<StatefulHmrSnapshot>()
