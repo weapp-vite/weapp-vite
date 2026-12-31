@@ -7,12 +7,12 @@ import { isAutoImportCandidateTag } from '../../utils/vueTemplateTags'
 import { getMiniProgramTemplatePlatform } from '../vue/compiler/template'
 import { isNativeDomCompilation } from '../vue/transform/compileVueFile/nativeDom'
 import { applyCompilerTemplateWrappers, mergeCompilerLayoutUsingComponents } from '../vue/transform/compileVueFile/pageLayout'
-import { extractJsonMacroFromScriptSetup, mayContainJsonMacro } from '../vue/transform/jsonMacros'
+import { extractJsonMacroFromScriptSetupWithSourceMap, mayContainJsonMacro } from '../vue/transform/jsonMacros'
 import { createJsonMerger } from '../vue/transform/jsonMerge'
 import { transformScript } from '../vue/transform/script'
 import { createJsxDiagnostics, reportJsxDiagnostics } from './compileJsx/diagnostics'
 import { injectDynamicIslandRuntime, stripRenderOptionFromScript } from './compileJsx/script'
-import { compileJsxTemplateAndCollectComponents } from './compileJsx/template'
+import { compileJsxTemplateAndCollectComponents, parseJsxModule } from './compileJsx/template'
 import { createJsxTemplateRegistrationSignature } from './templateRegistration'
 
 const LEADING_DOT_RE = /^\./
@@ -52,15 +52,17 @@ export async function compileJsxFile(
   const mergeJson = createJsonMerger(options?.json?.mergeStrategy, { filename, kind: jsonKind })
 
   let scriptSource = source
+  let originalAst: ReturnType<typeof parseJsxModule> | undefined
   let scriptMacroConfig: Record<string, any> | undefined
   let scriptMacroHash: string | undefined
   const scriptLang = path.extname(filename).replace(LEADING_DOT_RE, '') || undefined
 
   if (mayContainJsonMacro(source)) {
     try {
-      const extracted = await extractJsonMacroFromScriptSetup(source, filename, scriptLang, {
+      // JSON 宏只读取原始语法树。模板沿用原始文件位置，剥离后的脚本仍按新源码处理。
+      const extracted = await extractJsonMacroFromScriptSetupWithSourceMap(source, filename, scriptLang, {
         merge: (target, incoming) => mergeJson(target, incoming, 'macro'),
-      })
+      }, undefined, content => originalAst = parseJsxModule(content, filename))
       scriptSource = extracted.stripped
       scriptMacroConfig = extracted.config
       scriptMacroHash = extracted.macroHash
@@ -82,7 +84,7 @@ export async function compileJsxFile(
     scriptAst,
     dynamicIslands,
     dependencies,
-  } = compileJsxTemplateAndCollectComponents(source, filename, options)
+  } = compileJsxTemplateAndCollectComponents(source, filename, options, originalAst)
 
   const autoUsingComponentsMap: Record<string, string> = {}
   const localComponentAliases = new Map<string, string>()

@@ -88,12 +88,13 @@ async function extractJsonMacroFromScriptSetupInternal(
   lang?: string,
   options?: JsonMacroExtractionOptions,
   sourceMap?: ScriptSetupSourceMapOptions,
+  parse?: (source: string) => ReturnType<typeof parseScriptSetupAst>,
 ): Promise<JsonMacroExtractionResultWithMap> {
   if (!mayContainJsonMacro(content)) {
     return { stripped: content }
   }
 
-  const ast = parseScriptSetupAst(content, filename)
+  const ast = parseScriptSetupAst(content, filename, parse)
   const { macroNames, calls } = collectMacroCalls(ast, filename)
   assertSingleMacro(macroNames, filename)
 
@@ -152,8 +153,9 @@ export async function extractJsonMacroFromScriptSetupWithSourceMap(
   lang: string | undefined,
   options: JsonMacroExtractionOptions | undefined,
   sourceMap: ScriptSetupSourceMapOptions | undefined,
+  parse?: (source: string) => ReturnType<typeof parseScriptSetupAst>,
 ) {
-  return await extractJsonMacroFromScriptSetupInternal(content, filename, lang, options, sourceMap)
+  return await extractJsonMacroFromScriptSetupInternal(content, filename, lang, options, sourceMap, parse)
 }
 
 export { stripJsonMacroCallsFromCode }

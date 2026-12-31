@@ -1,6 +1,7 @@
 import type { EncodedSourceMapLike } from '../../../../utils/sourcemap'
 import vm from 'node:vm'
 import * as t from '@weapp-vite/ast/babelTypes'
+import { LRUCache } from 'lru-cache'
 import MagicString from 'magic-string'
 import path from 'pathe'
 import { bundleRequire } from 'rolldown-require'
@@ -18,14 +19,32 @@ import {
 } from './serialize'
 import { resolveStaticDefineOptionsValues } from './static'
 
+interface DefineOptionsSourceMap {
+  source: string
+  sourceFile: string
+  offset: number
+}
+
+interface StaticEdit {
+  start: number
+  end: number
+  literal: string
+}
+
+// 只缓存字面量的替换范围和文本。不同 SFC 的偏移、文件名和映射按当前调用重建。
+const staticEdits = new LRUCache<string, StaticEdit[]>({
+  max: 64,
+  maxSize: 512 * 1024,
+  sizeCalculation: (edits, source) => source.length + edits.reduce((size, edit) => size + edit.literal.length, 0),
+})
+
 interface EvaluateDefineOptionsResult {
   values: unknown[]
   dependencies: string[]
   scopeValues: Record<string, unknown>
 }
 
-function collectDefineOptionsStatements(content: string, filename: string) {
-  const ast = babelParse(content, BABEL_TS_MODULE_PARSER_OPTIONS)
+function collectDefineOptionsStatements(ast: t.File, filename: string) {
   const args: t.Node[] = []
   for (const statement of ast.program.body) {
     if (!t.isExpressionStatement(statement) || !t.isCallExpression(statement.expression)
@@ -37,7 +56,7 @@ function collectDefineOptionsStatements(content: string, filename: string) {
     }
     args.push(statement.expression.arguments[0]!)
   }
-  return { ast, args }
+  return args
 }
 
 function evaluateStaticExpression(source: string) {
@@ -239,6 +258,38 @@ async function resolveDefineOptionsValue(raw: unknown) {
   return next
 }
 
+function applyDefineOptionsEdits(
+  content: string,
+  edits: StaticEdit[],
+  sourceMap: DefineOptionsSourceMap | undefined,
+  dependencies: string[] = [],
+) {
+  const ms = sourceMap
+    ? new MagicString(sourceMap.source, { offset: sourceMap.offset })
+    : new MagicString(content)
+  for (const edit of edits) {
+    ms.overwrite(edit.start, edit.end, edit.literal)
+  }
+
+  const code = sourceMap ? ms.slice(0, content.length) : ms.toString()
+  const result = { code, dependencies: dependencies.filter(Boolean) }
+  if (!sourceMap || code === content) {
+    return result
+  }
+  const sourceFile = sourceMap.sourceFile
+  let map: EncodedSourceMapLike | undefined
+  return {
+    ...result,
+    get map() {
+      return map ??= ms.generateMap({
+        hires: true,
+        includeContent: true,
+        source: sourceFile,
+      }) as EncodedSourceMapLike
+    },
+  }
+}
+
 /**
  * 将 defineOptions 的参数内联为静态字面量，允许参数引用局部变量或导入值。
  */
@@ -246,17 +297,19 @@ export async function inlineScriptSetupDefineOptionsArgs(
   content: string,
   filename: string,
   lang?: string,
-  sourceMap?: {
-    source: string
-    sourceFile: string
-    offset: number
-  },
+  sourceMap?: DefineOptionsSourceMap,
+  parse?: (source: string) => t.File,
 ): Promise<{
   code: string
   dependencies: string[]
   map?: EncodedSourceMapLike
 }> {
-  const { args, ast } = collectDefineOptionsStatements(content, filename)
+  const cached = staticEdits.get(content)
+  if (cached) {
+    return applyDefineOptionsEdits(content, cached, sourceMap)
+  }
+  const ast = parse ? parse(content) : babelParse(content, BABEL_TS_MODULE_PARSER_OPTIONS)
+  const args = collectDefineOptionsStatements(ast, filename)
   if (!args.length) {
     return {
       code: content,
@@ -298,9 +351,7 @@ export async function inlineScriptSetupDefineOptionsArgs(
     }
   }
 
-  const ms = sourceMap
-    ? new MagicString(sourceMap.source, { offset: sourceMap.offset })
-    : new MagicString(content)
+  const edits: StaticEdit[] = []
   for (let index = 0; index < args.length; index += 1) {
     const argNode = args[index]
     if (!argNode || typeof argNode.start !== 'number' || typeof argNode.end !== 'number') {
@@ -308,24 +359,11 @@ export async function inlineScriptSetupDefineOptionsArgs(
     }
     const value = await resolveDefineOptionsValue(values[index])
     const literal = serializeStaticValueToExpression(value, new WeakSet<object>(), scopeValues)
-    ms.overwrite(argNode.start, argNode.end, literal)
+    edits.push({ start: argNode.start, end: argNode.end, literal })
   }
 
-  const code = sourceMap ? ms.slice(0, content.length) : ms.toString()
-  const result = { code, dependencies: dependencies.filter(Boolean) }
-  if (!sourceMap || code === content) {
-    return result
+  if (staticValues && edits.length) {
+    staticEdits.set(content, edits)
   }
-  const sourceFile = sourceMap.sourceFile
-  let map: EncodedSourceMapLike | undefined
-  return {
-    ...result,
-    get map() {
-      return map ??= ms.generateMap({
-        hires: true,
-        includeContent: true,
-        source: sourceFile,
-      }) as EncodedSourceMapLike
-    },
-  }
+  return applyDefineOptionsEdits(content, edits, sourceMap, dependencies)
 }

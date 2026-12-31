@@ -15,9 +15,13 @@ export function mayContainJsonMacro(content: string) {
   return JSON_MACRO_HINT_RE.test(content)
 }
 
-export function parseScriptSetupAst(content: string, filename: string): BabelFile {
+function parseModule(content: string) {
+  return babelParse(content, BABEL_TS_MODULE_PARSER_OPTIONS) as BabelFile
+}
+
+export function parseScriptSetupAst(content: string, filename: string, parse = parseModule): BabelFile {
   try {
-    return babelParse(content, BABEL_TS_MODULE_PARSER_OPTIONS) as BabelFile
+    return parse(content)
   }
   catch (error) {
     const message = error instanceof Error ? error.message : String(error)
