@@ -227,10 +227,13 @@ export function resolveJsxProps(source: string, filename: string, output: MagicS
   resolveTypes(source, filename, output)
 }
 
+// 只排除不可能是函数入口的文本。SFC 编译器生成的 as _defineComponent 由实际调用点判断；
+// 其它导入别名、注释、括号和泛型仍需交给 compiler-sfc 做作用域和类型分析。
+const COMPONENT_SIGNATURE_HINT = /\b_?defineComponent\b\s*(?:[</)]|\((?!\s*\{)|as\b(?!\s+_defineComponent\s*[,}]))/
+
 /** 在入口提取前补全 setup 函数组件选项；没有改动时无需组合映射。 */
 export function resolveJsxEntryTypes(source: string, filename: string, sourceMaps: boolean, warn?: WarnHandler): { code: string, map: EncodedSourceMapLike | null } {
-  // 单纯导入和对象选项调用没有函数签名可推导。别名、泛型和带注释的调用仍交给作用域分析。
-  if (source.includes('defineComponent') && /\b_?defineComponent\b(?!\s*(?:[,}]|\(\s*\{))/.test(source)
+  if (source.includes('defineComponent') && (source.includes('\\') || COMPONENT_SIGNATURE_HINT.test(source))
     && ((source.includes(':') && /=>|\bfunction\b/.test(source)) || />\s*[(/]/.test(source))) {
     const output = new MagicString(source)
     resolveTypes(source, filename, output, resolveWarnHandler(warn))

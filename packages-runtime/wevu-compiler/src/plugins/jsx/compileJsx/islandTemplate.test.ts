@@ -12,15 +12,15 @@ describe('dynamic JSX host projection', () => {
       <textarea v-model_trim_number={this.note} onConfirm={this.submit} />
     </scroll-view>`), filename)
     const scroll = page.template?.match(/<scroll-view [^>]*>/)?.[0]
-    expect(scroll).toContain('scroll-y="{{node.props.scrollY}}"')
+    expect(scroll).toContain('scroll-y="{{props.scrollY}}"')
     expect(scroll).toContain('bindscrolltoupper="__weapp_vite_jsx_island"')
     const button = page.template?.match(/<button [^>]*>/)?.[0]
-    expect(button).toContain('disabled="{{node.props.disabled}}"')
-    expect(button).toContain('data-record-id="{{node.props.dataRecordId}}"')
+    expect(button).toContain('disabled="{{props.disabled}}"')
+    expect(button).toContain('data-record-id="{{props.dataRecordId}}"')
     expect(button).toContain('bindlongpress=')
     expect(button).toContain('catchtap=')
     expect(button?.match(/data-wv-jsx-handler=/g)).toHaveLength(1)
-    expect(page.template?.match(/<textarea [^>]*>/)?.[0]).toMatch(/value="\{\{node.props.value\}\}".*bindinput=.*bindconfirm=/)
+    expect(page.template?.match(/<textarea [^>]*>/)?.[0]).toMatch(/value="\{\{props\.value\}\}".*bindinput=.*bindconfirm=/)
     expect(page.bindingManifest?.features.model).toBe(true)
   })
 
@@ -30,8 +30,8 @@ describe('dynamic JSX host projection', () => {
     })
     expect(JSON.parse(page.config!).usingComponents['edit-panel']).toBe('/components/panel/index')
     const panel = page.template?.match(/<edit-panel [^>]*>/)?.[0]
-    expect(panel).toContain('node.tag==\'edit-panel\'')
-    expect(panel).toContain('visible="{{node.props.visible}}"')
+    expect(panel).toContain('tag==\'edit-panel\'')
+    expect(panel).toContain('visible="{{props.visible}}"')
     expect(panel).toContain('bind:update-visible=')
     expect(page.template).toMatch(/<edit-panel [^>]*><block [^>]*><view slot="title"/)
     expect(page.script).toContain('onUpdate:visible')
@@ -45,7 +45,7 @@ describe('dynamic JSX host projection', () => {
       expect(JSON.parse(page.config!).usingComponents.editor).toBe('/ui/panel')
       expect(page.script).toMatch(/["']editor["']/)
       expect(page.template).toContain('catch:custom-tap=')
-      expect(page.template).toContain(`node.eventModes['customtap']`)
+      expect(page.template).toContain(`eventModes['customtap']`)
     }
   })
 
@@ -67,8 +67,22 @@ describe('dynamic JSX host projection', () => {
     expect(page.meta?.jsxDynamicIslands?.[0]?.expression).toContain('this.rows.map(')
     expect(page.meta?.jsxDynamicIslands?.[0]?.captures).toEqual(['this'])
     expect(page.template).not.toContain('wx:for="{{rows}}"')
-    expect(page.template?.split('<template name="__wv_jsx_node_20">')[1]).toContain('<switch ')
-    expect(page.template).toContain('checked="{{node.props.checked}}"')
+    const layers = new Map([...page.template!.matchAll(/<template name="([^"]+)">([\s\S]*?)(?=<template name=|$)/g)].map(match => [match[1], match[2]]))
+    function resolveLayer(name: string | undefined): string {
+      const layer = name && layers.get(name)
+      if (!layer) {
+        throw new Error(`找不到动态节点模板：${name}`)
+      }
+      return layer
+    }
+    let layer = resolveLayer('__wv_jsx_node')
+    for (let i = 0; i < 20; i++) {
+      layer = resolveLayer(layer.match(/<template is="([^"]+)" wx:for=/)?.[1])
+    }
+    expect(layer).toContain('tag==\'switch\'')
+    const leaf = layer.match(/<template wx:if="[^"]+" is="([^"]+)"/)?.[1]
+    expect(resolveLayer(leaf)).toContain('<switch ')
+    expect(page.template?.match(/<switch [^>]*>/g)).toEqual([expect.stringContaining('checked="{{props.checked}}"')])
   })
 
   it('retains SFC dependencies and invalidates registered callbacks even with identical DOM', async () => {

@@ -35,10 +35,15 @@ export function createJsxTemplateRegistrationSignature(options: {
       forDepth: condition.forDepth,
     })),
   }))
-  return createHash('sha256').update(JSON.stringify([
-    options.template,
+  // 元数据数组有明确的结束边界；模板直接按 JS 码元写入，避免对整份 WXML 转义和复制。
+  const hash = createHash('sha256').update(JSON.stringify([
+    options.template !== undefined,
     options.inlineExpressions,
     bindings,
     options.dynamicIslands,
-  ])).digest('hex')
+  ]))
+  if (options.template) {
+    hash.update(options.template, 'utf16le')
+  }
+  return hash.digest('hex')
 }

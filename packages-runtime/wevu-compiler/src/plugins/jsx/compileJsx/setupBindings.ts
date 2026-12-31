@@ -66,12 +66,11 @@ export function collectSetupLocals(setup: SetupFunction) {
   return locals
 }
 
-export function collectSetupRefBindings(setup: SetupFunction, context: JsxCompileContext) {
+export function collectSetupRefBindings(setup: SetupFunction, context: JsxCompileContext, locals: ReadonlySet<string>) {
   const refs = new Set<string>()
   if (!t.isBlockStatement(setup.body)) {
     return refs
   }
-  const locals = collectSetupLocals(setup)
   function importedApi(expression: Expression) {
     if (t.isIdentifier(expression) && !locals.has(expression.name)) {
       const imported = context.importedBindings?.get(expression.name)

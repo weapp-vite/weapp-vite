@@ -34,6 +34,7 @@ describe('imported template scope', () => {
       const page = session.reLaunch('/pages/index/index?source=router')
       expect(page.options).toEqual({ source: 'router' })
       expect(session.renderCurrentPage().wxml).toContain('router:router')
+      expect(session.renderCurrentPage().wxml).toContain('id="card"')
       expect(session.renderCurrentPage().wxml.match(/class="label"/g)).toHaveLength(2)
       expect(session.renderCurrentPage().wxml).not.toContain('not-exported')
       page.setData({ label: 'updated' })

@@ -3,7 +3,6 @@ import { camelize, capitalize } from '@vue/shared'
 import { WEVU_JSX_ISLAND_HANDLER, WEVU_JSX_ISLAND_TEMPLATE_NAME } from '@weapp-core/constants'
 import * as t from '@weapp-vite/ast/babelTypes'
 import { isBuiltinComponent } from '../../../auto-import-components/builtin'
-import { traverse } from '../../../utils/babel'
 import { hyphenate } from '../../../utils/text'
 import { ALIPAY_JSX_EVENT_NAME_ALIASES, TT_JSX_EVENT_NAME_ALIASES, WEAPP_JSX_EVENT_NAME_ALIASES } from '../../vue/compiler/template/platforms/generatedEventAliases'
 import { toEventBindingName } from './attributes'
@@ -38,41 +37,6 @@ export function needsIslandEvents(element: t.JSXElement, setupRender?: boolean) 
       || (t.isJSXNamespacedName(attr.name) && EVENT.test(key))
       || (setupRender && EVENT.test(key) && t.isJSXExpressionContainer(attr.value) && t.isFunction(attr.value.expression))
   })
-}
-
-/** 注册的原生组件按标签投影，不能直接调用导入模块的 setup 或 render。 */
-export function projectHostComponents(file: t.File, context: JsxCompileContext) {
-  const statement = file.program.body[0] as t.ExpressionStatement
-  const hosts = new Map<string, t.Identifier>()
-  if (context.importedBindings?.size) {
-    traverse(file, {
-      JSXElement(path) {
-        const { openingElement, closingElement } = path.node
-        if (!t.isJSXIdentifier(openingElement.name)) {
-          return
-        }
-        const name = openingElement.name.name
-        const imported = context.importedBindings?.get(name)
-        const registered = context.hostComponents?.has(name) || (imported && /\.vue(?:\?|$)/.test(imported.source))
-        if (!registered || path.scope.hasBinding(name) || isLocalComponent(name, context)) {
-          return
-        }
-        let alias = hosts.get(name)
-        if (!alias) {
-          alias = path.scope.getProgramParent().generateUidIdentifier(`Host${name}`)
-          hosts.set(name, alias)
-        }
-        openingElement.name = t.jsxIdentifier(alias.name)
-        if (closingElement) {
-          closingElement.name = t.jsxIdentifier(alias.name)
-        }
-      },
-    })
-  }
-  if (!hosts.size) {
-    return statement.expression
-  }
-  return t.callExpression(t.arrowFunctionExpression([...hosts.values()], statement.expression), [...hosts.keys()].map(name => t.stringLiteral(hyphenate(name))))
 }
 
 type BindingModes = Map<string, { mode: string, binding: string }>
@@ -282,8 +246,8 @@ function collectHosts(context: JsxCompileContext) {
   if (context.jsxModule) {
     scan(context.jsxModule, false)
   }
-  for (const root of context.islandRoots ?? []) {
-    scan(root, true)
+  for (const plan of context.islandPlans ?? []) {
+    scan(plan.root, true)
   }
   for (const island of context.dynamicIslands ?? []) {
     island.maxDepth = depth
@@ -292,12 +256,12 @@ function collectHosts(context: JsxCompileContext) {
 }
 
 function renderHost(host: Host, context: JsxCompileContext) {
-  const attrs = [...host.props].map(([name, key]) => `${name}="{{node.props.${key}}}"`)
+  const attrs = [...host.props].map(([name, key]) => `${name}="{{props.${key}}}"`)
   if (host.events.size) {
-    attrs.push('data-wv-jsx-handler="{{node.events}}"')
+    attrs.push('data-wv-jsx-handler="{{events}}"')
   }
   const { directives } = context.platform
-  const tagCondition = `${directives.elifAttr}="{{node.tag=='${host.name}'}}"`
+  const tagCondition = `${directives.elifAttr}="{{tag=='${host.name}'}}"`
   function branch(condition: string, modes?: BindingModes) {
     const bindings = new Set<string>()
     for (const [event, binding] of host.events) {
@@ -311,8 +275,8 @@ function renderHost(host: Host, context: JsxCompileContext) {
   }
   // 小程序事件属性必须是静态方法名，不能把 {{表达式}} 当作方法名交给宿主。
   const variants = [...host.variants.values()].sort((a, b) => b.size - a.size).map((modes, index) => {
-    const tests = [...modes].map(([event, { mode }]) => `node.eventModes['${event}']=='${mode}'`)
-    const condition = `${index ? directives.elifAttr : directives.ifAttr}="{{node.eventModes?(${tests.join('&&')}):false}}"`
+    const tests = [...modes].map(([event, { mode }]) => `eventModes['${event}']=='${mode}'`)
+    const condition = `${index ? directives.elifAttr : directives.ifAttr}="{{eventModes?(${tests.join('&&')}):false}}"`
     return branch(condition, modes)
   })
   variants.push(branch(directives.elseAttr))
@@ -322,22 +286,41 @@ function renderHost(host: Host, context: JsxCompileContext) {
 /** 生成当前模块实际用到的宿主分支；每个节点共享一份按事件名索引的 handler 表。 */
 export function renderIslandTemplates(context: JsxCompileContext) {
   const { hosts, depth, slots } = collectHosts(context)
-  const branches = [...hosts.values()].map(host => renderHost(host, context))
   const { directives } = context.platform
   const template = WEVU_JSX_ISLAND_TEMPLATE_NAME
-  return Array.from({ length: depth }, (_, i) => {
-    const name = i ? `${template}_${i}` : template
-    const next = `<template is="${template}_${i + 1}" data="{{node:child,islandId:islandId}}" />`
-    const loop = (content: string) => i + 1 < depth
-      ? `<block ${directives.forAttr}="{{node.children}}" ${directives.forItemAttr}="child" ${directives.keyAttr}="index">${content}</block>`
-      : ''
-    const child = loop(next)
-    // AXML 禁止在模板根节点声明 slot，具名投影必须在实际组件下分支。
-    const slotted = slots.size
-      ? loop(`${[...slots].map((slot, index) => `<view slot="${slot}" ${index ? directives.elifAttr : directives.ifAttr}="{{child.props.slot=='${slot}'}}">${next}</view>`).join('')}<block ${directives.elseAttr}>${next}</block>`)
-      : child
-    return `<template name="${name}"><block ${directives.ifAttr}="{{node.kind=='text'}}">{{node.text}}</block>${
-      branches.map(branch => branch(child, slotted)).join('')
-    }<block ${directives.elseAttr}>${child}</block></template>`
-  }).join('')
+  const branches: ReturnType<typeof renderHost>[] = []
+  // 入口使用公开模板名。后续层名在每个容器分支都会重复，限于编译器的私有命名空间。
+  const layerName = (i: number) => i ? `__wv_j${i}` : template
+  const terminal = [`<block ${directives.ifAttr}="{{!tag}}">{{text}}</block>`]
+  const terminalTests = [`kind=='text'`]
+  let terminalModes = false
+  // 文本和无子节点的控件不需要下一层模板。只生成一份，避免展开属性和事件表随深度倍增。
+  for (const host of hosts.values()) {
+    const render = renderHost(host, context)
+    if (VOID.has(host.name)) {
+      terminal.push(render('', ''))
+      terminalModes ||= Boolean(host.variants)
+      terminalTests.push(`tag=='${host.name}'`)
+    }
+    else {
+      branches.push(render)
+    }
+  }
+  const leaf = `<template ${directives.ifAttr}="{{${terminalTests.join('||')}}}" is="__wv_leaf" data="{{tag,text,props,events${terminalModes ? ',eventModes' : ''}}}"/>`
+  const loop = `${directives.forAttr}="{{children}}" ${directives.keyAttr}="index"`
+  const names = [...slots]
+  const layers = Array.from({ length: depth }, (_, i) => {
+    const name = layerName(i)
+    const next = `is="${layerName(i + 1)}"`
+    const child = i + 1 < depth ? `<template ${next} ${loop} data="{{...item}}"/>` : ''
+    let slotted = child
+    if (names.length && child) {
+      // AXML 要求具名 slot 位于组件下，只有需要投影的组件才展开插槽分支。
+      const invoke = `<template ${next} data="{{...item}}"/>`
+      const projections = names.map((slot, index) => `<view slot="${slot}" ${index ? directives.elifAttr : directives.ifAttr}="{{item.props.slot=='${slot}'}}">${invoke}</view>`)
+      slotted = `<block ${loop}>${projections.join('')}<block ${directives.elseAttr}>${invoke}</block></block>`
+    }
+    return `<template name="${name}">${leaf}${branches.map(branch => branch(child, slotted)).join('')}<block ${directives.elseAttr}>${child}</block></template>`
+  })
+  return `<template name="__wv_leaf">${terminal.join('')}</template>${layers.join('')}`
 }

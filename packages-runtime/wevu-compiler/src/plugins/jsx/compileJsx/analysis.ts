@@ -33,10 +33,11 @@ function resolveRenderExpression(componentExpr: Expression, context: JsxCompileC
   const render = resolveSetupRender(componentExpr)
   if (render) {
     context.setupRender = true
-    for (const name of collectSetupLocals(render.setup)) {
+    const locals = collectSetupLocals(render.setup)
+    for (const name of locals) {
       (context.localComponents ??= new Set()).add(name)
     }
-    context.setupRefBindings = collectSetupRefBindings(render.setup, context)
+    context.setupRefBindings = collectSetupRefBindings(render.setup, context, locals)
     return render.expression
   }
   context.warnings.push('未找到 render() 或 setup() 返回的 render closure。')

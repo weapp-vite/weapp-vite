@@ -27,6 +27,13 @@ export interface JsxDynamicIslandMetadata {
 
 export type JsxDynamicIslandReason = JsxDynamicIslandMetadata['reason']
 
+/** 只在本轮编译内持有 AST；公开元数据和 HMR 签名不包含节点或位置信息。 */
+export interface JsxIslandPlan {
+  root: Expression
+  script: Expression
+  metadata: JsxDynamicIslandMetadata
+}
+
 export interface JsxCompileContext {
   platform: NonNullable<TemplateCompileOptions['platform']>
   mustacheInterpolation: NonNullable<TemplateCompileOptions['mustacheInterpolation']>
@@ -44,7 +51,7 @@ export interface JsxCompileContext {
   setupRender?: boolean
   jsxModule?: File
   localComponents?: Set<string>
-  islandRoots?: Expression[]
+  islandPlans?: JsxIslandPlan[]
   hostComponents?: Map<string, string>
   bindingScopeStack: Array<{
     locals: string[]

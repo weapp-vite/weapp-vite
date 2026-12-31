@@ -238,6 +238,7 @@ describe('simulator browser e2e', { concurrent: false }, () => {
     try {
       preview.innerHTML = session.renderCurrentPage().wxml
       expect(preview.querySelector('#query')?.textContent).toBe('router:router')
+      expect(preview.querySelector('#card .label')?.textContent).toBe('initial')
       expect([...preview.querySelectorAll('.label')].map(node => node.textContent)).toEqual(['initial', 'initial'])
       expect(preview.querySelector('#not-exported')).toBeNull()
       page.setData({ label: 'updated' })

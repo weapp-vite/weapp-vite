@@ -26,6 +26,16 @@ describe('compileJsx template helpers', { concurrent: false }, () => {
     expect(result.template).not.toMatch(/(?:\d_\d|0[bxo]|\d+n\b)/i)
   })
 
+  it.each(['$slots', '($slots as any)'])('uses the native slot binding for a bare %s guard', async (expression) => {
+    const { compileJsxTemplate } = await import('./template')
+    const result = compileJsxTemplate(
+      `export default { render() { return <view v-if={${expression}}>has slots</view> } }`,
+      '/project/src/pages/slots/index.tsx',
+    )
+    expect(result.template).toContain('wx:if="{{vueSlots}}"')
+    expect(result.bindingManifest.bindings).toContainEqual(expect.objectContaining({ kind: 'if', sourceRoots: ['vueSlots'] }))
+  })
+
   it('falls back parenthesized member access to runtime bindings', async () => {
     const { compileJsxTemplate } = await import('./template')
     const result = compileJsxTemplate(

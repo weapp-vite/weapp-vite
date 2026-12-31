@@ -30,7 +30,7 @@ import { compileJsxAttributes, extractJsxKeyExpression, isStaticClassStyleExpres
 import { recordJsxBinding } from './bindingManifest'
 import { addJsxDiagnostic } from './diagnostics'
 import { collectJsxDirectives, recordDynamicJsxDirective } from './directives'
-import { hostTag, isLocalComponent, needsIslandEvents, projectHostComponents, renderIslandTemplates } from './islandTemplate'
+import { hostTag, isLocalComponent, needsIslandEvents, renderIslandTemplates } from './islandTemplate'
 import { importedReference } from './moduleResolver'
 import { compileJsxTeleport } from './teleport'
 
@@ -46,10 +46,31 @@ function registerDynamicIsland(exp: Expression, context: JsxCompileContext, reas
   context.bindingManifest.features.jsxIslands = true
   recordJsxBinding(context, exp, 'text', WEVU_JSX_ISLAND_DATA_KEY)
   // 岛表达式在脚本而非 WXML 中执行。保留 this、可选链和作用域，不做模板表达式改写。
-  ;(context.islandRoots ??= []).push(exp)
   const captures = new Set<string>()
-  const file = t.file(t.program([t.expressionStatement(t.cloneNode(exp, true))]))
+  let hosts: Map<string, { alias: t.Identifier, elements: JSXElement[] }> | undefined
+  const root = t.cloneNode(exp, true)
+  const file = t.file(t.program([t.expressionStatement(root)]))
   traverse(file, {
+    JSXElement(path) {
+      const tag = path.node.openingElement.name
+      if (!t.isJSXIdentifier(tag)) {
+        return
+      }
+      const name = tag.name
+      const imported = context.importedBindings?.get(name)
+      if (!imported || (!context.hostComponents?.has(name) && !/\.vue(?:\?|$)/.test(imported.source))
+        || path.scope.hasBinding(name) || isLocalComponent(name, context)) {
+        return
+      }
+      // 按源码顺序登记；等引用收集结束后才替换标签，避免别名进入闭包元数据。
+      hosts ??= new Map()
+      let host = hosts.get(name)
+      if (!host) {
+        host = { alias: path.scope.getProgramParent().generateUidIdentifier(`Host${name}`), elements: [] }
+        hosts.set(name, host)
+      }
+      host.elements.push(path.node)
+    },
     JSXAttribute(path) {
       const name = path.node.name
       const directive = t.isJSXIdentifier(name) ? name.name : name.namespace.name
@@ -71,14 +92,27 @@ function registerDynamicIsland(exp: Expression, context: JsxCompileContext, reas
       captures.add('this')
     },
   })
-  const expression = generate(projectHostComponents(file, context), { compact: true, comments: false }).code
-  context.dynamicIslands?.push({
-    id,
-    expression,
-    reason,
-    captures: [...captures],
-  })
-  return `<template is="${WEVU_JSX_ISLAND_TEMPLATE_NAME}" data-wv-jsx-island="${id}" data="{{node:${WEVU_JSX_ISLAND_DATA_KEY}.${id},islandId:'${id}'}}" />`
+  let script = root
+  if (hosts) {
+    const params: t.Identifier[] = []
+    const args: t.StringLiteral[] = []
+    for (const [name, { alias, elements }] of hosts) {
+      params.push(alias)
+      args.push(t.stringLiteral(hyphenate(name)))
+      for (const element of elements) {
+        element.openingElement.name = t.jsxIdentifier(alias.name)
+        if (element.closingElement) {
+          element.closingElement.name = t.jsxIdentifier(alias.name)
+        }
+      }
+    }
+    script = t.callExpression(t.arrowFunctionExpression(params, root), args)
+  }
+  const expression = generate(script, { compact: true, comments: false }).code
+  const metadata = { id, expression, reason, captures: [...captures] }
+  context.dynamicIslands?.push(metadata)
+  ;(context.islandPlans ??= []).push({ root: exp, script, metadata })
+  return `<template is="${WEVU_JSX_ISLAND_TEMPLATE_NAME}" data-wv-jsx-island="${id}" data="{{...${WEVU_JSX_ISLAND_DATA_KEY}.${id}}}" />`
 }
 
 export function renderDynamicIslandSupportTemplate(context: JsxCompileContext) {

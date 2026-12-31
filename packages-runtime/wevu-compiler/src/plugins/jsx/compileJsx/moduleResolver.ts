@@ -208,6 +208,7 @@ function staticExport(value: Value, module: Module): JsxModuleExport | undefined
   }
   let safe = true
   traverse(t.file(t.program([t.expressionStatement(expression)])), {
+    noScope: true,
     enter(path) {
       const node = path.node
       if (t.isTSType(node)) {
@@ -236,6 +237,7 @@ export function createJsxModuleResolver(
   warnings?: string[],
   readSource: (filename: string) => string = filename => readFileSync(filename, 'utf8'),
   resolveId?: (source: string, importer: string) => Promise<string | undefined>,
+  lifetime: 'live' | 'compilation' = 'live',
 ): JsxModuleResolver {
   const cache = new Map<string, { code: string, module: Module }>()
   const dependencies = new Set<string>()
@@ -244,7 +246,7 @@ export function createJsxModuleResolver(
 
   function read(filename: string, source?: string) {
     const cached = cache.get(filename)
-    if (resolveId && cached) {
+    if (cached && (resolveId || lifetime === 'compilation')) {
       return cached.module
     }
     const code = source ?? readSource(filename)
@@ -390,8 +392,17 @@ export function createJsxModuleResolver(
       name = members[0]!
       members = members.slice(1)
     }
-    const local = resolveId ? undefined : localFile(importer, source)
-    const filename = local?.filename ?? resolutions.get(`${importer}\0${source}`)
+    // 编译入口每次创建一个解析器，同一导入的多个导出必须共享同一份输入。
+    // 单独使用的同步解析器可跨保存复用，仍需重新探测文件与内容。
+    const key = `${importer}\0${source}`
+    let local
+    if (!resolveId && !resolutions.has(key)) {
+      local = localFile(importer, source)
+      if (lifetime === 'compilation') {
+        resolutions.set(key, local?.filename)
+      }
+    }
+    const filename = local?.filename ?? resolutions.get(key)
     if (!filename || (resolveId && !SCRIPT_FILE.test(filename))) {
       return undefined
     }

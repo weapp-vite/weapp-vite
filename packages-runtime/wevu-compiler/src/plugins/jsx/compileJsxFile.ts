@@ -85,6 +85,7 @@ export async function compileJsxFile(
     classStyleBindings,
     autoComponentContext,
     registrations: autoUsingComponentsMap,
+    islandPlans,
     dynamicIslands,
     dependencies,
   } = await compileJsxTemplateAndCollectComponents(source, filename, options, parsed)
@@ -126,7 +127,7 @@ export async function compileJsxFile(
       appShell: options?.appShell,
     })
   }
-  const prepared = prepareJsxScript(scriptSource, filename, dynamicIslands, sourceMaps, scriptSource === source ? ast : undefined, templateWarnings, options?.jsx?.componentEntry)
+  const prepared = prepareJsxScript(scriptSource, filename, islandPlans, sourceMaps, scriptSource === source ? ast : undefined, templateWarnings, options?.jsx?.componentEntry)
   inputMap = composeSourceMaps(prepared.map, inputMap)
   // Oxc 原生绑定仅在 JSX 路径加载，普通 Vue 脚本不应触发它。
   const { transformVueJsxScript } = await import('./vueJsxTransform')

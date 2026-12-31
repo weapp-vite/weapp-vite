@@ -13,11 +13,13 @@ describe('compileJsx render helpers', () => {
 
     expect(input).toBeTruthy()
     expect(input?.match(/data-wv-jsx-handler=/g)).toHaveLength(1)
-    expect(input).toContain('data-wv-jsx-handler="{{node.events}}"')
+    expect(input).toContain('data-wv-jsx-handler="{{events}}"')
+    expect(template.match(/<input\b/g)).toHaveLength(1)
     expect(input).toContain('bindinput="__weapp_vite_jsx_island"')
     expect(input).toContain('bindchange="__weapp_vite_jsx_island"')
     expect(template).toContain('template name="__wv_jsx_node"')
-    expect(template).toContain('template is="__wv_jsx_node_1"')
+    const next = template.match(/<template is="([^"]+)" wx:for="\{\{children\}\}"/)?.[1]
+    expect(template).toContain(`<template name="${next}">`)
     expect(template).not.toContain('template is="__wv_jsx_node"')
   })
 

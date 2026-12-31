@@ -102,6 +102,15 @@ describe('JSX entry type inference', () => {
     expect(result.template).toContain('<view')
   })
 
+  it.each(['_defineComponent', '(_defineComponent)', '_defineComponent /* typed */'])('keeps typed factory calls next to object options: %s', (factory) => {
+    const source = `import { defineComponent as _defineComponent } from 'vue'
+      export const Other = _defineComponent({ name: 'ordinary' })
+      export const Card = ${factory}((props: { count: number }) => <view>{props.count}</view>)`
+    const result = resolveJsxEntryTypes(source, 'mixed.tsx', true)
+    expect(result.code).toMatch(/count:\s*\{\s*type:\s*Number,\s*required:\s*true/)
+    expect(result.code).toContain(`_defineComponent({ name: 'ordinary' })`)
+  })
+
   it('warns on unavailable imported props without losing the independently resolvable emits or source map', () => {
     const source = `import { defineComponent } from 'wevu'
 import type { Remote } from './unavailable'

@@ -374,7 +374,7 @@ export async function compileScriptPhase(
       const prepared = prepareJsxScript(
         scriptCode,
         filename,
-        jsxTemplate.dynamicIslands,
+        jsxTemplate.islandPlans,
         options?.sourceMap !== false,
         jsxTemplate.ast,
         reportJsxWarnings ? jsxTemplate.warnings : undefined,

@@ -87,9 +87,10 @@ describe('wevu JSX/TSX build outputs', { concurrent: false }, () => {
     })
     expect(await fs.readFile(functional.template, 'utf8')).toContain('id="functional-label"')
     expect(modelTemplate).toContain('<scroll-view ')
-    expect(modelTemplate).toContain('scroll-y="{{node.props.scrollY}}"')
+    expect(modelTemplate).toContain('scroll-y="{{props.scrollY}}"')
     const input = modelTemplate.match(/<input\b[^>]+>/)?.[0]
-    expect(input).toContain('data-wv-jsx-handler="{{node.events}}"')
+    expect(input).toContain('data-wv-jsx-handler="{{events}}"')
+    expect(modelTemplate.match(/<input\b/g)).toHaveLength(1)
     expect(input).toContain(`${platform === 'alipay' ? 'onInput' : 'bindinput'}="__weapp_vite_jsx_island"`)
     expect(input).toContain(`${platform === 'alipay' ? 'onConfirm' : 'bindconfirm'}="__weapp_vite_jsx_island"`)
 

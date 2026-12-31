@@ -77,7 +77,7 @@ function prepareJsxTemplate(source: string, filename: string, options?: CompileV
   const context = createJsxCompileContext(options)
   context.filename = filename
   context.bindingManifest.sourceFile = options?.bindingManifestSourceFile ?? filename
-  context.moduleResolver = createJsxModuleResolver(context.warnings, options?.jsx?.readFile, options?.jsx?.resolveId)
+  context.moduleResolver = createJsxModuleResolver(context.warnings, options?.jsx?.readFile, options?.jsx?.resolveId, 'compilation')
   collectImportedBindings(ast, context)
   if (source.includes('withModifiers')) {
     normalizeCaptureBindings(ast)
@@ -218,6 +218,7 @@ export async function compileJsxTemplateAndCollectComponents(source: string, fil
     classStyleBindings: context.classStyleBindings,
     autoComponentContext,
     registrations,
+    islandPlans: context.islandPlans,
     dynamicIslands: context.dynamicIslands,
     dependencies: moduleResolver.getDependencies(),
   }

@@ -1,6 +1,6 @@
 import type { File, ObjectExpression } from '@weapp-vite/ast/babelTypes'
 import type { EncodedSourceMapLike } from '../../../utils/sourcemap'
-import type { JsxDynamicIslandMetadata } from './types'
+import type { JsxIslandPlan } from './types'
 import { collectJsxImportedComponentsAndDefaultExportFromBabelAst } from '@weapp-vite/ast'
 import * as t from '@weapp-vite/ast/babelTypes'
 import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse, generate, traverse } from '../../../utils/babel'
@@ -62,7 +62,7 @@ function rewriteSetupRenderClosure(node: ObjectExpression) {
 export function prepareJsxScript(
   source: string,
   filename: string,
-  islands: JsxDynamicIslandMetadata[] | undefined,
+  islands: JsxIslandPlan[] | undefined,
   sourceMaps: boolean,
   templateAst: File | undefined,
   warnings?: string[],

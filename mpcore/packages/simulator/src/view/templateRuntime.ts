@@ -1,5 +1,5 @@
 import type { WxsModuleBindings } from './wxs'
-import { resolveTemplateExpression } from './templateExpression'
+import { resolveTemplateDataExpression, resolveTemplateExpression } from './templateExpression'
 
 export interface TemplateNodeLike {
   attribs?: Record<string, string>
@@ -75,8 +75,7 @@ export function resolveTemplateData(
     return {}
   }
   const expression = readMustacheExpression(dataValue)
-  const resolved = resolveTemplateExpression(source, expression)
-    ?? resolveTemplateExpression(source, `{${expression}}`)
+  const resolved = resolveTemplateDataExpression(source, expression)
   return resolved && typeof resolved === 'object'
     ? resolved as Record<string, any>
     : {}

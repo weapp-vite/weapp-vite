@@ -1,28 +1,14 @@
 import type { ObjectExpression } from '@weapp-vite/ast/babelTypes'
-import type { JsxDynamicIslandMetadata } from './types'
+import type { JsxIslandPlan } from './types'
 import { WEVU_JSX_ISLAND_DATA_KEY } from '@weapp-core/constants'
 import * as t from '@weapp-vite/ast/babelTypes'
-import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse } from '../../../utils/babel'
 import { ensureRuntimeImport } from '../../vue/transform/scriptRuntimeImport'
 import { toStaticObjectKey } from './ast'
 
-function parseIslandExpression(expression: string) {
-  const parsed = babelParse(`const __wevuIsland = (${expression})`, BABEL_TS_MODULE_PARSER_OPTIONS) as t.File
-  const statement = parsed.program.body[0]
-  if (!t.isVariableDeclaration(statement)) {
-    return undefined
-  }
-  const init = statement.declarations[0]?.init
-  // 包装字符串中的偏移不属于原始脚本，不能让它们污染后续的源映射。
-  return init && t.isExpression(init) ? t.removePropertiesDeep(init) : undefined
-}
-
-export function injectIslandComputed(program: t.Program, optionsObject: ObjectExpression, islands: JsxDynamicIslandMetadata[], setupResult?: ObjectExpression) {
-  const entries = islands.flatMap((island) => {
-    const expression = parseIslandExpression(island.expression)
-    if (!expression) {
-      return []
-    }
+export function injectIslandComputed(program: t.Program, optionsObject: ObjectExpression, islands: JsxIslandPlan[], setupResult?: ObjectExpression) {
+  const entries = islands.map(({ script, metadata: island }) => {
+    // 只有岛持有该副本。去掉原始偏移，避免宏剥离或跨文件展开污染脚本映射。
+    const expression = t.removePropertiesDeep(script)
     const normalized = t.callExpression(
       t.memberExpression(t.identifier('__wevuNormalizeJsxIsland'), t.identifier('call')),
       [
@@ -36,11 +22,8 @@ export function injectIslandComputed(program: t.Program, optionsObject: ObjectEx
         ]),
       ],
     )
-    return [t.objectProperty(t.stringLiteral(island.id), normalized)]
+    return t.objectProperty(t.stringLiteral(island.id), normalized)
   })
-  if (!entries.length) {
-    return false
-  }
 
   let getterBody = t.blockStatement([t.returnStatement(t.objectExpression(entries))])
   if (setupResult) {

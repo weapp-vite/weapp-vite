@@ -290,6 +290,21 @@ function evaluateExpressionNode(node: ExpressionNode | null | undefined, source:
   }
 }
 
+/** template 的 data 支持省略对象花括号；顶层简写字段不能按 JS 逗号表达式只取最后一项。 */
+export function resolveTemplateDataExpression(source: Record<string, any>, expression: string): unknown {
+  const parsed = parseTemplateExpression(expression)
+  if (!parsed || (parsed.type === 'SequenceExpression' && !parsed.extra?.parenthesized)) {
+    const fields = parseTemplateExpression(`{${expression}}`)
+    return evaluateExpressionNode(fields ?? parsed, source)
+  }
+  const value = evaluateExpressionNode(parsed, source)
+  // 保留单个字段既可直接传入对象、又可在空值时作为简写属性的既有行为。
+  if (value == null && parsed.type === 'Identifier') {
+    return evaluateExpressionNode(parseTemplateExpression(`{${expression}}`), source)
+  }
+  return value
+}
+
 export function resolveTemplateExpression(source: Record<string, any>, expression: string): unknown {
   const normalized = unwrapMustacheExpression(expression)
   if (!normalized) {

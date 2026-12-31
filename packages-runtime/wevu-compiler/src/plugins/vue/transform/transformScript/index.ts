@@ -70,7 +70,7 @@ export function transformScript(source: string, options?: TransformScriptOptions
     : undefined
 
   const vueSfcVisitors = vueSfcTransformPlugin().visitor as Record<string, any>
-  const macroVisitors = createMacroVisitors(ast, state)
+  const macroVisitors = createMacroVisitors(ast, state, source)
   const importVisitors = createImportVisitors(ast.program, state)
   const collectVisitors = createCollectVisitors(state)
   const visitor = {

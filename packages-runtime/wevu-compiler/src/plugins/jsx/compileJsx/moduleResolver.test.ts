@@ -126,6 +126,21 @@ describe('createJsxModuleResolver', () => {
     expect(resolver.resolveImport(importer, 'wevu', 'Fragment')).toBeUndefined()
   })
 
+  it('uses a consistent shared module revision within one render but rereads it on the next save', async () => {
+    let revision = 0
+    const jsx = {
+      readFile() {
+        const value = ++revision
+        return `export const first = <text>A${value}</text>; export const second = <text>B${value}</text>`
+      },
+    }
+    const source = `import { first, second } from './shared.tsx'
+      export default { render() { return <view>{first}{second}</view> } }`
+    const compile = () => compileJsxFile(source, '/project/src/page.tsx', { jsx })
+    expect((await compile()).template).toBe('<view><text>A1</text><text>B1</text></view>')
+    expect((await compile()).template).toBe('<view><text>A2</text><text>B2</text></view>')
+  })
+
   it('invalidates its source cache when a shared module changes', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'wevu-jsx-resolver-'))
     const importer = path.join(root, 'page.tsx')
