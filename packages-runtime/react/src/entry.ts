@@ -12,12 +12,14 @@ import {
 } from '@weapp-core/constants'
 import { createElement } from 'react'
 import { createReactEntry, ReactEntryContext } from './lifecycle'
-import { createReactAppRoot, createReactMiniProgramRoot } from './renderer'
+import { createReactAppRoot, createReactMiniProgramRoot, flushSyncUpdates } from './renderer'
 
 interface MountedEntry {
   entry: ReactEntry
   root: ReactMiniProgramRoot
 }
+
+type EmitEntryEvent = (mounted: MountedEntry | undefined, ...event: Parameters<ReactEntry['emit']>) => void
 
 interface NativePage {
   __webviewId__?: number
@@ -27,6 +29,11 @@ interface NativePage {
 
 function render({ entry, root }: MountedEntry, component: ComponentType) {
   root.render(createElement(ReactEntryContext, { value: entry }, createElement(component)))
+}
+
+/** 原生事件可能连续同步触发，每次派发后立即提交更新，下一个事件才能读到最新状态。 */
+const emit: EmitEntryEvent = (mounted, name, payload) => {
+  flushSyncUpdates(() => mounted?.entry.emit(name, payload))
 }
 
 /** 供编译器生成的页面入口调用；`renderMode` 必须与编译器输出的模板一致。 */
@@ -56,16 +63,16 @@ export function registerReactPage(component: ComponentType, options: { renderMod
       }
       pages.set(this, mounted)
       render(mounted, component)
-      mounted.entry.emit('load', params)
+      emit(mounted, 'load', params)
     },
     onReady() {
-      pages.get(this)?.entry.emit('ready', undefined)
+      emit(pages.get(this), 'ready', undefined)
     },
     onShow() {
-      pages.get(this)?.entry.emit('show', undefined)
+      emit(pages.get(this), 'show', undefined)
     },
     onHide() {
-      pages.get(this)?.entry.emit('hide', undefined)
+      emit(pages.get(this), 'hide', undefined)
     },
     onUnload() {
       const mounted = pages.get(this)
@@ -78,10 +85,10 @@ export function registerReactPage(component: ComponentType, options: { renderMod
       }
     },
     onPullDownRefresh() {
-      pages.get(this)?.entry.emit('pullDownRefresh', undefined)
+      emit(pages.get(this), 'pullDownRefresh', undefined)
     },
     onReachBottom() {
-      pages.get(this)?.entry.emit('reachBottom', undefined)
+      emit(pages.get(this), 'reachBottom', undefined)
     },
   })
 }
@@ -92,13 +99,13 @@ export function registerReactApp(component: ComponentType) {
   App({
     onLaunch(options) {
       render(mounted, component)
-      mounted.entry.emit('launch', options)
+      emit(mounted, 'launch', options)
     },
     onShow(options) {
-      mounted.entry.emit('show', options)
+      emit(mounted, 'show', options)
     },
     onHide() {
-      mounted.entry.emit('hide', undefined)
+      emit(mounted, 'hide', undefined)
     },
   })
 }

@@ -39,8 +39,21 @@ export function createReactEntry(owner: ReactEntryOwner, router?: PageRouter): R
   const handlers = new Map<LifecycleName, Set<LifecycleHandler<any>>>()
   return {
     emit(name, payload) {
+      const errors: unknown[] = []
       for (const handler of [...handlers.get(name) ?? []]) {
-        handler(payload)
+        try {
+          handler(payload)
+        }
+        catch (error) {
+          errors.push(error)
+        }
+      }
+      // 单个回调失败不影响其余回调；第一个错误同步抛出，其余错误异步上报。
+      for (const error of errors.slice(1)) {
+        Promise.reject(error)
+      }
+      if (errors.length > 0) {
+        throw errors[0]
       }
     },
     on(name, handler) {

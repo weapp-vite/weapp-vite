@@ -145,18 +145,75 @@ it('calls the latest handler and stops calling unmounted components', () => {
   expect(calls).toEqual(['child', 'count:0', 'count:1'])
 })
 
-it('still unmounts the page when an unload handler throws', () => {
+it('runs late-mounted components after existing ones and never replays past events', () => {
+  const calls: string[] = []
+  function Child() {
+    useLoad(() => calls.push('child:load'))
+    useShow(() => calls.push('child:show'))
+    return <Text>child</Text>
+  }
+  function Toggle() {
+    const [mounted, setMounted] = useState(false)
+    useHide(() => setMounted(value => !value))
+    useShow(() => calls.push('page:show'))
+    return <View>{mounted ? <Child /> : null}</View>
+  }
+  const page = openPage(registerPage(Toggle))
+  page.call('onLoad', {})
+  page.call('onShow')
+  expect(calls.splice(0)).toEqual(['page:show'])
+  page.call('onHide')
+  expect(calls).toEqual([])
+  page.call('onShow')
+  expect(calls.splice(0)).toEqual(['page:show', 'child:show'])
+  page.call('onHide')
+  page.call('onShow')
+  expect(calls.splice(0)).toEqual(['page:show'])
+  page.call('onHide')
+  page.call('onShow')
+  expect(calls).toEqual(['page:show', 'child:show'])
+})
+
+it('lets each lifecycle event read the state set by the previous one', () => {
+  const seen: string[] = []
+  function Detail() {
+    const [phase, setPhase] = useState('initial')
+    const next = (name: string) => {
+      seen.push(`${name}:${phase}`)
+      setPhase(name)
+    }
+    useLoad(() => next('load'))
+    useShow(() => next('show'))
+    useReady(() => next('ready'))
+    useHide(() => next('hide'))
+    useUnload(() => next('unload'))
+    return <Text>{phase}</Text>
+  }
+  const page = openPage(registerPage(Detail))
+  for (const name of ['onLoad', 'onShow', 'onReady', 'onHide', 'onUnload']) {
+    page.call(name, {})
+  }
+  expect(seen).toEqual(['load:initial', 'show:load', 'ready:show', 'hide:ready', 'unload:hide'])
+})
+
+it('runs every unload handler and still unmounts the page when one throws', () => {
   const cleanup = vi.fn()
-  function Broken() {
+  const release = vi.fn()
+  function Child() {
     useUnload(() => {
       throw new Error('unload failed')
     })
+    return null
+  }
+  function Broken() {
+    useUnload(release)
     useEffect(() => cleanup, [])
-    return <View />
+    return <View><Child /></View>
   }
   const page = openPage(registerPage(Broken))
   page.call('onLoad', {})
   expect(() => page.call('onUnload')).toThrow('unload failed')
+  expect(release).toHaveBeenCalledOnce()
   expect(cleanup).toHaveBeenCalledOnce()
 })
 
@@ -186,7 +243,7 @@ it('runs app hooks once per native event and never renders a view', () => {
   app.onLaunch!.call(instance, options)
   app.onShow!.call(instance, options)
   app.onHide!.call(instance)
-  expect(calls).toEqual([['launch', options], ['show', options, expect.any(Boolean)], 'hide'])
+  expect(calls).toEqual([['launch', options], ['show', options, true], 'hide'])
 })
 
 it('rejects hooks that never fire for the current entry', () => {

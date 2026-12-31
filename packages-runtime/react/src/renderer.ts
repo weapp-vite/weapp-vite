@@ -226,6 +226,11 @@ export interface ReactMiniProgramRootOptions {
   renderMode?: HostRenderMode
 }
 
+/** 同步提交回调中产生的状态更新。 */
+export function flushSyncUpdates(callback: () => void) {
+  renderer.flushSyncFromReconciler(callback)
+}
+
 function createContainer(root: HostRoot) {
   return renderer.createContainer(
     root,

@@ -65,9 +65,11 @@ export default function App() {
 | `usePullDownRefresh`、`useReachBottom` | 不支持 | 支持 | 下拉刷新、滚动触底 |
 | `useRouter` | 不支持 | 支持 | 返回当前页面的 `{ path, params }` |
 
-- 页面的子组件也可以使用页面 hooks，触发时子组件先于父组件执行。事件触发后才挂载的组件不会收到已经发生的事件。
+- 页面的子组件也可以使用页面 hooks，首次渲染时一起挂载的组件，子组件先于父组件执行；之后挂载或重新挂载的组件排在已有组件之后。事件触发后才挂载的组件不会收到已经发生的事件。
+- 生命周期 hook 中的状态更新会在下一个生命周期事件之前提交，例如 `useShow` 可以读到 `useLoad` 设置的状态。
+- 某个回调抛错时，同一事件的其余回调仍会执行，页面也会正常卸载，随后抛出错误。
 - 同一路由多次入栈时，每个页面实例持有独立的状态、参数和 hooks。
-- 入口已经在顶层调用 `Page()`、`App()` 或 `Component()` 时，编译器保留手写注册。现有的 `index.ts` 加 `view.tsx` 写法不需要修改。
+- 入口已经在模块顶层直接调用 `Page()`、`App()` 或 `Component()` 时，编译器保留手写注册，包括 `export default Page({})` 和 `const page = Page({})`。现有的 `index.ts` 加 `view.tsx` 写法不需要修改。
 - 自动注册只处理 App 和页面，自定义组件仍使用手写的 `Component()` 入口。
 - 项目包含自动注册的 TSX 入口时，开发构建使用 classic HMR。请求 `stateful-experimental` 会在启动时回退到 classic，并输出原因 `native-registration`；修改源码后页面重新加载，不保留 React 状态。
 - 编译器生成的代码依赖 `@weapp-vite/react` 导出的注册函数，两个包需要一起升级；版本不匹配时构建会提示缺少 `registerReactPage` 或 `registerReactApp`。
@@ -143,7 +145,7 @@ bridge 声明必须位于当前 TSX 顶层，tag 必须是非空字符串字面�
 
 React 项目需要编译 `.vue` Wevu SFC 时，应显式安装 `wevu`。构建仍由 React owner 处理 `.jsx/.tsx`，由 Wevu compiler 处理 `.vue`；Wevu 组件使用 `defineComponentJson` 注册其原生依赖，不使用 Web Vue 全局注册或 scoped slot 语义。这样 React、Wevu 和原生组件都可以作为小程序自定义组件相互引用。
 
-`renderMode: 'auto'` 会把可以证明稳定的 JSX 结构生成原生 WXML 和 binding slots，不含 bridge 的动态结构由 reconciler 的 dynamic tree 处理。排查兼容性时可以使用 `dynamic`；`static` 会在遇到无法静态证明的结构时直接报告诊断。
+`renderMode: 'auto'` 会把可以证明稳定的 JSX 结构生成原生 WXML 和 binding slots，不含 bridge 的动态结构由 reconciler 的 dynamic tree 处理。组件有多个 `return` 或在条件中提前 `return` 时按动态结构处理。排查兼容性时可以使用 `dynamic`；`static` 会在遇到无法静态证明的结构时直接报告诊断。
 
 React Compiler 默认关闭。开启方式：
 

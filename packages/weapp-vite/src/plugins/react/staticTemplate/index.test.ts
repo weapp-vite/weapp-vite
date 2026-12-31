@@ -6,6 +6,7 @@ import {
 import { parse } from '@weapp-vite/wxml'
 import { describe, expect, it } from 'vitest'
 import { compileStaticReactPage } from './index'
+import { ReactStaticTemplateUnsupportedError } from './types'
 
 const source = `
 import { useState } from 'react'
@@ -244,5 +245,32 @@ describe('static React template compiler', () => {
         return <View>{visible && <NativeCard />}</View>
       }
     `, 'interop-dynamic.tsx')).toThrow('原生组件 bridge，组件结构必须可静态分析')
+  })
+
+  it.each([
+    ['return null', 'if (!ready) return null'],
+    ['another tree', 'if (!ready) { return <Text>loading</Text> }'],
+    ['the same tag', 'if (!ready) { return <View>loading</View> }'],
+    ['switch', 'switch (ready) { case false: return null }'],
+    ['try', 'try { if (!ready) return null } catch { return null }'],
+    ['unconditional return before the template', 'return null'],
+  ])('rejects a component whose other return paths may render a different structure: %s', (_name, statement) => {
+    const source = `import { Text, View } from '@weapp-vite/react'
+export default function Home({ ready }) {
+  ${statement}
+  return <View>ready</View>
+}`
+    expect(() => compileStaticReactPage(source, 'src/pages/home/index.tsx', 'default')).toThrow(ReactStaticTemplateUnsupportedError)
+  })
+
+  it('ignores returns that belong to nested functions', () => {
+    const source = `import { Text } from '@weapp-vite/react'
+export default function Home({ items }) {
+  function first() { if (!items) return null; return items[0] }
+  const label = items.map(item => { if (!item) { return '' } return item }).join()
+  const api = { read() { return label }, get value() { return first() } }
+  return <Text>{api.read()}</Text>
+}`
+    expect(compileStaticReactPage(source, 'src/pages/home/index.tsx', 'default').template).toContain('<text>{{slots.s0.text}}</text>')
   })
 })

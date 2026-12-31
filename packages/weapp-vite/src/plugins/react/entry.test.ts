@@ -1,10 +1,14 @@
 import type { CompilerContext } from '../../context'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { injectReactEntryRegistration, resolveReactEntryType } from './entry'
 
 const root = path.resolve('/project/src')
 const page = path.join(root, 'pages/home/index.tsx')
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 function createContext() {
   return {
@@ -41,9 +45,16 @@ describe('resolveReactEntryType', () => {
   it.each([
     ['handwritten Page()', `${component}\nPage({})`, undefined],
     ['handwritten Component()', `${component}\nComponent({})`, undefined],
+    ['default-exported Page()', 'export default Page({})', undefined],
+    ['Page() result in a variable', `const registered = Page({})\n${component}`, undefined],
+    ['conditional Page()', `if (__DEV__) { Page({}) }\n${component}`, undefined],
+    ['Page() behind a type assertion', `(Page as any)({})\n${component}`, undefined],
     ['named exports only', 'export function Home() { return null }', undefined],
     ['type-only default export', 'interface Props {}\nexport type { Props as default }', undefined],
     ['local binding named Page', 'import { Page } from \'./layout\'\nPage()\nexport default function Home() { return null }', 'page'],
+    ['local binding used in an initializer', `import { Page } from './layout'\nconst page = Page({})\n${component}`, 'page'],
+    ['block-scoped binding named Page', `{ const Page = () => {}; Page() }\n${component}`, 'page'],
+    ['Page() inside a function body', `export const register = () => Page({})\nfunction later() { Page({}) }\n${component}`, 'page'],
   ])('respects existing registration and exports: %s', (_name, source, expected) => {
     expect(resolveReactEntryType(createContext(), source, page)).toBe(expected)
   })
@@ -71,13 +82,13 @@ describe('injectReactEntryRegistration', () => {
       '__weappViteRegisterReactEntry(__weappViteReactEntry, { renderMode: \'tree\' })',
     ]],
     ['anonymous function', 'export default () => null', [
-      'const __weappViteReactEntry = () => null;',
+      'const __weappViteReactEntry = (() => null);',
       runtimeImport,
       'export default __weappViteReactEntry',
       '__weappViteRegisterReactEntry(__weappViteReactEntry, { renderMode: \'tree\' })',
     ]],
     ['wrapped component', 'export default memo(Home)', [
-      'const __weappViteReactEntry = memo(Home);',
+      'const __weappViteReactEntry = (memo(Home));',
       runtimeImport,
       'export default __weappViteReactEntry',
       '__weappViteRegisterReactEntry(__weappViteReactEntry, { renderMode: \'tree\' })',
@@ -85,5 +96,23 @@ describe('injectReactEntryRegistration', () => {
   ])('registers the default export: %s', (_name, source, expected) => {
     const output = injectReactEntryRegistration(source, { renderMode: 'tree', type: 'page' })
     expect(output.replaceAll(';;', ';').trim().split('\n')).toEqual(expected)
+  })
+
+  it.each([
+    ['comment before default', 'export /* default */ default () => null'],
+    ['comment after default', 'export default /* view */ () => null'],
+    ['parenthesized expression across lines', 'export default (\n  // view\n  () => null\n)'],
+    ['sequence expression', 'export default (0, () => null)'],
+    ['names used by the generated code', 'const __weappViteReactEntry = () => null\nconst __weappViteRegisterReactEntry = 1\nexport default __weappViteReactEntry'],
+  ])('keeps the module valid and registers the original component: %s', async (name, source) => {
+    const output = injectReactEntryRegistration(`${source}\nexport const line = 1`, { renderMode: 'tree', type: 'page' })
+    expect(output.split('\n').findIndex(line => line.includes('export const line'))).toBe(source.split('\n').length)
+    const registered: unknown[] = []
+    vi.stubGlobal('__register', (component: unknown) => registered.push(component))
+    const code = output.replace(/import \{ registerReactPage as (\w+) \} from '@weapp-vite\/react'/, 'const $1 = globalThis.__register')
+    // 片段使每个用例使用独立的模块缓存。
+    const module = await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(code)}#${encodeURIComponent(name)}`) as { default: () => unknown }
+    expect(registered).toEqual([module.default])
+    expect(module.default()).toBeNull()
   })
 })

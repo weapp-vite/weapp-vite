@@ -67,7 +67,12 @@ function createHost(root: string) {
   let currentRoute = ''
   const context = vm.createContext({
     App: (options: Record<string, any>) => registered.app = options,
-    Page: (options: Record<string, any>) => registered.pages[currentRoute] = options,
+    Page: (options: Record<string, any>) => {
+      if (registered.pages[currentRoute]) {
+        throw new Error(`Page() registered twice: ${currentRoute}`)
+      }
+      registered.pages[currentRoute] = options
+    },
     clearTimeout,
     console,
     queueMicrotask,
@@ -130,6 +135,43 @@ it.each([false, true])('registers default-exported TSX entries and runs their ho
   expect(JSON.stringify(first.data.slots)).toContain('/pages/entry/index?id=1')
   const dynamic = host.open('pages/entry-dynamic/index', {})
   await expect.poll(() => JSON.stringify(dynamic.data.root)).toContain('child:load dynamic:load child:show')
+})
+
+it('renders an auto entry with an early return from its empty tree to the loaded content', async () => {
+  const { root, config, read } = await fixture('src', entriesSource)
+  const entry = path.join(root, 'src/pages/entry/index.tsx')
+  const source = `import { useLoad, View } from '@weapp-vite/react'
+import { useState } from 'react'
+export default function Home() {
+  const [ready, setReady] = useState(false)
+  useLoad(() => setReady(true))
+  if (!ready) return null
+  return <View>loaded</View>
+}`
+  await writeFile(entry, source)
+  await build(config)
+  expect(await read('pages/entry/index.wxml')).toContain('react_root')
+
+  const host = createHost(root)
+  host.load('pages/entry/index')
+  expect(host.registered.pages['pages/entry/index']!.data).toEqual({ root: { cn: [] } })
+  const page = host.open('pages/entry/index', {})
+  await expect.poll(() => JSON.stringify(page.data.root)).toContain('loaded')
+
+  const staticConfig = { ...config, plugins: [weapp()], weapp: { ...config.weapp, react: { renderMode: 'static' } } } as InlineConfig
+  await expect(build(staticConfig)).rejects.toThrow('return')
+})
+
+it.each([
+  ['default export', 'export default Page({ data: { handwritten: true } })'],
+  ['variable initializer', 'export const registered = Page({ data: { handwritten: true } })\nexport default function Home() { return null }'],
+])('registers a handwritten TSX page once: %s', async (_name, source) => {
+  const { root, config } = await fixture('src', entriesSource)
+  await writeFile(path.join(root, 'src/pages/entry/index.tsx'), source)
+  await build(config)
+  const host = createHost(root)
+  host.load('pages/entry/index')
+  expect(host.registered.pages['pages/entry/index']).toEqual({ data: { handwritten: true } })
 })
 
 it('keeps handwritten TSX registration and prefers an entry over its sibling view template', async () => {

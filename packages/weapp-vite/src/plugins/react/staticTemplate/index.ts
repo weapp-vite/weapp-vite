@@ -1,5 +1,5 @@
 import type { NodePath } from '@weapp-vite/ast/babelTraverse'
-import type { File, FunctionDeclaration } from '@weapp-vite/ast/babelTypes'
+import type { File, FunctionDeclaration, ReturnStatement } from '@weapp-vite/ast/babelTypes'
 import type { StaticTemplateCompileResult, StaticTemplateRoot } from './types'
 import { BABEL_TS_MODULE_PARSER_OPTIONS, generate, parse, traverse } from '@weapp-vite/ast'
 import * as t from '@weapp-vite/ast/babelTypes'
@@ -163,16 +163,23 @@ function resolveViewComponent(ast: File, filename: string, componentName?: strin
   return view
 }
 
-function findReturnedTemplate(component: FunctionDeclaration): StaticTemplateRoot | undefined {
-  for (const statement of component.body.body) {
-    if (!t.isReturnStatement(statement) || !statement.argument) {
-      continue
-    }
-    if (t.isJSXElement(statement.argument) || t.isJSXFragment(statement.argument)) {
-      return statement.argument
-    }
+/** 其他返回路径可能渲染不同的结构，只有唯一且位于函数体顶层的 `return` 才能生成固定模板。 */
+function findReturnedTemplate(component: NodePath<FunctionDeclaration>): StaticTemplateRoot | undefined {
+  const returns: ReturnStatement[] = []
+  component.traverse({
+    Function(path) {
+      path.skip()
+    },
+    ReturnStatement(path) {
+      returns.push(path.node)
+    },
+  })
+  const [statement] = returns
+  if (returns.length !== 1 || !component.node.body.body.includes(statement!)) {
+    return undefined
   }
-  return undefined
+  const root = statement!.argument
+  return t.isJSXElement(root) || t.isJSXFragment(root) ? root : undefined
 }
 
 /** `componentName` 指定模块内的组件；`default` 只看默认导出，不受其他值导出影响。 */
@@ -184,17 +191,17 @@ export function compileStaticReactPage(
   const ast = parse(source, BABEL_TS_MODULE_PARSER_OPTIONS) as File
   const bridgeContext = collectNativeBridgeContext(ast)
   try {
-    const { node: component, scope } = resolveViewComponent(ast, filename, componentName)
+    const component = resolveViewComponent(ast, filename, componentName)
     const root = findReturnedTemplate(component)
     if (!root) {
-      throw new ReactStaticTemplateUnsupportedError(`static template 组件 ${component.id?.name ?? 'default'} 必须直接 return JSX`)
+      throw new ReactStaticTemplateUnsupportedError(`static template 组件 ${component.node.id?.name ?? 'default'} 只能有一个 return，并且必须在函数体顶层直接返回 JSX`)
     }
 
     const context = {
       ...bridgeContext,
       hostComponentTags: collectHostComponentTags(ast),
       // 模板只接受函数体直接返回的 JSX，参数和局部声明会遮蔽模块级绑定。
-      isModuleBinding: (name: string) => scope.getBinding(name)?.scope.path.isProgram() === true,
+      isModuleBinding: (name: string) => component.scope.getBinding(name)?.scope.path.isProgram() === true,
       slots: [],
       slotSeed: 0,
       usedNativeComponents: new Set<string>(),

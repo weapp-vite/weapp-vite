@@ -20,7 +20,7 @@ type DefaultExport
     /** `export { default } from` 形式，需要补充本地导入。 */
     | { kind: 'reexport', imported: string, source: string }
     /** 匿名函数、类或表达式，需要命名后再导出。 */
-    | { kind: 'expression', start: number, end: number }
+    | { kind: 'expression', node: t.ExportDefaultDeclaration }
 
 function readModuleName(node: t.Identifier | t.StringLiteral) {
   return t.isIdentifier(node) ? node.name : node.value
@@ -36,7 +36,7 @@ function findDefaultExport(ast: File): DefaultExport | undefined {
       if ((t.isFunctionDeclaration(declaration) || t.isClassDeclaration(declaration)) && declaration.id) {
         return { kind: 'local', name: declaration.id.name }
       }
-      return { end: statement.end!, kind: 'expression', start: statement.start! }
+      return { kind: 'expression', node: statement }
     }
     if (!t.isExportNamedDeclaration(statement) || statement.exportKind === 'type') {
       continue
@@ -53,17 +53,25 @@ function findDefaultExport(ast: File): DefaultExport | undefined {
   return undefined
 }
 
-/** 入口已经手写原生注册时保留原有行为；同名的本地组件不算原生注册函数。 */
+function unwrapTypeScriptExpression(node: t.Node): t.Node {
+  return t.isTSAsExpression(node) || t.isTSSatisfiesExpression(node) || t.isTSNonNullExpression(node) || t.isTSTypeAssertion(node)
+    ? unwrapTypeScriptExpression(node.expression)
+    : node
+}
+
+/** 模块求值时会直接执行的原生注册视为手写入口；函数体内的调用和同名的本地绑定不算。 */
 function callsNativeRegister(ast: File) {
   let called = false
   traverse(ast, {
-    Program(path) {
-      called = path.node.body.some(statement => t.isExpressionStatement(statement)
-        && t.isCallExpression(statement.expression)
-        && t.isIdentifier(statement.expression.callee)
-        && NATIVE_REGISTER_NAMES.has(statement.expression.callee.name)
-        && !path.scope.hasBinding(statement.expression.callee.name, true))
-      path.stop()
+    CallExpression(path) {
+      const callee = unwrapTypeScriptExpression(path.node.callee)
+      if (t.isIdentifier(callee) && NATIVE_REGISTER_NAMES.has(callee.name) && !path.scope.hasBinding(callee.name, true)) {
+        called = true
+        path.stop()
+      }
+    },
+    Function(path) {
+      path.skip()
     },
   })
   return called
@@ -81,6 +89,10 @@ export function resolveReactEntryType(ctx: CompilerContext, source: string, id: 
   return findDefaultExport(ast) && !callsNativeRegister(ast) ? entry.type : undefined
 }
 
+function createUniqueName(code: string, name: string): string {
+  return code.includes(name) ? createUniqueName(code, `${name}_`) : name
+}
+
 /** 在入口模块末尾注册默认导出的组件，保留原有导出和源码行号。 */
 export function injectReactEntryRegistration(
   code: string,
@@ -88,9 +100,10 @@ export function injectReactEntryRegistration(
 ) {
   const component = findDefaultExport(parse(code, BABEL_TS_MODULE_PARSER_OPTIONS) as File)!
   const registerName = entry.type === 'app' ? 'registerReactApp' : 'registerReactPage'
-  const appended = [`import { ${registerName} as ${REGISTER_FUNCTION_NAME} } from '${REACT_RUNTIME_MODULE_ID}'`]
+  const localRegisterName = createUniqueName(code, REGISTER_FUNCTION_NAME)
+  const appended = [`import { ${registerName} as ${localRegisterName} } from '${REACT_RUNTIME_MODULE_ID}'`]
   let body = code
-  let name = ENTRY_COMPONENT_NAME
+  let name = createUniqueName(code, ENTRY_COMPONENT_NAME)
   if (component.kind === 'local') {
     name = component.name
   }
@@ -98,10 +111,13 @@ export function injectReactEntryRegistration(
     appended.push(`import { ${component.imported} as ${name} } from ${JSON.stringify(component.source)}`)
   }
   else {
-    const statement = code.slice(component.start, component.end).replace(/^export\s+default\b/, `const ${name} =`)
-    body = `${code.slice(0, component.start)}${statement};${code.slice(component.end)}`
+    const { declaration, end, start } = component.node
+    // 声明的位置不含外层括号和注释；其余部分只保留换行，使后续源码行号不变。
+    const lineBreaks = (from: number, to: number) => code.slice(from, to).replace(/[^\n]/g, '')
+    const expression = `(${lineBreaks(start!, declaration.start!)}${code.slice(declaration.start!, declaration.end!)}${lineBreaks(declaration.end!, end!)})`
+    body = `${code.slice(0, start!)}const ${name} = ${expression};${code.slice(end!)}`
     appended.push(`export default ${name}`)
   }
   const args = entry.type === 'app' ? name : `${name}, { renderMode: '${entry.renderMode}' }`
-  return `${body}\n${appended.join('\n')}\n${REGISTER_FUNCTION_NAME}(${args})\n`
+  return `${body}\n${appended.join('\n')}\n${localRegisterName}(${args})\n`
 }

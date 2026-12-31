@@ -1,4 +1,8 @@
 import type { HostEventHandler, HostProps, MiniProgramEventLike, MiniProgramPageAdapter, SerializedHostNode } from './types'
+import { execFile } from 'node:child_process'
+import path from 'node:path'
+import process from 'node:process'
+import { promisify } from 'node:util'
 import { WEAPP_REACT_BUBBLE_EVENT_METHOD_NAME, WEAPP_REACT_CAPTURE_EVENT_METHOD_NAME } from '@weapp-core/constants'
 import { createElement, startTransition, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -531,29 +535,26 @@ describe('react runtime spike renderer', () => {
   })
 
   it('reports static structure changes from updates outside native events', async () => {
-    let hide!: () => void
-    function Conditional() {
-      const [visible, setVisible] = useState(true)
-      hide = () => setVisible(false)
-      return createElement('view', { __slot: 's0' } satisfies HostProps, visible
-        ? createElement('text', { __slot: 's1' } satisfies HostProps, 'visible')
-        : null)
-    }
-    const root = createReactMiniProgramRoot({ setData() {} }, { renderMode: 'static-bindings' })
-    root.render(<Conditional />)
+    // 未处理的 rejection 会影响整个进程，因此在独立子进程中验证。
+    const script = `
+      import { createElement, useState } from 'react'
+      import { createReactMiniProgramRoot } from './src/renderer.ts'
 
-    const listeners = process.listeners('unhandledRejection')
-    process.removeAllListeners('unhandledRejection')
-    const onRejection = vi.fn()
-    process.on('unhandledRejection', onRejection)
-    try {
+      let hide
+      function Conditional() {
+        const [visible, setVisible] = useState(true)
+        hide = () => setVisible(false)
+        return createElement('view', { __slot: 's0' }, visible ? createElement('text', { __slot: 's1' }, 'visible') : null)
+      }
+      process.on('unhandledRejection', error => console.log(error.message))
+      createReactMiniProgramRoot({ setData() {} }, { renderMode: 'static-bindings' }).render(createElement(Conditional))
       hide()
-      await vi.waitFor(() => expect(onRejection).toHaveBeenCalledOnce())
-    }
-    finally {
-      process.off('unhandledRejection', onRejection)
-      listeners.forEach(listener => process.on('unhandledRejection', listener))
-    }
-    expect(onRejection.mock.calls[0]![0]).toMatchObject({ message: expect.stringContaining('需要切换 dynamic island fallback') })
+    `
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      ['--import', 'tsx', '--input-type=module', '--eval', script],
+      { cwd: path.resolve(import.meta.dirname, '..') },
+    )
+    expect(stdout.match(/需要切换 dynamic island fallback/g)).toHaveLength(1)
   })
 })
