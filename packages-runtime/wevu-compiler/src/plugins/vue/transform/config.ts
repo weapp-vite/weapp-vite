@@ -1,8 +1,6 @@
 import type { SFCBlock } from 'vue/compiler-sfc'
-import { parse as parseJson } from 'comment-json'
 import { recursive as mergeRecursive } from 'merge'
 import path from 'pathe'
-import { bundleRequire } from 'rolldown-require'
 import * as fs from '../../../utils/fs'
 import { withTempDirLock } from './tempDirLock'
 import { rewriteJsLikeImportsForTempDir } from './tempImportRewrite'
@@ -62,6 +60,7 @@ export async function evaluateJsLikeConfig(source: string, filename: string, lan
     await fs.writeFile(tempFile, rewritten, 'utf8')
 
     try {
+      const { bundleRequire } = await import('rolldown-require')
       const { mod } = await bundleRequire<{ default?: any }>({
         filepath: tempFile,
         cwd: dir,
@@ -112,7 +111,8 @@ export async function compileConfigBlocks(
     try {
       // json/jsonc/json5 默认都支持注释（comment-json）
       if (isJsonLikeLang(lang)) {
-        const parsed = parseJson(block.content, undefined, true)
+        const { parse } = await import('comment-json')
+        const parsed = parse(block.content, undefined, true)
         if (options?.merge) {
           const merged = options.merge(accumulator, parsed as any)
           if (merged && typeof merged === 'object' && !Array.isArray(merged)) {

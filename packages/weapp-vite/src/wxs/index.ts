@@ -1,10 +1,10 @@
 import type babelPresetEnv from '@babel/preset-env'
 import type babelPresetTypescript from '@babel/preset-typescript'
 import type { MpPlatform } from '@weapp-core/shared'
+import type * as babel from '@weapp-vite/ast/babelCore'
 import { createRequire } from 'node:module'
 import { getMiniProgramScriptModuleOptions } from '@weapp-core/shared'
 import { generate, traverse } from '@weapp-vite/ast/babel'
-import * as babel from '@weapp-vite/ast/babelCore'
 import * as t from '@weapp-vite/ast/babelTypes'
 import { collectWxsDependencies } from './dependencies'
 import { isDefaultExportSpecifier, runtimeExportShape } from './moduleExports'
@@ -109,6 +109,7 @@ export {
 }
 
 export function transformWxsCode(code: string, options?: TransformWxsCodeOptions): TransformWxsCodeResult {
+  const { transformSync } = nodeRequire('@babel/core') as typeof babel
   const presets = getBabelPresets()
   const filename = options?.filename ?? 'script.ts'
   const extension = options?.extension ?? 'wxs'
@@ -118,7 +119,7 @@ export function transformWxsCode(code: string, options?: TransformWxsCodeOptions
   let flattenDefault = true
   let preserveInteropMarker = false
 
-  const result = babel.transformSync(code, {
+  const result = transformSync(code, {
     babelrc: false,
     configFile: false,
     ast: isWxsOutput,

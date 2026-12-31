@@ -1,6 +1,6 @@
+import type * as babel from '@weapp-vite/ast/babelCore'
 import type * as t from '@weapp-vite/ast/babelTypes'
 import { createRequire } from 'node:module'
-import * as babel from '@weapp-vite/ast/babelCore'
 import { collectWxsDependencies } from './dependencies'
 
 const nodeRequire = createRequire(import.meta.url)
@@ -9,9 +9,10 @@ type BabelPluginItem = NonNullable<babel.TransformOptions['plugins']>[number]
 
 /** Filter 保留 JavaScript 模块语义，只擦除类型并归一化本地脚本后缀。 */
 export function transformFilterCode(source: string, filename: string) {
+  const { transformSync } = nodeRequire('@babel/core') as typeof babel
   const loaded = nodeRequire('@babel/preset-typescript') as BabelPresetItem & { default?: BabelPresetItem }
   const importees: Array<{ source: string }> = []
-  const result = babel.transformSync(source, {
+  const result = transformSync(source, {
     filename,
     babelrc: false,
     configFile: false,

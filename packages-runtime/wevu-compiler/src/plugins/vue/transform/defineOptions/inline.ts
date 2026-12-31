@@ -3,7 +3,6 @@ import vm from 'node:vm'
 import * as t from '@weapp-vite/ast/babelTypes'
 import MagicString from 'magic-string'
 import path from 'pathe'
-import { bundleRequire } from 'rolldown-require'
 import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse, traverse } from '../../../../utils/babel'
 import * as fs from '../../../../utils/fs'
 import { collectKeptStatementPaths } from '../jsonMacros/analyze'
@@ -215,6 +214,7 @@ const __weapp_defineOptions = (value) => (__weapp_define_options_values.push(val
     const tempFile = path.join(tempDir, `${basename}.define-options.${unique}.${extension}`)
     await fs.writeFile(tempFile, evalSource, 'utf8')
     try {
+      const { bundleRequire } = await import('rolldown-require')
       const { mod, dependencies } = await bundleRequire<{ __weapp_define_options?: unknown[], __weapp_define_scope?: Record<string, unknown> }>({
         filepath: tempFile,
         cwd: dir,
