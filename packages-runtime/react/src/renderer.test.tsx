@@ -1,7 +1,11 @@
 import type { HostEventHandler, HostProps, MiniProgramEventLike, MiniProgramPageAdapter, SerializedHostNode } from './types'
+import { execFile } from 'node:child_process'
+import path from 'node:path'
+import process from 'node:process'
+import { promisify } from 'node:util'
 import { WEAPP_REACT_BUBBLE_EVENT_METHOD_NAME, WEAPP_REACT_CAPTURE_EVENT_METHOD_NAME } from '@weapp-core/constants'
 import { createElement, startTransition, useState } from 'react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Button, createNativeComponent, Slot, Text, View } from './components'
 import { createReactMiniProgramRoot } from './renderer'
 
@@ -477,6 +481,33 @@ describe('react runtime spike renderer', () => {
     })
   })
 
+  it('keeps static text bindings updating when the text becomes empty and back', async () => {
+    const calls: Array<Record<string, unknown>> = []
+    let setText!: (text: string) => void
+    function Message() {
+      const [text, update] = useState('')
+      setText = update
+      return createElement('text', { __bindingFields: 'text', __slot: 's0' } satisfies HostProps, text)
+    }
+    const root = createReactMiniProgramRoot({
+      setData(payload) {
+        calls.push(payload)
+      },
+    }, { renderMode: 'static-bindings' })
+    root.render(<Message />)
+
+    setText('ready')
+    await vi.waitFor(() => expect(calls).toHaveLength(2))
+    setText('')
+    await vi.waitFor(() => expect(calls).toHaveLength(3))
+
+    expect(calls).toEqual([
+      { slots: { s0: { text: '' } } },
+      { 'slots.s0.text': 'ready' },
+      { 'slots.s0.text': '' },
+    ])
+  })
+
   it('rejects runtime structure changes in static template mode', () => {
     function Conditional() {
       const [visible, setVisible] = useState(true)
@@ -501,5 +532,29 @@ describe('react runtime spike renderer', () => {
       },
       type: 'tap',
     })).toThrow('需要切换 dynamic island fallback')
+  })
+
+  it('reports static structure changes from updates outside native events', async () => {
+    // 未处理的 rejection 会影响整个进程，因此在独立子进程中验证。
+    const script = `
+      import { createElement, useState } from 'react'
+      import { createReactMiniProgramRoot } from './src/renderer.ts'
+
+      let hide
+      function Conditional() {
+        const [visible, setVisible] = useState(true)
+        hide = () => setVisible(false)
+        return createElement('view', { __slot: 's0' }, visible ? createElement('text', { __slot: 's1' }, 'visible') : null)
+      }
+      process.on('unhandledRejection', error => console.log(error.message))
+      createReactMiniProgramRoot({ setData() {} }, { renderMode: 'static-bindings' }).render(createElement(Conditional))
+      hide()
+    `
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      ['--import', 'tsx', '--input-type=module', '--eval', script],
+      { cwd: path.resolve(import.meta.dirname, '..') },
+    )
+    expect(stdout.match(/需要切换 dynamic island fallback/g)).toHaveLength(1)
   })
 })

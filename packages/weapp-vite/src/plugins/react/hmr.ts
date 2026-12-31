@@ -1,5 +1,6 @@
 import type { HmrRuntimeFallbackReason } from '../../runtime/hmrRuntimeCapabilities'
 import type { WeappReactConfig } from '../../types'
+import type { ReactEntryType } from './entry'
 import { compileStaticReactPage, hasNativeComponentBridge, ReactNativeBridgeStaticError } from './staticTemplate'
 import { ReactStaticTemplateUnsupportedError } from './staticTemplate/types'
 
@@ -18,6 +19,7 @@ export function resolveReactTemplateHmrCapability(
   value: boolean | WeappReactConfig | undefined,
   id: string,
   source: string,
+  entryType?: ReactEntryType,
 ): ReactTemplateHmrCapability | undefined {
   if (!isReactHmrTemplateSource(value, id)) {
     return undefined
@@ -29,9 +31,9 @@ export function resolveReactTemplateHmrCapability(
       throw new Error(`[react] ${id} 使用了原生组件 bridge，renderMode: 'dynamic' 不支持自定义组件`)
     }
   }
-  else {
+  else if (entryType !== 'app') {
     try {
-      compileStaticReactPage(source, id)
+      compileStaticReactPage(source, id, entryType && 'default')
       renderMode = 'static'
     }
     catch (error) {

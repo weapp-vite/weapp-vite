@@ -267,7 +267,7 @@ jobs:
         .tmp/shared-hosts/artifacts.json
     secrets: inherit
   e2e-workspace-build-ubuntu:
-    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event)) || inputs.hmr-diagnostic == 'workspace-hmr' || toJSON(fromJSON(inputs.pr_context).scopes.miniappPlatform) != 'false' || toJSON(fromJSON(inputs.pr_context).scopes.workspaceHmr) != 'false' || toJSON(fromJSON(inputs.pr_context).scopes.webProjectBuilds) != 'false' || toJSON(fromJSON(inputs.pr_context).scopes.webBrowserSmoke) != 'false' || toJSON(fromJSON(inputs.pr_context).scopes.webE2eBaseline) != 'false') }}
+    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event)) || inputs.hmr-diagnostic == 'workspace-hmr' || toJSON(fromJSON(inputs.pr_context).scopes.miniappPlatform) != 'false' || toJSON(fromJSON(inputs.pr_context).scopes.workspaceHmr) != 'false' || toJSON(fromJSON(inputs.pr_context).scopes.webProjectBuilds) != 'false' || toJSON(fromJSON(inputs.pr_context).scopes.webBrowserSmoke) != 'false' || toJSON(fromJSON(inputs.pr_context).scopes.webE2eBaseline) != 'false' || toJSON(fromJSON(inputs.pr_context).scopes.webComponentBehavior) != 'false') }}
     name: Shared Workspace Build (Ubuntu / Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})
     uses: ./.github/workflows/reusable-node-command.yml
     with:
@@ -340,7 +340,7 @@ jobs:
     secrets: inherit
   web-component-behavior-pr:
     # 常规 PR 只在 macOS 做构建冒烟，使用已有的 Ubuntu 产物验证真实组件交互。
-    if: ${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && fromJSON(inputs.pr_context).isPr && fromJSON(inputs.pr_context).platformLane == 'non-macos' && (toJSON(fromJSON(inputs.pr_context).scopes.webE2eBaseline) != 'false' || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event))) && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full') }}
+    if: ${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && fromJSON(inputs.pr_context).isPr && fromJSON(inputs.pr_context).platformLane == 'non-macos' && (toJSON(fromJSON(inputs.pr_context).scopes.webComponentBehavior) != 'false' || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event))) && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full') }}
     name: Web Component Behavior (Chromium / Node lts)
     needs: e2e-workspace-build-ubuntu
     uses: ./.github/workflows/reusable-node-command.yml

@@ -31,17 +31,14 @@ describe('supported WeChat startup classic inventory', () => {
     ['hmr-build', 45, 3],
     ['ide-hmr-headless', 29, 15],
     ['ide-hmr', 35, 20],
-    ['ide-full:exhaustive', 211, 23],
-    // 两个 headless 套件共享可扩展的回归清单，逐项检查任务和排除范围，不冻结总数。
-    ['ide-dom-headless', undefined, 15],
-    ['ide-headless-full', undefined, 15],
+    ['ide-full:exhaustive', 212, 23],
+    ['ide-dom-headless', 130, 15],
+    ['ide-headless-full', 148, 15],
   ] as const)('preserves the complete %s task inventory and explicit experimental exclusions', async (suite, total, excluded) => {
     const original = await getSuiteTasks(suite)
     const supported = await getSuiteTasks(`${suite}:classic`)
-    if (total !== undefined) {
-      expect(original).toHaveLength(total)
-    }
-    expect(new Set(original.map(task => task.label)).size).toBe(original.length)
+    expect(original).toHaveLength(total)
+    expect(new Set(original.map(task => task.label)).size).toBe(total)
     expect(supported.map(task => task.label)).toEqual(original.map(task => task.label))
     expect(supported.filter(task => task.outOfScopeReason)).toHaveLength(excluded)
     expect(supported).toEqual(original.map(applyClassicSupportScope))

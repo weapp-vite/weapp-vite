@@ -109,7 +109,7 @@ catalog:
   esbuild: ^0.28.2
   eslint: ^10.17.0
   estree-walker: ^3.0.3
-  eventsource-parser: 4.1.4
+  eventsource-parser: 4.1.5
   execa: ^10.2.1
   express: ^5.3.0
   fast-glob: ^3.3.3
@@ -150,7 +150,7 @@ catalog:
   tailwind-merge: ^3.7.3
   tailwind-variants: ^4.2.2
   tailwindcss: ^4.3.5
-  tdesign-miniprogram: ^1.18.1
+  tdesign-miniprogram: ^1.18.2
   tinyexec: ^1.6.0
   ts-morph: ^29.1.1
   tsd: ^0.33.0
@@ -168,7 +168,7 @@ catalog:
   vue-eslint-parser: ^10.5.1
   vue-router: 5.7.7
   vue-tsc: ~3.4.5
-  weapp-tailwindcss: 5.9.0
+  weapp-tailwindcss: 5.9.1
   yaml: ^2.9.1
   zod: ^4.6.7
   '@vue/shared': ^3.5.48
@@ -180,9 +180,9 @@ catalogs:
   tailwind4:
     tailwindcss: ^4.3.5
   tdesign-miniprogram-fixed:
-    tdesign-miniprogram: 1.18.1
+    tdesign-miniprogram: 1.18.2
   weapp-tailwindcss-fixed:
-    weapp-tailwindcss: 5.9.0
+    weapp-tailwindcss: 5.9.1
   fixed:
     execa: 10.2.1
     zod: 4.6.7
@@ -199,6 +199,8 @@ overrides:
   '@devframes/hub-ui': 'catalog:'
   '@devframes/json-render': 'catalog:'
   devframe: 'catalog:'
+  glob@14.0.9: 15.0.20
+  miniflare@5.20261217.1>ws: 8.23.4
   socket.io>engine.io: 6.6.13
   engine.io>ws: 8.23.4
   engine.io-client>ws: 8.23.4

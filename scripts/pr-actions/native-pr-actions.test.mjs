@@ -278,6 +278,7 @@ describe('native PR approval context', () => {
       webProjectBuilds: true,
       webBrowserSmoke: true,
       webE2eBaseline: true,
+      webComponentBehavior: true,
       sharedCompilerHosts: true,
       miniappPlatform: true,
       workspaceHmr: true,
@@ -292,6 +293,7 @@ describe('native PR approval context', () => {
       webProjectBuilds: false,
       webBrowserSmoke: false,
       webE2eBaseline: false,
+      webComponentBehavior: false,
       sharedCompilerHosts: false,
       miniappPlatform: false,
       workspaceHmr: false,
@@ -311,6 +313,7 @@ describe('native PR approval context', () => {
       webProjectBuilds: true,
       webBrowserSmoke: true,
       webE2eBaseline: true,
+      webComponentBehavior: true,
       sharedCompilerHosts: true,
       miniappPlatform: true,
       workspaceHmr: true,
@@ -322,6 +325,7 @@ describe('native PR approval context', () => {
       webProjectBuilds: false,
       webBrowserSmoke: true,
       webE2eBaseline: true,
+      webComponentBehavior: false,
       sharedCompilerHosts: false,
       miniappPlatform: true,
       workspaceHmr: true,
@@ -334,6 +338,7 @@ describe('native PR approval context', () => {
         webProjectBuilds: true,
         webBrowserSmoke: true,
         webE2eBaseline: true,
+        webComponentBehavior: true,
         sharedCompilerHosts: true,
         miniappPlatform: true,
         workspaceHmr: true,
@@ -371,6 +376,7 @@ describe('native PR approval context', () => {
       webProjectBuilds: false,
       webBrowserSmoke: false,
       webE2eBaseline: true,
+      webComponentBehavior: true,
       sharedCompilerHosts: true,
       miniappPlatform: true,
       workspaceHmr: true,
@@ -382,6 +388,7 @@ describe('native PR approval context', () => {
       webProjectBuilds: false,
       webBrowserSmoke: false,
       webE2eBaseline: true,
+      webComponentBehavior: true,
       sharedCompilerHosts: true,
       miniappPlatform: true,
       workspaceHmr: true,
@@ -397,6 +404,48 @@ describe('native PR approval context', () => {
     state.workload = { ...workload, pullRequests: [42], profiles: ['ci'] }
     state.files = [{ filename: 'packages/agent-core/src/index.ts', status: 'modified' }]
     expect((await resolveNativePrContext(options, get)).scopes).toEqual(allScopes)
+  })
+
+  it('narrows changed projects only for project-local changes and keeps shared inputs conservative', async () => {
+    const { options, get, state } = fixture()
+    const policy = resolvePrCheckPolicy(JSON.parse(await readFile(new URL('../../.github/pr-checks.json', import.meta.url), 'utf8')))
+    options.profiles = policy.prProfiles
+    options.alwaysPaths = policy.alwaysPaths
+    options.jobScopes = policy.jobScopes
+    state.workload = { ...workload, profiles: ['ci'] }
+    state.files = [
+      { filename: 'e2e-apps/base/src/app.ts', status: 'modified' },
+      { filename: 'templates/demo/src/index.html', status: 'added' },
+      { filename: 'docs/guide.md', status: 'modified' },
+    ]
+    expect((await resolveNativePrContext(options, get)).changedProjects).toEqual(['e2e-apps/base', 'templates/demo'])
+    for (const file of ['packages/hmr/src/index.ts', 'e2e-apps/shared/src/index.ts', '.github/workflows/ci-pr.yml']) {
+      state.files = [{ filename: file, status: 'modified' }]
+      expect((await resolveNativePrContext(options, get)).changedProjects, file).toBeNull()
+    }
+    state.files = [{ filename: 'docs/guide.md', status: 'modified' }]
+    expect((await resolveNativePrContext(options, get)).changedProjects).toBeNull()
+    state.files = Array.from({ length: 3000 }, (_, index) => ({ filename: `docs/page-${index}.md`, status: 'modified' }))
+    expect((await resolveNativePrContext(options, get)).changedProjects).toBeNull()
+    state.files = [{ filename: 'e2e-apps/base/src/app.ts', status: 'modified' }]
+    state.workload = { ...workload, pullRequests: [42], profiles: ['ci'] }
+    expect((await resolveNativePrContext(options, get)).changedProjects).toBeNull()
+    state.workload = { ...workload, profiles: ['ci'] }
+    const groupHead = options.driverSha
+    const mergeGroup = await resolveNativePrContext({
+      ...options,
+      eventName: 'merge_group',
+      event: { ref: 'refs/heads/gh-readonly-queue/main/pr-42-1', merge_group: { base_sha: baseSha, head_sha: groupHead, base_ref: 'main', head_ref: 'queue' } },
+    }, async (pathname) => {
+      if (pathname === `/contents/${NATIVE_PR_WORKLOAD_PATH}?ref=${groupHead}`) {
+        return workloadBlob(state.workload)
+      }
+      if (pathname === `/compare/${baseSha}...${groupHead}?per_page=100`) {
+        return { base_commit: { sha: baseSha }, files: structuredClone(state.files) }
+      }
+      return get(pathname)
+    })
+    expect(mergeGroup.changedProjects).toBeNull()
   })
 
   it('keeps ordinary PR selections unchanged and adds only explicitly approved workload profiles', async () => {

@@ -165,6 +165,7 @@ async function start(initial = snapshot('red'), entryIds: string[] = [], inlineC
   const ctx = {
     runtimeState: createRuntimeState(),
     configService: {
+      relativeAbsoluteSrcRoot: (id: string) => path.relative(path.join(root, 'src'), id),
       platform: 'weapp',
       cwd: root,
       absoluteSrcRoot: path.join(root, 'src'),

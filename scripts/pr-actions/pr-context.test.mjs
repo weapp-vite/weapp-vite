@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
 import { createGitHubGet } from '../../.github/scripts/github-api.mjs'
 import { resolvePrCheckPolicy } from '../../.github/scripts/pr-check-policy.mjs'
-import { matchesFilters, profilePaths, resolveJobScopes, resolvePrContext, validatePrContext } from '../../.github/scripts/pr-context.mjs'
+import { matchesFilters, profilePaths, resolveChangedProjects, resolveJobScopes, resolvePrContext, validatePrContext } from '../../.github/scripts/pr-context.mjs'
 
 const driverSha = 'a'.repeat(40)
 const headSha = 'b'.repeat(40)
@@ -115,8 +115,16 @@ describe('manual PR target resolution', () => {
     const alwaysPaths = ['.github/workflows/ci-pr.yml']
     expect(resolveJobScopes(jobScopes, [{ filename: 'packages/hmr/src/index.ts' }], alwaysPaths)).toEqual({ web: true, docs: false })
     expect(resolveJobScopes(jobScopes, [{ filename: '.github/workflows/ci-pr.yml' }], alwaysPaths)).toEqual({ web: true, docs: true })
+    expect(resolveJobScopes({ web: ['packages/**', '!.github/**'] }, [{ filename: '.github/workflows/ci-pr.yml' }], alwaysPaths)).toEqual({ web: true })
     expect(resolveJobScopes(jobScopes, [{ filename: 'docs/renamed.md', previous_filename: 'packages/hmr/src/index.ts' }], alwaysPaths)).toEqual({ web: true, docs: true })
     expect(resolveJobScopes(jobScopes, [{ filename: 'docs/renamed.md' }], alwaysPaths, true)).toEqual({ web: true, docs: true })
+    expect(resolveChangedProjects([{ filename: 'e2e-apps/base/src/app.ts' }, { filename: 'templates/demo/index.html' }])).toEqual(['e2e-apps/base', 'templates/demo'])
+    expect(resolveChangedProjects([{ filename: 'e2e-apps/base/src/app.ts', previous_filename: 'docs/old/page.md' }])).toEqual(['e2e-apps/base'])
+    for (const file of ['packages/hmr/src/index.ts', 'e2e-apps/shared/util.ts', 'e2e-apps/tsconfig.json', '.github/workflows/ci-pr.yml']) {
+      expect(resolveChangedProjects([{ filename: file }]), file).toBeNull()
+    }
+    expect(resolveChangedProjects([{ filename: '.changeset/ledger.yaml' }, { filename: 'docs/guide.md' }])).toBeNull()
+    expect(resolveChangedProjects([{ filename: 'e2e-apps/base/src/app.ts' }], true)).toBeNull()
     for (const malformed of [null, [], 'invalid']) {
       expect(resolveJobScopes(malformed, [{ filename: 'packages/hmr/src/index.ts' }])).toEqual({})
     }
@@ -446,6 +454,7 @@ describe('manual PR target resolution', () => {
       webProjectBuilds: ['ci-e2e', 'e2e-apps/base/project.config.json'],
       webBrowserSmoke: ['ci-e2e', 'apps/weapp-vite-web-demo/src/main.ts'],
       webE2eBaseline: ['ci-e2e', 'e2e/web-runtime/runtime.test.ts'],
+      webComponentBehavior: ['ci-e2e', 'e2e-apps/uview-plus-compat/src/scenarios.ts'],
       sharedCompilerHosts: ['ci-e2e', 'integrations/shared-hmr-tailwind/prepare.mjs'],
       miniappPlatform: ['ci-e2e', 'apps/weapp-vite-web-demo/src/main.ts'],
       workspaceHmr: ['ci-e2e', 'apps/weapp-vite-web-demo/src/main.ts'],
@@ -493,6 +502,14 @@ describe('manual PR target resolution', () => {
       webBrowserSmoke: true,
       miniappPlatform: true,
       workspaceHmr: true,
+    })
+    expect(scopes(['e2e-apps/base/project.config.json'])).toMatchObject({
+      webProjectBuilds: true,
+      webE2eBaseline: true,
+      webComponentBehavior: false,
+    })
+    expect(scopes(['e2e-apps/uview-plus-compat/src/scenarios.ts'])).toMatchObject({
+      webComponentBehavior: true,
     })
     const workflowRoot = path.resolve(import.meta.dirname, '../../.github/workflows')
     const sources = [await readFile(path.resolve(import.meta.dirname, '../../.github/scripts/ci-platforms.mjs'), 'utf8')]
