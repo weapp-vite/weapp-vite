@@ -2,6 +2,8 @@
 
 ## 页面 root
 
+页面 `index.tsx` 默认导出组件时，编译器已生成以下注册和转发代码。手写入口和自定义组件遵循以下规则：
+
 - 在原生 `Page`/`Component` 入口中调用 `createReactMiniProgramRoot(this, options)`。
 - 将 React 视图保持在相邻 `.tsx` 模块，通过 `root.render(...)` 挂载。
 - 把宿主事件交给 `root.dispatchEvent(event)`，并在 `onUnload` / detached 阶段调用 `root.unmount()`。

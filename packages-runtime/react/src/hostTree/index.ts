@@ -4,7 +4,7 @@ import type { HostNode, HostParent } from './nodes'
 import { WEAPP_REACT_ROOT_DATA_KEY, WEAPP_REACT_SLOTS_DATA_KEY } from '@weapp-core/constants'
 import { HostElement } from './nodes'
 import { hasSerializedPropChanges } from './serialization'
-import { hasStaticBindingChanges, readStaticSlot, StaticBindingState } from './staticBindings'
+import { hasStaticBindingChanges, readStaticBindingFields, readStaticSlot, StaticBindingState } from './staticBindings'
 
 export type { HostRendererBackend } from './backend'
 export { HostElement, HostText } from './nodes'
@@ -206,7 +206,13 @@ export class HostRoot {
       return
     }
     if (this.renderMode === 'static-bindings') {
+      // React 不会为空字符串创建文本节点，文本在空与非空之间切换时会增删子节点，但模板结构不变。
+      if (parent instanceof HostElement && readStaticBindingFields(parent.props).includes('text')) {
+        this.markStaticText(parent)
+        return
+      }
       if (this.mounted && !this.unmounting) {
+        this.scheduleFlush()
         this.staticMismatch = new Error('static template 运行时结构发生变化，需要切换 dynamic island fallback')
       }
       return
@@ -220,7 +226,11 @@ export class HostRoot {
       return
     }
     this.pendingFlush = true
-    Promise.resolve().then(() => this.flush())
+    Promise.resolve().then(() => {
+      this.flush()
+      // 同步渲染和事件派发已自行抛出；这里只会报告原生事件之外的更新产生的错误。
+      this.assertStaticTemplateValid()
+    })
   }
 
   private pathOf(target: HostParent | HostNode): string | undefined {

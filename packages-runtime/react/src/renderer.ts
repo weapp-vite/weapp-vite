@@ -226,6 +226,11 @@ export interface ReactMiniProgramRootOptions {
   renderMode?: HostRenderMode
 }
 
+/** 同步提交回调中产生的状态更新。 */
+export function flushSyncUpdates(callback: () => void) {
+  renderer.flushSyncFromReconciler(callback)
+}
+
 function createContainer(root: HostRoot) {
   return renderer.createContainer(
     root,
@@ -294,25 +299,9 @@ function installStaticTapPhaseBridges(adapter: MiniProgramPageAdapter, root: Rea
   }
 }
 
-export function createReactMiniProgramRoot(
-  adapter: MiniProgramPageAdapter,
-  options: ReactMiniProgramRootOptions = {},
-): ReactMiniProgramRoot {
-  let root: HostRoot
-  const backend = createNativeDomBackend(adapter, (target, event) => {
-    renderer.flushSyncFromReconciler(() => dispatchHostEvent(root, {
-      currentTarget: { dataset: { sid: target.sid } },
-      detail: event.detail,
-      stopPropagation: event.stopPropagation,
-      target,
-      type: event.type,
-    }))
-  })
-  root = new HostRoot(adapter, options.renderMode, backend)
+function createReactRoot(root: HostRoot): ReactMiniProgramRoot {
   const container = createContainer(root)
-  let removeStaticTapPhaseBridges = () => {}
-
-  const reactRoot: ReactMiniProgramRoot = {
+  return {
     dispatchEvent(event, phase) {
       renderer.flushSyncFromReconciler(() => dispatchHostEvent(root, event, phase))
       root.assertStaticTemplateValid()
@@ -332,21 +321,49 @@ export function createReactMiniProgramRoot(
       root.flush()
     },
     unmount() {
+      root.beginUnmount()
+      renderer.updateContainerSync(null, container, null)
+      renderer.flushSyncWork()
+      root.flush()
+    },
+  }
+}
+
+/** App 没有页面视图，只运行 hooks，因此不选择宿主渲染后端。 */
+export function createReactAppRoot() {
+  return createReactRoot(new HostRoot({ setData() {} }))
+}
+
+export function createReactMiniProgramRoot(
+  adapter: MiniProgramPageAdapter,
+  options: ReactMiniProgramRootOptions = {},
+): ReactMiniProgramRoot {
+  let root: HostRoot
+  const backend = createNativeDomBackend(adapter, (target, event) => {
+    renderer.flushSyncFromReconciler(() => dispatchHostEvent(root, {
+      currentTarget: { dataset: { sid: target.sid } },
+      detail: event.detail,
+      stopPropagation: event.stopPropagation,
+      target,
+      type: event.type,
+    }))
+  })
+  root = new HostRoot(adapter, options.renderMode, backend)
+  const reactRoot = createReactRoot(root)
+  if (options.renderMode !== 'static-bindings') {
+    return reactRoot
+  }
+
+  const removeStaticTapPhaseBridges = installStaticTapPhaseBridges(adapter, reactRoot)
+  return {
+    ...reactRoot,
+    unmount() {
       try {
-        root.beginUnmount()
-        renderer.updateContainerSync(null, container, null)
-        renderer.flushSyncWork()
-        root.flush()
+        reactRoot.unmount()
       }
       finally {
         removeStaticTapPhaseBridges()
       }
     },
   }
-
-  if (options.renderMode === 'static-bindings') {
-    removeStaticTapPhaseBridges = installStaticTapPhaseBridges(adapter, reactRoot)
-  }
-
-  return reactRoot
 }

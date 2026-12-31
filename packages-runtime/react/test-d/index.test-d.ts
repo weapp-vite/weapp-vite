@@ -2,14 +2,15 @@ import type {
   HostEventHandler,
   MiniProgramPageAdapter,
   NativeComponentProps,
+  PageRouter,
   ReactMiniProgramRoot,
   ReactMiniProgramRootOptions,
 } from '@weapp-vite/react'
 import type { MiniProgramHostProps as PublishedHostProps } from '@weapp-vite/react/types'
 import type { ReactElement } from 'react'
-import { Button, createNativeComponent, createReactMiniProgramRoot, Slot, Text, View } from '@weapp-vite/react'
+import { Button, createNativeComponent, createReactMiniProgramRoot, Slot, Text, useLaunch, useLoad, useRouter, useShow, View } from '@weapp-vite/react'
 import { View as ComponentView } from '@weapp-vite/react/components'
-import { expectAssignable, expectType } from 'tsd'
+import { expectAssignable, expectError, expectType } from 'tsd'
 
 const adapter: MiniProgramPageAdapter = {
   setData() {},
@@ -48,3 +49,10 @@ expectAssignable<NativeComponentProps<NativeCardProps>>({
   id: 'native-card',
   label: 'typed',
 })
+
+expectType<PageRouter>(useRouter())
+expectType<string | undefined>(useRouter().params.id)
+useLoad(params => expectType<string | undefined>(params.id))
+useLaunch(options => expectType<string>(options.path))
+useShow(() => {})
+expectError(useLoad((params: { id: number }) => params.id))
