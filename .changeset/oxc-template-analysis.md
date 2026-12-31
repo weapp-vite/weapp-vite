@@ -2,6 +2,7 @@
 "@weapp-vite/ast": patch
 "@wevu/compiler": patch
 "weapp-vite": patch
+"create-weapp-vite": patch
 ---
 
 perf(compiler): 复用模板表达式分析和 JSX 语法树，优化脚本导入扫描与构建预检

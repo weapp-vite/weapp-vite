@@ -2,6 +2,7 @@
 "@weapp-vite/ast": patch
 "@wevu/compiler": patch
 "weapp-vite": patch
+"create-weapp-vite": patch
 ---
 
 fix(ast): 修复 Oxc 对带类型页面钩子和组件属性的漏识别
