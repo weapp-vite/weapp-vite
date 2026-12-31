@@ -395,13 +395,42 @@ function compileExpressionContainer(node: JSXExpressionContainer, context: JsxCo
   return compileRenderableExpression(exp as Expression, context)
 }
 
+function hasAdjacentExplicitSpace(children: JSXChild[], index: number, step: -1 | 1) {
+  for (let i = index + step; i >= 0 && i < children.length; i += step) {
+    const child = children[i]
+    if (t.isJSXText(child) && !child.value.trim()) {
+      continue
+    }
+    if (!t.isJSXExpressionContainer(child)) {
+      return false
+    }
+    if (t.isJSXEmptyExpression(child.expression)) {
+      continue
+    }
+    const exp = unwrapTsExpression(child.expression)
+    const value = t.isStringLiteral(exp)
+      ? exp.value
+      : t.isTemplateLiteral(exp) && !exp.expressions.length ? exp.quasis[0]?.value.cooked : undefined
+    return Boolean(value && !value.trim())
+  }
+  return false
+}
+
 function compileJsxChildren(children: JSXChild[], context: JsxCompileContext): string {
   const parts: string[] = []
-  for (const child of children) {
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i]
     if (t.isJSXText(child)) {
-      const normalized = normalizeJsxText(child.value)
-      if (!normalized.trim()) {
+      let normalized = normalizeJsxText(child.value)
+      if (!normalized || normalized === ' ') {
         continue
+      }
+      // 换行通常充当分隔符；相邻的 {' '} 已提供分隔时，只去掉换行缩进，保留同行空格。
+      if (normalized.startsWith(' ') && /^[ \t]*[\r\n]/.test(child.value) && hasAdjacentExplicitSpace(children, i, -1)) {
+        normalized = normalized.slice(1)
+      }
+      if (normalized.endsWith(' ') && /[\r\n][ \t]*$/.test(child.value) && hasAdjacentExplicitSpace(children, i, 1)) {
+        normalized = normalized.slice(0, -1)
       }
       parts.push(escapeText(normalized))
       continue
