@@ -309,6 +309,13 @@ onLoad(() => dep)
     })
   })
 
+  it('keeps hook calls when a module contains typed JSX', () => {
+    const code = 'import { onLoad } from "wevu"; onLoad((msg: string) => <view>{msg}</view>)'
+    const featureFlags = { astEngine: 'oxc' as const, moduleId: 'wevu', hookToFeature: { onLoad: 'load' } }
+    expect([...collectFeatureFlagsFromCode(code, featureFlags)]).toEqual(['load'])
+    expect([...analyzeScript(code, { engine: 'oxc', featureFlags }).featureFlags]).toEqual(['load'])
+  })
+
   it('shares the supplied parser for both prechecks and handles failed parses conservatively', () => {
     const code = 'wx.request(); require("./dep")'
     const parse = vi.fn((input: string) => parseJsLikeWithEngine(input, { engine: 'oxc' }))

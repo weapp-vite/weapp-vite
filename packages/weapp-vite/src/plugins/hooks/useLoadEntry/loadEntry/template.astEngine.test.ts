@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+const supportsRaw = vi.hoisted(() => vi.fn(() => true))
+vi.mock('oxc-parser', async importOriginal => ({
+  ...await importOriginal<typeof import('oxc-parser')>(),
+  rawTransferSupported: supportsRaw,
+}))
+
 const analyzeScriptSetupImportsFromCodeMock = vi.hoisted(() => vi.fn<typeof import('../../../../ast').analyzeScriptSetupImportsFromCode>(() => ({ status: 'complete', imports: [] })))
 const readAndParseSfcMock = vi.hoisted(() => vi.fn())
 const resolveUsingComponentReferenceMock = vi.hoisted(() => vi.fn())
@@ -57,10 +63,12 @@ import TButton from './TButton'
   })
 
   it.each([
-    [undefined, 'oxc'],
-    ['oxc', 'oxc'],
-    ['babel', 'babel'],
-  ] as const)('resolves %s for script setup import analysis', async (engine, expected) => {
+    [undefined, true, 'oxc'],
+    [undefined, false, 'babel'],
+    ['oxc', false, 'oxc'],
+    ['babel', true, 'babel'],
+  ] as const)('resolves %s with raw transfer support %s', async (engine, supported, expected) => {
+    supportsRaw.mockReturnValue(supported)
     const { applyScriptSetupUsingComponents } = await import('./template')
 
     await applyScriptSetupUsingComponents({

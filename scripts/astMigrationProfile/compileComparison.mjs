@@ -52,7 +52,10 @@ try {
       let reference
       const samples = Object.fromEntries(arms.map(([name]) => [name, []]))
       for (let trial = -5; trial < (diagnostic ? 1 : 40); trial++) {
-        const order = trial % 2 === 0 ? arms : arms.toReversed()
+        // 让五组均匀覆盖各个执行位置，同时交替正逆序，降低预热和回收顺序偏差。
+        const offset = (trial + arms.length) % arms.length
+        const rotated = [...arms.slice(offset), ...arms.slice(0, offset)]
+        const order = trial % 2 === 0 ? rotated : rotated.toReversed()
         for (const [name, compiler, astEngine] of order) {
           const outputs = []
           tracker?.reset()

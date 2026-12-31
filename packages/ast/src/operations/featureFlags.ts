@@ -2,7 +2,7 @@ import type { AstEngineName } from '../types'
 import * as t from '@babel/types'
 import { walk } from 'oxc-walker'
 import { parseJsLike, traverse } from '../babel'
-import { parseJsLikeWithEngine } from '../engine'
+import { oxcAstEngine } from '../engines/oxc'
 import { analyzeScriptWithNative, loadNativeAstBindingSync, shouldUseNativeAst } from '../native'
 
 const CALL_EXPRESSION_TEXT_RE = /\b[a-z_$][\w$]*(?:\s*<[^(){};]+>)?\s*(?:\?\.\s*)?\(/i
@@ -139,10 +139,14 @@ export function collectFeatureFlagsWithOxc<TFeature extends string>(
   moduleId: string,
   hookToFeature: Record<string, TFeature>,
 ) {
-  const ast = parseJsLikeWithEngine(code, {
-    engine: 'oxc',
-    filename: 'inline.ts',
-  }) as any
+  let ast
+  try {
+    ast = oxcAstEngine.parseJsLike(code)
+  }
+  catch {
+    // 保留 TS 尖括号断言，遇到内联 JSX 等语法交回 Babel。
+    return collectFeatureFlagsWithBabel(code, moduleId, hookToFeature)
+  }
   const namedHookLocals = new Map<string, TFeature>()
   const namespaceLocals = new Set<string>()
 

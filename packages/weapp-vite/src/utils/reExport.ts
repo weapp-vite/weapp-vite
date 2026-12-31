@@ -78,10 +78,12 @@ export function getReExportCacheKey(file: string, astEngine?: AstEngineName) {
 
 function parseModuleForReExport(code: string, astEngine?: AstEngineName) {
   if (astEngine === 'oxc') {
-    return parseJsLikeWithEngine(code, {
-      engine: 'oxc',
-      filename: 'inline.ts',
-    })
+    try {
+      return parseJsLikeWithEngine(code, { engine: 'oxc', filename: 'inline.ts' })
+    }
+    catch {
+      // 转导出模块也可以包含 JSX，沿用原有 Babel 语法配置。
+    }
   }
   return babelParse(code, BABEL_TS_MODULE_PARSER_OPTIONS).program
 }
