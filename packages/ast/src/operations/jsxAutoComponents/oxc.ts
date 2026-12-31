@@ -1,6 +1,6 @@
 import type { JsxAutoComponentAnalysisOptions, JsxAutoComponentContext, JsxImportedComponent } from './types'
-import { parseSync } from 'oxc-parser'
 import { walk as walkOxc } from 'oxc-walker'
+import { oxcAstEngine } from '../../engines/oxc'
 import {
   createJsxImportedComponent,
   getJsxImportLocalName,
@@ -139,7 +139,7 @@ export function collectJsxAutoComponentsWithOxc(
   source: string,
   options: Required<Pick<JsxAutoComponentAnalysisOptions, 'isCollectableTag' | 'isDefineComponentSource'>>,
 ): JsxAutoComponentContext {
-  const ast = parseSync('inline.tsx', source).program as any
+  const ast = oxcAstEngine.parseJsLike(source, 'inline.tsx') as any
   const defineComponentAliases = new Set<string>(['defineComponent', '_defineComponent'])
   const defineComponentDecls = new Map<string, any>()
   const imports = new Map<string, JsxImportedComponent>()

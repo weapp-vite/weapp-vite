@@ -1,4 +1,5 @@
 import * as t from '@weapp-vite/ast/babelTypes'
+import { LRUCache } from 'lru-cache'
 import { parse as babelParse, traverse } from '../../../../../utils/babel'
 import { canonicalizeNumericLiteral, hasExtendedNumericLiteralSyntax, normalizeTopLevelBigInt } from './numeric'
 import { generateExpression } from './parse'
@@ -153,6 +154,8 @@ function createVueSlotsGuard(property: t.MemberExpression['property'], computed:
   return t.logicalExpression('&&', t.identifier('vueSlots'), access)
 }
 
+const normalizedExpressions = new LRUCache<string, string>({ max: 1024, maxSize: 256 * 1024, sizeCalculation: (value, key) => 1 + value.length + key.length })
+
 export function normalizeWxmlExpression(exp: string): string {
   const hasTypeScriptSyntax = (
     /\s(?:as|satisfies)\s/.test(exp)
@@ -164,6 +167,11 @@ export function normalizeWxmlExpression(exp: string): string {
   const needsNumericLiteralRewrite = hasExtendedNumericLiteralSyntax(exp)
   if (!exp.includes('`') && !exp.includes('??') && !exp.includes('?.') && !hasTypeScriptSyntax && !needsVueSlotsRewrite && !needsThisRewrite && !needsNumericLiteralRewrite) {
     return exp
+  }
+
+  const cached = normalizedExpressions.get(exp)
+  if (cached !== undefined) {
+    return cached
   }
 
   try {
@@ -272,7 +280,9 @@ export function normalizeWxmlExpression(exp: string): string {
 
     traverse(ast, visitor)
     const normalized = (stmt as any).expression as t.Expression
-    return generateExpression(normalized)
+    const result = generateExpression(normalized)
+    normalizedExpressions.set(exp, result)
+    return result
   }
   catch {
     if (exp.startsWith('`') && exp.endsWith('`')) {

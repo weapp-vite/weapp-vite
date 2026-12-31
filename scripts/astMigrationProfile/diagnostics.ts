@@ -66,16 +66,16 @@ export function installDiagnostics(binding: Record<string, unknown> | undefined)
       if (!method || typeof member !== 'function') {
         return member
       }
-      return (...args: unknown[]) => {
+      return new Proxy(member, { apply(fn, context, args) {
         Reflect.set(counters, method.calls, Number(Reflect.get(counters, method.calls)) + 1)
         const startedAt = performance.now()
         try {
-          return Reflect.apply(member, target, args)
+          return Reflect.apply(fn, context, args)
         }
         finally {
           Reflect.set(counters, method.duration, Number(Reflect.get(counters, method.duration)) + performance.now() - startedAt)
         }
-      }
+      } })
     } })
     proxies.set(value, proxy)
     return proxy

@@ -158,6 +158,7 @@ export function compileJsxTemplateAndCollectComponents(source: string, filename:
     inlineExpressions: context.inlineExpressions,
     classStyleBindings: context.classStyleBindings,
     autoComponentContext,
+    scriptAst: ast,
     dynamicIslands: context.dynamicIslands,
     dependencies: context.moduleResolver.getDependencies(),
   }

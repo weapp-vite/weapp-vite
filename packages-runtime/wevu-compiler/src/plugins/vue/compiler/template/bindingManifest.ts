@@ -6,6 +6,7 @@ import type {
   WevuBindingUpdateMode,
 } from '../../../../types/bindingManifest'
 import type { SourceSpan } from '../../../../types/diagnostics'
+import type { BindingDependency } from './expression/analysis'
 import type { TransformContext } from './types'
 import {
   WEVU_SLOT_OWNER_ID_KEY,
@@ -15,17 +16,9 @@ import {
   WEVU_SLOT_PROPS_DATA_KEY,
   WEVU_SLOT_SCOPE_KEY,
 } from '@weapp-core/constants'
-import * as t from '@weapp-vite/ast/babelTypes'
-import { traverse } from '../../../../utils/babel'
+import { analyzeExpression } from './expression/analysis'
 import { INLINE_GLOBALS } from './expression/inlineShared'
-import { parseBabelExpressionFile } from './expression/parse'
 import { normalizeWxmlExpressionWithContext } from './expression/scopedSlot'
-
-interface BindingDependency {
-  root: string
-  path?: string
-  mode: Exclude<WevuBindingUpdateMode, 'snapshot-fallback'>
-}
 
 interface RecordBindingOptions {
   kind: WevuBindingKind
@@ -65,43 +58,6 @@ function cloneSourceSpan(location: SourceSpan | undefined): SourceSpan | undefin
   }
 }
 
-function getStaticPropertyName(node: t.MemberExpression | t.OptionalMemberExpression): string | null {
-  if (!node.computed && t.isIdentifier(node.property)) {
-    return node.property.name
-  }
-  if (node.computed && (t.isStringLiteral(node.property) || t.isNumericLiteral(node.property))) {
-    return String(node.property.value)
-  }
-  return null
-}
-
-function resolveMemberDependency(node: t.Expression): BindingDependency | null {
-  const segments: string[] = []
-  let current = node
-  let dynamic = false
-  while (t.isMemberExpression(current) || t.isOptionalMemberExpression(current)) {
-    const property = getStaticPropertyName(current)
-    if (property === null) {
-      dynamic = true
-    }
-    else {
-      segments.unshift(property)
-    }
-    if (!t.isExpression(current.object)) {
-      return null
-    }
-    current = current.object
-  }
-  if (!t.isIdentifier(current) || INLINE_GLOBALS.has(current.name) || INTERNAL_GLOBALS[current.name]) {
-    return null
-  }
-  if (dynamic) {
-    return { root: current.name, mode: 'top-level' }
-  }
-  const path = [current.name, ...segments].join('.')
-  return { root: current.name, path, mode: 'exact-path' }
-}
-
 function collectDependencies(
   expression: string,
   context?: TransformContext,
@@ -110,8 +66,8 @@ function collectDependencies(
   const normalized = context
     ? normalizeWxmlExpressionWithContext(expression, context)
     : expression
-  const parsed = parseBabelExpressionFile(normalized)
-  if (!parsed) {
+  const facts = analyzeExpression(normalized)
+  if (!facts) {
     return null
   }
 
@@ -125,7 +81,7 @@ function collectDependencies(
     localNames.add(name)
   }
   const dependencies = new Map<string, BindingDependency>()
-  let snapshotFallback = false
+  let snapshotFallback = facts.snapshot || facts.calls.some(name => !context?.templateSafeCallNames.has(name))
   const addDependency = (dependency: BindingDependency) => {
     if (localNames.has(dependency.root) || INLINE_GLOBALS.has(dependency.root) || INTERNAL_GLOBALS[dependency.root]) {
       return
@@ -134,60 +90,7 @@ function collectDependencies(
     dependencies.set(key, dependency)
   }
 
-  traverse(parsed.ast, {
-    Identifier(path) {
-      if (!path.isReferencedIdentifier() || path.scope.hasBinding(path.node.name)) {
-        return
-      }
-      const parent = path.parentPath
-      if (
-        (parent.isMemberExpression() || parent.isOptionalMemberExpression())
-        && parent.node.object === path.node
-      ) {
-        let outer = parent
-        while (
-          (outer.parentPath.isMemberExpression() || outer.parentPath.isOptionalMemberExpression())
-          && outer.parentPath.node.object === outer.node
-        ) {
-          outer = outer.parentPath as typeof parent
-        }
-        const dependency = resolveMemberDependency(outer.node as t.Expression)
-        if (dependency) {
-          addDependency(dependency)
-        }
-        return
-      }
-      if (
-        (parent.isMemberExpression() || parent.isOptionalMemberExpression())
-        && parent.node.property === path.node
-        && !parent.node.computed
-      ) {
-        return
-      }
-      addDependency({ root: path.node.name, path: path.node.name, mode: 'exact-path' })
-    },
-    CallExpression(path) {
-      if (
-        t.isIdentifier(path.node.callee)
-        && context?.templateSafeCallNames.has(path.node.callee.name)
-      ) {
-        return
-      }
-      snapshotFallback = true
-    },
-    OptionalCallExpression() {
-      snapshotFallback = true
-    },
-    NewExpression() {
-      snapshotFallback = true
-    },
-    Function() {
-      snapshotFallback = true
-    },
-    SpreadElement() {
-      snapshotFallback = true
-    },
-  })
+  facts.dependencies.forEach(addDependency)
 
   if (localNames.size && context) {
     for (const forInfo of context.forStack) {

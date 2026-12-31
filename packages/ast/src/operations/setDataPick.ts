@@ -198,7 +198,7 @@ export function collectIdentifiersFromExpressionWithOxc(expression: string): Set
     })
   }
   catch {
-    return collected
+    return collectIdentifiersFromExpression(expression)
   }
 
   const scopes: Set<string>[] = [new Set()]

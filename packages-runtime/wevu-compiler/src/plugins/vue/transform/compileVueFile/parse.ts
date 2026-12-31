@@ -10,7 +10,7 @@ import * as t from '@weapp-vite/ast/babelTypes'
 import MagicString from 'magic-string'
 import { WE_VU_PAGE_HOOK_TO_FEATURE, WE_VU_RUNTIME_MODULE_IDS } from '../../../../constants'
 import { mayContainPageDeclaration, mayContainPageMeta, prepareSfcScriptCompile } from '../../../../pageDeclaration'
-import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse, traverse } from '../../../../utils/babel'
+import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse } from '../../../../utils/babel'
 import { composeSourceMapForSource, composeSourceMaps } from '../../../../utils/sourcemap'
 import { normalizeLineEndings } from '../../../../utils/text'
 import { createSfcParseError, readAndParseSfc, resolveSfcBlockSrc } from '../../../utils/vueSfc'
@@ -172,22 +172,13 @@ function extractDefineOptionsHash(content: string, analysis?: NativeCompilerScri
   }
 
   const macroSources: string[] = []
-  traverse(ast, {
-    CallExpression(path) {
-      const callee = path.node.callee
-      if (!t.isIdentifier(callee, { name: 'defineOptions' })) {
-        return
-      }
-      const isTopLevelStatement = path.parentPath?.isExpressionStatement() && path.parentPath.parentPath?.isProgram()
-      if (!isTopLevelStatement) {
-        return
-      }
-      const statement = path.parentPath?.node
-      if (statement && typeof statement.start === 'number' && typeof statement.end === 'number') {
-        macroSources.push(content.slice(statement.start, statement.end))
-      }
-    },
-  })
+  for (const statement of ast.program.body) {
+    if (t.isExpressionStatement(statement) && t.isCallExpression(statement.expression)
+      && t.isIdentifier(statement.expression.callee, { name: 'defineOptions' })
+      && typeof statement.start === 'number' && typeof statement.end === 'number') {
+      macroSources.push(content.slice(statement.start, statement.end))
+    }
+  }
 
   return hashDefineOptionsSources(macroSources)
 }

@@ -134,6 +134,9 @@ function createReservedPropsWarning(location: SourcePosition | undefined, filena
 }
 
 function detectDefinePropsReservedName(scriptSetupCode: string): ReservedPropsWarningResult | undefined {
+  if (!scriptSetupCode.includes('defineProps') && !scriptSetupCode.includes('\\u')) {
+    return undefined
+  }
   let result: ReservedPropsWarningResult | undefined
   try {
     const ast = parseJsLike(scriptSetupCode)

@@ -56,7 +56,11 @@ import TButton from './TButton'
     })
   })
 
-  it('passes resolved astEngine into script setup import analysis', async () => {
+  it.each([
+    [undefined, 'oxc'],
+    ['oxc', 'oxc'],
+    ['babel', 'babel'],
+  ] as const)('resolves %s for script setup import analysis', async (engine, expected) => {
     const { applyScriptSetupUsingComponents } = await import('./template')
 
     await applyScriptSetupUsingComponents({
@@ -71,7 +75,7 @@ import TButton from './TButton'
         isDev: false,
         weappViteConfig: {
           ast: {
-            engine: 'oxc',
+            engine,
           },
         },
       } as any,
@@ -82,7 +86,7 @@ import TButton from './TButton'
       expect.stringContaining('import TButton'),
       new Set(['TButton']),
       {
-        astEngine: 'oxc',
+        astEngine: expected,
       },
     )
     expect(createReadAndParseSfcOptionsMock).toHaveBeenCalledWith(

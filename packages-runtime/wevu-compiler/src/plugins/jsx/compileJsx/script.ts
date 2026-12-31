@@ -94,10 +94,11 @@ export function stripRenderOptionFromScript(
   source: string,
   filename: string,
   warnings?: string[],
+  templateAst?: t.File,
 ) {
   let ast: t.File
   try {
-    ast = babelParse(source, BABEL_TS_MODULE_PARSER_OPTIONS) as t.File
+    ast = templateAst ?? babelParse(source, BABEL_TS_MODULE_PARSER_OPTIONS) as t.File
   }
   catch {
     return source

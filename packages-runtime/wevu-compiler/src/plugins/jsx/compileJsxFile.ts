@@ -79,6 +79,7 @@ export async function compileJsxFile(
     inlineExpressions,
     classStyleBindings,
     autoComponentContext,
+    scriptAst,
     dynamicIslands,
     dependencies,
   } = compileJsxTemplateAndCollectComponents(source, filename, options)
@@ -160,7 +161,7 @@ export async function compileJsxFile(
     })
   }
   const normalizedScriptSource = injectDynamicIslandRuntime(
-    stripRenderOptionFromScript(scriptSource, filename, templateWarnings),
+    stripRenderOptionFromScript(scriptSource, filename, templateWarnings, scriptSource === source ? scriptAst : undefined),
     dynamicIslands,
   )
   const { transformVueJsxScript } = await import('./vueJsxTransform')

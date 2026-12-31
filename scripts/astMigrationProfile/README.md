@@ -61,3 +61,17 @@ pnpm exec vitest run --config scripts/vitest.config.mjs scripts/ast-migration-pr
 pnpm exec eslint scripts/ast-migration-profile.ts scripts/ast-migration-profile.test.ts scripts/astMigrationProfile
 pnpm exec tsc -p scripts/astMigrationProfile/tsconfig.json --noEmit
 ```
+
+## Babel 与 Oxc 的独立对照
+
+在基线与候选两个独立工作树按各自锁文件安装依赖，分别执行 `pnpm exec turbo run build --filter=weapp-vite... --filter=wevu... --filter=@wevu/compiler...`。以下命令从候选根目录串行运行，第二个参数为基线根目录。
+
+```sh
+WEAPP_VITE_NATIVE=0 node --import tsx scripts/astMigrationProfile/engineComparison.mjs
+WEAPP_VITE_NATIVE=0 node --import tsx scripts/astMigrationProfile/compileComparison.mjs ../oxc-ast-baseline
+WEAPP_VITE_NATIVE=0 node --import tsx scripts/astMigrationProfile/compileComparison.mjs ../oxc-ast-baseline --diagnostic
+```
+
+第一项对仓库已跟踪的应用、模板和 E2E 工程提取脚本及 WXML，比较两个引擎的分析输出。Vue 解析失败和外部脚本块不进入内联采样。解析项比较两种 Oxc 传输返回的完整程序，再核对 Babel 与 Oxc 顶层语句数。各分析项保留候选数、非空数和差异，八轮预热后交替执行四十对。任一分析不一致或脚本解析失败均以非零退出。
+
+第二项在同一进程使用两份编译产物、同一组绝对文件名和真实源码，逐轮反转顺序，五轮预热后测四十轮。每轮在计时外对结构化复制后的完整返回值和告警做严格比较。单独运行诊断记录 Babel 调用次数。输出为 JSON Lines，时间单位为毫秒，CPU 为进程用户与系统时间之和，堆和 RSS 是共享进程的采样字节数，不能用于推断独占内存。这里测量直接编译入口，不包括项目配置、插件生命周期和 CLI 启动。工程级对照沿用 [性能门禁](../performanceGate/README.md)。

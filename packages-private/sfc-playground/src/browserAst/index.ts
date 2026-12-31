@@ -12,3 +12,8 @@ export function parseJsLikeWithEngine(source: string) {
     ast: parseJsLike(source),
   }
 }
+
+/** 浏览器构建只提供 Babel，保留编译器原有导入扫描。 */
+export function analyzeScriptSetupImportsFromCode() {
+  return { status: 'failed' as const, imports: [] }
+}

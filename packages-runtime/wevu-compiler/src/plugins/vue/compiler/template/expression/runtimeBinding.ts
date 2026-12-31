@@ -1,8 +1,7 @@
 import type { Expression } from '@weapp-vite/ast/babelTypes'
 import type { TransformContext } from '../types'
-import { traverse } from '../../../../../utils/babel'
+import { analyzeExpression } from './analysis'
 import { normalizeJsExpressionWithContext } from './js'
-import { parseBabelExpressionFile } from './parse'
 import { normalizeWxmlExpression } from './wxml'
 
 /** 微信 WXML 不能解析括号表达式后的成员或下标访问。 */
@@ -40,57 +39,18 @@ export function shouldFallbackToRuntimeBinding(
   if (!trimmed) {
     return false
   }
-  if (hasWxmlParenthesizedMemberAccess(trimmed)) {
+  const normalized = normalizeWxmlExpression(trimmed)
+  if (WXML_PARENTHESIZED_MEMBER_RE.test(normalized)) {
     return true
   }
-  const normalized = normalizeWxmlExpression(trimmed)
-  const parsed = parseBabelExpressionFile(normalized)
-  if (!parsed) {
+  const facts = analyzeExpression(normalized)
+  if (!facts) {
     return false
   }
-
-  let shouldFallback = false
-  const visitor: Parameters<typeof traverse>[1] = {
-    CallExpression(path) {
-      if (
-        path.node.callee.type === 'Identifier'
-        && templateSafeCallNames.has(path.node.callee.name)
-      ) {
-        return
-      }
-      shouldFallback = true
-      path.stop()
-    },
-    OptionalCallExpression(path) {
-      shouldFallback = true
-      path.stop()
-    },
-    UnaryExpression(path) {
-      if (path.node.operator !== 'typeof') {
-        return
-      }
-      shouldFallback = true
-      path.stop()
-    },
-    BigIntLiteral(path) {
-      shouldFallback = true
-      path.stop()
-    },
-  }
-  if (context?.scriptSetupPropConflicts?.length) {
-    visitor.Identifier = (path) => {
-      const name = path.node.name
-      if (context.scriptSetupPropConflicts!.includes(name) && path.isReferencedIdentifier()
-        && !context.scopeStack.some(scope => scope.has(name))
-        && !context.slotPropStack.some(scope => Object.hasOwn(scope, name))
-        && !path.scope.hasBinding(name)) {
-        shouldFallback = true
-        path.stop()
-      }
-    }
-  }
-  traverse(parsed.ast, visitor)
-  return shouldFallback
+  return facts.runtime || facts.calls.some(name => !templateSafeCallNames.has(name))
+    || Boolean(context?.scriptSetupPropConflicts?.some(name => facts.references.has(name)
+      && !context.scopeStack.some(scope => scope.has(name))
+      && !context.slotPropStack.some(scope => Object.hasOwn(scope, name))))
 }
 
 /** 内部绑定下标已是原生别名，不再应用源码遮蔽映射；对象循环使用原生条目坐标。 */

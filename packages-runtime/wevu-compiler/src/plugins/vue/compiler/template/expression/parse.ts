@@ -50,6 +50,7 @@ function stripPatternTypes(node: any) {
 
 function stripTypeScriptExpression(ast: BabelFile) {
   traverse(ast, {
+    noScope: true,
     TSAsExpression(path: any) {
       path.replaceWith(path.node.expression)
     },
