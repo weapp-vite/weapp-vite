@@ -2,9 +2,27 @@ import type { MutableCompilerContext } from '../../context'
 import { createHash } from 'node:crypto'
 import path from 'pathe'
 import { expect, it } from 'vitest'
+import { createLogicalEntryId, createSidecarModuleId } from '../../moduleGraph/protocol'
 import { getCompilerHmrHost } from '../../plugins/compilerPlugin/hmr'
 import { readCompilerInput } from '../../plugins/utils/sourceSnapshot'
 import { NativeScriptInputs } from './nativeScriptInputs'
+import { collectStatefulHmrEmittedSourceIds } from './sessionHelpers'
+
+it('keeps real script dependencies and excludes graph wrappers from the native publication', () => {
+  const root = path.resolve('project')
+  const page = path.join(root, 'index.tsx')
+  const modules = Object.fromEntries([
+    'index.tsx?lang.tsx',
+    'lib/helper.js',
+    createLogicalEntryId(page, 'page'),
+    createSidecarModuleId(page, page, 'script'),
+    '\0rolldown/runtime.js',
+  ].map(id => [id, {}]))
+  const files = collectStatefulHmrEmittedSourceIds([
+    { type: 'chunk', fileName: 'index.js', code: 'Page({})', modules },
+  ], root)
+  expect(files).toEqual(new Set([page, path.join(root, 'lib/helper.js')]))
+})
 
 it('records actual native entry input without registering a compiler provider', async () => {
   const ctx = { configService: {}, runtimeState: {} } as unknown as MutableCompilerContext

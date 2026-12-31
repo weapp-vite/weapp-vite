@@ -41,13 +41,18 @@ export function invalidateDirtyVueEntryCaches(
     return
   }
 
-  const cachedEntriesByNormalizedId = new Map<string, { source?: string, refreshToken?: number }>()
-  for (const [cachedId, cached] of compilationCache.entries()) {
-    cachedEntriesByNormalizedId.set(normalizeFsResolvedId(cachedId), cached)
-  }
-
+  let cachedEntriesByNormalizedId: typeof compilationCache | undefined
   for (const entryId of dirtyVueEntryIds) {
-    const cached = compilationCache.get(entryId) ?? cachedEntriesByNormalizedId.get(normalizeFsResolvedId(entryId))
+    let cached = compilationCache.get(entryId)
+    if (!cached) {
+      if (!cachedEntriesByNormalizedId) {
+        cachedEntriesByNormalizedId = new Map()
+        for (const [cachedId, entry] of compilationCache) {
+          cachedEntriesByNormalizedId.set(normalizeFsResolvedId(cachedId), entry)
+        }
+      }
+      cached = cachedEntriesByNormalizedId.get(normalizeFsResolvedId(entryId))
+    }
     if (!cached) {
       continue
     }

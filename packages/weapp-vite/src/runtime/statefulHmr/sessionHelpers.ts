@@ -6,8 +6,8 @@ import type { StatefulHmrDevEngineUpdate } from './viteAdapter'
 import { Buffer } from 'node:buffer'
 import { WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY } from '@weapp-core/constants'
 import path from 'pathe'
-import { parseSidecarModuleId, parseSidecarSourceRequest } from '../../moduleGraph/protocol'
-import { normalizeFsResolvedId } from '../../utils/resolvedId'
+import { isResolvedGraphWrapper, parseSidecarModuleId, parseSidecarSourceRequest } from '../../moduleGraph/protocol'
+import { isSkippableResolvedId, normalizeFsResolvedId } from '../../utils/resolvedId'
 import { readMappedHmrCode, wrapHmrCode } from './mappedCode'
 import { isChangedNativeComponentSidecar } from './nativeComponentSidecar'
 import { isStatefulHmrSnapshotAsset } from './outputOwnership'
@@ -87,7 +87,8 @@ export function collectStatefulHmrEmittedSourceIds(output: StatefulHmrOutputFile
     }
     for (const moduleId of Object.keys(item.modules ?? {})) {
       const sourceId = moduleId.split('?')[0]!
-      if (!isStatefulHmrExecutableSource(sourceId)) {
+      // 先识别虚拟模块，拼接 root 后会丢失协议前缀，误把包装器当成磁盘源码。
+      if (isSkippableResolvedId(sourceId) || isResolvedGraphWrapper(sourceId) || !isStatefulHmrExecutableSource(sourceId)) {
         continue
       }
       sourceIds.add(normalizeFsResolvedId(path.isAbsolute(sourceId) ? sourceId : path.resolve(root, sourceId)))

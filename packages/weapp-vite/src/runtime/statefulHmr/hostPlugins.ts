@@ -3,12 +3,14 @@ import type { CompilerContext } from '../../context'
 import { readFile } from 'node:fs/promises'
 import { WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY } from '@weapp-core/constants'
 import MagicString from 'magic-string'
+import { isResolvedGraphWrapper } from '../../moduleGraph/protocol'
 import { CompilerHmrResyncError, getCompilerHmrHost } from '../../plugins/compilerPlugin/hmr'
 import { captureCompilerFileInput } from '../../plugins/compilerPlugin/rawCapture'
 import { readCompilerRawInput } from '../../plugins/compilerPlugin/rawInputs'
 import { normalizeAtomicDeleteEvent } from '../../utils/atomicWatchEvent'
 import { parseJsLike, traverse } from '../../utils/babel'
 import { isPathInside } from '../../utils/path'
+import { withRealpathScope } from '../../utils/realpathScope'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
 import { isStatefulHmrBoundary } from './boundaries'
 import { createStatefulHmrHostFormatPlugin } from './hostFormat'
@@ -73,14 +75,18 @@ export function createStatefulHmrHostPlugins(ctx: CompilerContext) {
     name: 'weapp-vite:hmr-input',
     enforce: 'pre',
     transform(code, id) {
-      if (id.startsWith('\0') || id.includes('?')) {
+      if (id.startsWith('\0') || id.includes('?') || isResolvedGraphWrapper(id)) {
         return
       }
       const host = getCompilerHmrHost(ctx)
       const entry = entryIds.has(normalizeFsResolvedId(id))
       inputTrace?.input('transform', id, host, { entry })
-      if (!entry && !host.isRawInput(id)) {
-        host.captureNative(id, code)
+      if (!entry) {
+        withRealpathScope(() => {
+          if (!host.isRawInput(id)) {
+            host.captureNative(id, code)
+          }
+        })
       }
     },
     watchChange: {

@@ -59,16 +59,18 @@ function collectLocalRuntimeIdentifiers(code: string) {
   return identifiers
 }
 
-function resolveWevuExportAliasMap(wevuChunk: OutputChunk) {
+function resolveWevuExportAliasMap(wevuChunk: OutputChunk, hasLocal: (name: string) => boolean) {
   const aliases = new Map<string, string>()
   const code = wevuChunk.code
-  const localIdentifiers = collectLocalRuntimeIdentifiers(code)
 
-  for (const [exportName] of WEVU_EXPORT_ALIASES) {
-    const exportRe = new RegExp(`\\b([A-Za-z_$][\\w$]*)\\s+as\\s+${exportName}\\b`)
-    const exportMatch = exportRe.exec(code)
-    if (exportMatch?.[1]) {
-      aliases.set(exportName, exportMatch[1])
+  // 常规 CommonJS 产物只有 getter，无需从每个标识符开始尝试匹配 ESM 导出。
+  if (/\bas\s+(?:defineComponent|createWevuComponent)\b/.test(code)) {
+    for (const [exportName] of WEVU_EXPORT_ALIASES) {
+      const exportRe = new RegExp(`\\b([A-Za-z_$][\\w$]*)\\s+as\\s+${exportName}\\b`)
+      const exportMatch = exportRe.exec(code)
+      if (exportMatch?.[1]) {
+        aliases.set(exportName, exportMatch[1])
+      }
     }
   }
 
@@ -94,10 +96,10 @@ function resolveWevuExportAliasMap(wevuChunk: OutputChunk) {
     }
   }
 
-  if (WEVU_SRC_CHUNK_RE.test(wevuChunk.fileName) && !aliases.has('defineComponent') && localIdentifiers.has('eo')) {
+  if (WEVU_SRC_CHUNK_RE.test(wevuChunk.fileName) && !aliases.has('defineComponent') && hasLocal('eo')) {
     aliases.set('defineComponent', 'eo')
   }
-  if (WEVU_SRC_CHUNK_RE.test(wevuChunk.fileName) && !aliases.has('createWevuComponent') && localIdentifiers.has('to')) {
+  if (WEVU_SRC_CHUNK_RE.test(wevuChunk.fileName) && !aliases.has('createWevuComponent') && hasLocal('to')) {
     aliases.set('createWevuComponent', 'to')
   }
 
@@ -209,24 +211,23 @@ function collectImportedWevuRuntimeMembers(
 function appendWevuRuntimeExports(
   chunk: OutputChunk,
   aliases: Map<string, string>,
-  importedMembers: Set<string>,
-  collectExistingExportNames: (code: string) => Set<string>,
+  missingMembers: Set<string>,
+  existingExports: Set<string>,
+  hasLocal: (name: string) => boolean,
 ) {
   const lines: string[] = []
-  const existingExports = collectExistingExportNames(chunk.code)
-  const localIdentifiers = collectLocalRuntimeIdentifiers(chunk.code)
 
   for (const [exportName, stableName] of WEVU_EXPORT_ALIASES) {
     const localName = aliases.get(exportName)
-    if (!localName || !localIdentifiers.has(localName) || existingExports.has(stableName)) {
+    if (!localName || existingExports.has(stableName) || !hasLocal(localName)) {
       continue
     }
     lines.push(`Object.defineProperty(exports, ${JSON.stringify(stableName)}, { enumerable: false, get: function() { return ${localName}; } });`)
     existingExports.add(stableName)
   }
 
-  for (const member of importedMembers) {
-    if (!JS_IDENTIFIER_RE.test(member) || existingExports.has(member) || !localIdentifiers.has(member)) {
+  for (const member of missingMembers) {
+    if (!JS_IDENTIFIER_RE.test(member) || existingExports.has(member) || !hasLocal(member)) {
       continue
     }
     lines.push(`Object.defineProperty(exports, ${JSON.stringify(member)}, { enumerable: true, get: function() { return ${member}; } });`)
@@ -251,13 +252,12 @@ function formatSyntheticSinglePageHookExport(exportName: string) {
 function appendSyntheticWevuHookExports(
   chunk: OutputChunk,
   importedMembers: Set<string>,
-  collectExistingExportNames: (code: string) => Set<string>,
+  existingExports: Set<string>,
 ) {
   if (!chunk.code.includes('require_weapp_vendors_wevu_base')) {
     return
   }
 
-  const existingExports = collectExistingExportNames(chunk.code)
   const lines: string[] = []
   for (const exportName of WEVU_SYNTHETIC_SINGLE_PAGE_HOOK_EXPORTS) {
     if (!importedMembers.has(exportName) || existingExports.has(exportName)) {
@@ -396,14 +396,19 @@ export function runStabilizeWevuRuntimeChunkAccess(
   )
 
   for (const wevuChunk of wevuChunks) {
-    const aliases = resolveWevuExportAliasMap(wevuChunk)
+    // 只在确实需要补导出时扫描声明。结果限于当前 chunk，下一轮 HMR 不复用旧代码。
+    let locals: Set<string> | undefined
+    const hasLocal = (name: string) => (locals ??= collectLocalRuntimeIdentifiers(wevuChunk.code)).has(name)
+    const aliases = resolveWevuExportAliasMap(wevuChunk, hasLocal)
     const usageByChunk = usageByRuntimeChunk.get(wevuChunk.fileName)
     const importedMembers = collectImportedWevuRuntimeMembers(usageByChunk)
     const existingExports = helpers.collectExistingExportNames(wevuChunk.code)
     const missingMembers = new Set([...importedMembers].filter(name => !existingExports.has(name)))
 
-    appendWevuRuntimeExports(wevuChunk, aliases, importedMembers, helpers.collectExistingExportNames)
-    appendSyntheticWevuHookExports(wevuChunk, importedMembers, helpers.collectExistingExportNames)
+    // 消费者回退依据改写前的导出；合成 hook 则必须看得到刚刚补齐的导出。
+    const emitted = new Set(existingExports)
+    appendWevuRuntimeExports(wevuChunk, aliases, missingMembers, emitted, hasLocal)
+    appendSyntheticWevuHookExports(wevuChunk, missingMembers, emitted)
     for (const usage of usageByChunk?.values() ?? []) {
       const chunk = usage.chunk
       rewriteStableWevuRuntimeAccess(chunk, wevuChunk.fileName, aliases, usage, existingExports, helpers)

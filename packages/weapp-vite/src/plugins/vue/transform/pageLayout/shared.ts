@@ -3,6 +3,7 @@ import fsNative from 'node:fs'
 import path from 'pathe'
 import { getWxmlDirectivePrefix } from '../../../../platform'
 import { toPosixPath } from '../../../../utils/path'
+import { resolveRealpath } from '../../../../utils/realpathScope'
 
 const CAMEL_TO_KEBAB_RE = /([a-z0-9])([A-Z])/g
 const LAYOUT_NAME_SEPARATORS_RE = /[_\s]+/g
@@ -13,7 +14,7 @@ const PATH_SEGMENT_RE = /[\\/]/
 export function normalizeComparablePath(input: string) {
   const resolved = path.resolve(input)
   try {
-    return toPosixPath(fsNative.realpathSync.native(resolved))
+    return toPosixPath(resolveRealpath(resolved))
   }
   catch {
     const suffixParts: string[] = []
@@ -27,7 +28,7 @@ export function normalizeComparablePath(input: string) {
     }
 
     try {
-      const normalizedBase = toPosixPath(fsNative.realpathSync.native(cursor))
+      const normalizedBase = toPosixPath(resolveRealpath(cursor))
       return suffixParts.length > 0 ? toPosixPath(path.join(normalizedBase, ...suffixParts)) : normalizedBase
     }
     catch {
