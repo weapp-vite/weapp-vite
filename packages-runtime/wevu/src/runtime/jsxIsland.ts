@@ -1,8 +1,9 @@
 import type { WevuJsxContext, WevuJsxVNode } from '../jsxTypes'
 import type { IslandEventMode, IslandHandler } from './jsxIslandEvents'
-import { camelize, hasOwn, hyphenate, isPlainObject, toHandlerKey } from '@vue/shared'
+import { camelize, isPlainObject, toHandlerKey } from '@vue/shared'
 import { WEVU_JSX_ISLAND_HANDLER_MAP_KEY } from '@weapp-core/constants'
 import { isProxy, isRef, markRaw, unref } from '../reactivity'
+import { hasOwn, hyphenate } from '../utils'
 import { inheritStopModifier } from './emit'
 import { getCurrentSetupContext, setCurrentSetupContext } from './hooks/base'
 import { componentEmit, eventHandler, eventMode, eventNameFromProp, handlerBinding, hostHandler, modelValue, nativeValue, resolveHandlerId } from './jsxIslandEvents'
@@ -359,6 +360,9 @@ function renderComponent(component: IslandComponent, raw: ComponentProps, childr
 
 function normalizeChildren(value: unknown, render: IslandRender, depth: number, slot?: string) {
   const children: WevuJsxIslandNode[] = []
+  if (value == null) {
+    return children
+  }
   function append(child: unknown, name?: string) {
     const resolved = normalizeVNode(child)
     if (Array.isArray(resolved)) {
@@ -366,7 +370,7 @@ function normalizeChildren(value: unknown, render: IslandRender, depth: number, 
         append(item, name)
       }
     }
-    else if (isPlainObject(resolved) && !isVNode(resolved)) {
+    else if (!isVNode(resolved) && isPlainObject(resolved)) {
       for (const [key, content] of Object.entries(resolved)) {
         if (isSlot(key, content)) {
           append(content, key === 'default' ? name : key)
@@ -411,14 +415,18 @@ function normalizeNode(value: unknown, render: IslandRender, depth: number, slot
     type = is
     rawProps = rest
   }
-  if (typeof type === 'function' || isPlainObject(type)) {
+  if (typeof type === 'function' || (typeof type === 'object' && isPlainObject(type))) {
     return renderComponent(type as IslandComponent, rawProps ?? {}, value.children, render, depth, slot)
   }
   if (typeof type !== 'string' || !type) {
     return
   }
   checkDepth(render, depth)
-  const tag = type === 'div' ? 'view' : /^(?:span|h[1-6])$/.test(type) ? 'text' : hyphenate(type)
+  const tag = type === 'div'
+    ? 'view'
+    : /^(?:span|h[1-6])$/.test(type)
+      ? 'text'
+      : /^[a-z][a-z0-9-]*$/.test(type) ? type : hyphenate(type)
   const props: Record<string, unknown> = {}
   const events: Record<string, string> = Object.create(null)
   let eventModes: WevuJsxIslandNode['eventModes']

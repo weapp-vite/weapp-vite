@@ -1,4 +1,5 @@
-import { camelize, hyphenate, looseToNumber, toHandlerKey } from '@vue/shared'
+import { camelize, looseToNumber, toHandlerKey } from '@vue/shared'
+import { hyphenate } from '../utils'
 import { hasStopModifier } from './emit'
 import { resolveDatasetEventValue } from './inlineDataset'
 
