@@ -1,17 +1,19 @@
 <script setup lang="ts">
 interface Props {
-  title: string
+  title?: string
   description: string
   onChange?: (event: { detail: string }) => void
 }
 
 defineProps<Props>()
 const emit = defineEmits<{
-  change: [value: string]
+  'change': [value: string]
+  'update:title': [value: string]
 }>()
 
 function emitChange() {
   emit('change', 'info-card-change')
+  emit('update:title', 'updated')
 }
 </script>
 

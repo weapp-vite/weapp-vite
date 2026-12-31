@@ -755,7 +755,7 @@ export default defineComponent({
     expect(JSON.parse(result.config!)).toEqual({
       usingComponents: {
         't-cell-group': 'tdesign-miniprogram/cell-group/cell-group',
-        'TButton': 'tdesign-miniprogram/button/button',
+        't-button': 'tdesign-miniprogram/button/button',
       },
     })
     expect(resolveUsingComponentPath).toHaveBeenCalledWith(
@@ -803,7 +803,8 @@ export default defineComponent({
     })
 
     expect(result.config).toBeTruthy()
-    expect(JSON.parse(result.config!).usingComponents.TButton).toBe('tdesign-miniprogram/button/button-from-import')
+    expect(result.template).toContain('<t-button ')
+    expect(JSON.parse(result.config!).usingComponents['t-button']).toBe('tdesign-miniprogram/button/button-from-import')
     expect(autoUsingWarn).toHaveBeenCalledTimes(1)
   })
 
@@ -838,7 +839,7 @@ export default page
     expect(result.config).toBeTruthy()
     expect(JSON.parse(result.config!)).toEqual({
       usingComponents: {
-        TButton: 'tdesign-miniprogram/button/button',
+        't-button': 'tdesign-miniprogram/button/button',
       },
     })
     expect(resolveUsingComponentPath).toHaveBeenCalledWith(

@@ -41,6 +41,7 @@ const BASE_ATTRIBUTE_KEYS = {
 }
 const GENERATED_FILE_HEADER = '// 此文件由 scripts/generate-intrinsic-elements.mjs 自动生成，请勿直接修改。'
 const COMPILER_EVENT_ALIASES_OUTPUT = '../wevu-compiler/src/plugins/vue/compiler/template/platforms/generatedEventAliases.ts'
+const COMPILER_ISLAND_ATTRIBUTES_OUTPUT = '../wevu-compiler/src/plugins/jsx/compileJsx/generatedIslandAttributes.ts'
 const PLATFORM_CONFIGS = [
   {
     id: 'weapp',
@@ -223,6 +224,30 @@ function renderCompilerEventAliases(rawCatalogs, preferredSourceEventNames) {
     lines.push('}', '')
   }
   return lines.join('\n')
+}
+
+// 小程序模板必须提前声明属性，运行期 spread 只能透传目录中真实存在的属性。
+function renderIslandAttributes(catalogs) {
+  const lines = [
+    GENERATED_FILE_HEADER,
+    '/* eslint-disable style/quote-props -- 生成的组件名保留宿主拼写。 */',
+    '',
+    'export const islandAttributes: Record<string, Record<string, string>> = {',
+  ]
+  for (const [i, catalog] of catalogs.entries()) {
+    lines.push(`  ${PLATFORM_CONFIGS[i].id}: {`)
+    for (const component of catalog) {
+      const attrs = [...component.attrs.values()]
+        .filter(attr => attr.type.kind !== 'event')
+        .map(attr => attr.rawName)
+        .sort(compareText)
+      if (attrs.length) {
+        lines.push(`    ${formatPropertyKey(component.name)}: '${attrs.join(' ')}',`)
+      }
+    }
+    lines.push('  },')
+  }
+  return [...lines, '}', ''].join('\n')
 }
 
 function readRawTypeName(attr) {
@@ -560,6 +585,8 @@ function renderCatalog(catalog, platform) {
     '  hidden?: boolean',
     '  key?: string | number',
     `  onTap?: ${platform.typePrefix}IntrinsicEventHandler`,
+    `  onTapCapture?: ${platform.typePrefix}IntrinsicEventHandler`,
+    `  onClickCapture?: ${platform.typePrefix}IntrinsicEventHandler`,
     `  catchTap?: ${platform.typePrefix}IntrinsicEventHandler`,
     `  captureBindTap?: ${platform.typePrefix}IntrinsicEventHandler`,
     `  captureCatchTap?: ${platform.typePrefix}IntrinsicEventHandler`,
@@ -676,6 +703,7 @@ for (const platform of renderConfigs) {
   }
 }
 expectedOutput.set(COMPILER_EVENT_ALIASES_OUTPUT, renderCompilerEventAliases(rawCatalogs, preferredSourceEventNames))
+expectedOutput.set(COMPILER_ISLAND_ATTRIBUTES_OUTPUT, renderIslandAttributes(catalogs))
 const outputDirectories = renderConfigs.map(platform => path.resolve(typesRoot, `src/${platform.id}IntrinsicElements`))
 if (CHECK_MODE) {
   await checkOutputs(expectedOutput, outputDirectories)

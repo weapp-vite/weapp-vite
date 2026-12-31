@@ -32,6 +32,7 @@ export function resolveMultiPlatformProjectConfigHint(
 export function configureBuildAndPlugins(options: {
   config: InlineConfig
   pluginOnly: boolean
+  wevuJsx?: boolean
   oxcRolldownPlugin: RolldownPluginOption<any> | undefined
   oxcVitePlugin: PluginOption | undefined
   injectBuiltinAliases: (config: InlineConfig, wevuRuntime?: WevuRuntimeAliasMode) => void
@@ -106,10 +107,14 @@ export function configureBuildAndPlugins(options: {
     }
     if (
       config.esbuild !== false
-      && config.esbuild?.jsx === 'preserve'
+      && (config.esbuild?.jsx === 'preserve' || (config.esbuild?.jsx === undefined && options.wevuJsx))
       && !Object.prototype.hasOwnProperty.call(oxcOptions, 'jsx')
     ) {
       oxcOptions.jsx = 'preserve'
+    }
+    // preserve 只保留 JSX，不保留类型。Wevu 必须先从 TSX 声明中提取宿主 props/emits。
+    if (options.wevuJsx && oxcOptions.jsx === 'preserve' && oxcOptions.exclude === undefined) {
+      oxcOptions.exclude = /\.[jt]sx(?:$|\?)/
     }
     config.oxc = oxcOptions as InlineConfig['oxc']
   }

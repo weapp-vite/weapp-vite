@@ -21,9 +21,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockViteWatcher } from '../../../test/helpers/viteWatcher'
 import { analyzeGlassEaselBundle, createGlassEaselAnalyzeResult } from '../../analyze/glassEasel'
 import { refreshGlassEaselNativeScripts } from '../../analyze/glassEasel/nativeScripts'
+import { createModuleGraphService } from '../../moduleGraph'
 import { createLogicalEntryId, createSidecarSourceSpecifier } from '../../moduleGraph/protocol'
 import { CompilerHmrResyncError, compilerSourceId, getCompilerHmrHost } from '../../plugins/compilerPlugin/hmr'
 import * as compilerInputs from '../../plugins/utils/sourceSnapshot'
+import { syncVueCompilationDependencies } from '../../plugins/vue/transform/componentResolutionDependencies'
 import * as realpaths from '../../utils/realpathScope'
 import { beginWxmlDependencies } from '../../wxml/processing/dependencies'
 import { createDevBuildWatcher } from '../buildPlugin/devBuildWatcher'
@@ -337,6 +339,44 @@ describe('stateful snapshot output transactions', () => {
     expect(session.runtime.fallback).toMatchObject({ code: 'entry-topology', files: [file] })
     expect(session.rebuild).not.toHaveBeenCalled()
     expect(session.restart).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['Patch', false],
+    ['Patch', true],
+    ['Noop', true],
+  ] as const)('checks registration on a TS barrel %s only while it supplies a JSX template (connected=%s)', async (type, connected) => {
+    const owner = path.join(root, 'src/card.tsx')
+    const barrel = path.join(root, 'src/parts.ts')
+    const initial = registeredSnapshot(snapshot('red'), [owner], 'previous')
+    const session = await start(initial, [owner], {}, new Map(), undefined, (ctx) => {
+      ctx.moduleGraphService = createModuleGraphService()
+    })
+    const ctx = session.ctx as CompilerContext
+    const register = (jsxDependencies: string[]) => syncVueCompilationDependencies({
+      ctx,
+      configService: ctx.configService,
+      filename: owner,
+      pluginCtx: {},
+      result: { meta: { jsxDependencies } },
+    })
+    register([barrel])
+    if (!connected) {
+      register([])
+    }
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
+    session.rebuild.mockResolvedValueOnce(registeredSnapshot(snapshot('blue'), [owner], 'next'))
+    emitUpdate([barrel], type === 'Noop' ? { type } : { type, code: 'void 0', filename: 'update.js' })
+    await vi.advanceTimersByTimeAsync(100)
+    if (connected) {
+      expect(session.runtime.fallback).toMatchObject({ code: 'native-registration', files: [owner] })
+      expect(delta).not.toHaveBeenCalled()
+    }
+    else {
+      expect(session.rebuild).not.toHaveBeenCalled()
+      expect(session.classic).not.toHaveBeenCalled()
+      expect(delta).toHaveBeenCalledOnce()
+    }
   })
 
   it.each([false, true])('admits frozen compiled template registrations before any asset or delta publication (changed=%s)', async (changed) => {

@@ -11,8 +11,8 @@ import * as t from '@weapp-vite/ast/babelTypes'
 import { collectJsxAutoComponentsFromCode } from '../../../ast/operations/jsxAutoComponents'
 import { isBuiltinComponent } from '../../../auto-import-components/builtin'
 import { RESERVED_VUE_COMPONENT_TAGS } from '../../../utils/vueTemplateTags'
-import { resolveComponentExpression } from '../../vue/transform/scriptComponent'
-import { collectSetupRefBindings, resolveSetupFunction } from './setupBindings'
+import { resolveComponentExpression, unwrapTypeLikeExpression } from '../../vue/transform/scriptComponent'
+import { collectSetupLocals, collectSetupRefBindings, resolveSetupRender } from './setupBindings'
 
 function resolveRenderExpression(componentExpr: Expression, context: JsxCompileContext): Expression | null {
   if (!t.isObjectExpression(componentExpr)) {
@@ -22,7 +22,7 @@ function resolveRenderExpression(componentExpr: Expression, context: JsxCompileC
 
   const renderExpression = resolveRenderExpressionFromComponentOptions(componentExpr)
   if (renderExpression) {
-    return renderExpression
+    return unwrapTypeLikeExpression(renderExpression)
   }
 
   if (getRenderPropertyFromComponentOptions(componentExpr)) {
@@ -30,27 +30,14 @@ function resolveRenderExpression(componentExpr: Expression, context: JsxCompileC
     return null
   }
 
-  const setup = resolveSetupFunction(componentExpr)
-  if (setup) {
-    const body = setup.body
-    if (t.isBlockStatement(body)) {
-      for (const statement of body.body) {
-        if (!t.isReturnStatement(statement) || !statement.argument) {
-          continue
-        }
-        if (t.isArrowFunctionExpression(statement.argument) || t.isFunctionExpression(statement.argument)) {
-          context.setupRefBindings = collectSetupRefBindings(componentExpr, context)
-          const renderBody = statement.argument.body
-          if (t.isExpression(renderBody)) {
-            return renderBody
-          }
-          const returned = renderBody.body.find(item => t.isReturnStatement(item) && item.argument)
-          if (returned && t.isReturnStatement(returned) && returned.argument) {
-            return returned.argument as Expression
-          }
-        }
-      }
+  const render = resolveSetupRender(componentExpr)
+  if (render) {
+    context.setupRender = true
+    for (const name of collectSetupLocals(render.setup)) {
+      (context.localComponents ??= new Set()).add(name)
     }
+    context.setupRefBindings = collectSetupRefBindings(render.setup, context)
+    return render.expression
   }
   context.warnings.push('未找到 render() 或 setup() 返回的 render closure。')
   return null
@@ -121,7 +108,7 @@ export function analyzeJsxAst(ast: t.File, context: JsxCompileContext) {
   if (exportDefaultExpression) {
     renderExpression = resolveRenderExpression(exportDefaultExpression, context)
     if (renderExpression) {
-      templateTags = collectJsxTemplateTagsFromBabelExpression(renderExpression, isCollectableJsxTemplateTag)
+      templateTags = collectJsxTemplateTagsFromBabelExpression(renderExpression, tag => isCollectableJsxTemplateTag(tag) && !context.localComponents?.has(tag))
     }
   }
 

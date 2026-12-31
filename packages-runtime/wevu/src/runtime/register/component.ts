@@ -20,7 +20,7 @@ export function registerComponent<D extends object, C extends ComputedDefinition
   watch: WatchMap | undefined,
   setup: DefineComponentOptions<ComponentPropsOptions, D, C, M>['setup'],
   mpOptions: MiniProgramComponentRawOptions,
-  options: { registerNative?: boolean } = {},
+  options: { registerNative?: boolean, compiledJsxIslands?: boolean } = {},
 ) {
   const {
     userMethods,
@@ -148,6 +148,7 @@ export function registerComponent<D extends object, C extends ComputedDefinition
       ...userMethods,
     },
     runtimeMethods: methods,
+    compiledJsxIslands: options.compiledJsxIslands,
   })
 
   const pageLifecycleHooks = createPageLifecycleHooks({

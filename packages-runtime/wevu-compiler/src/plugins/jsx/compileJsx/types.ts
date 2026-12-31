@@ -1,4 +1,4 @@
-import type { Expression, JSXElement, JSXFragment } from '@weapp-vite/ast/babelTypes'
+import type { Expression, File, JSXElement, JSXFragment } from '@weapp-vite/ast/babelTypes'
 import type { WevuBindingManifestV1 } from '../../../types/bindingManifest'
 import type { CompilerDiagnostic } from '../../../types/diagnostics'
 import type { BaseLibraryCompileContext } from '../../../utils/baseLibrary'
@@ -7,12 +7,14 @@ import type { ClassStyleBinding, ForParseResult, InlineExpressionAsset, Resolved
 export interface JsxModuleExport {
   expression: Expression | JSXElement | JSXFragment
   params: string[]
+  factory: boolean
 }
 
 export interface JsxModuleResolver {
   getDependencies: () => string[]
   resolveExport: (filename: string, localName: string) => JsxModuleExport | undefined
-  resolveImport: (filename: string, source: string, importedName: string) => JsxModuleExport | undefined
+  resolveImport: (filename: string, source: string, importedName: string, members?: string[]) => JsxModuleExport | undefined
+  prepare?: (expression: Expression, context: JsxCompileContext) => Promise<void>
 }
 
 export interface JsxDynamicIslandMetadata {
@@ -20,6 +22,7 @@ export interface JsxDynamicIslandMetadata {
   expression: string
   reason: 'closure' | 'dynamic-component' | 'dynamic-spread' | 'spread-child' | 'unsupported-import' | 'unsupported-call'
   captures: string[]
+  maxDepth?: number
 }
 
 export type JsxDynamicIslandReason = JsxDynamicIslandMetadata['reason']
@@ -38,6 +41,11 @@ export interface JsxCompileContext {
   inlineExpressionSeed: number
   scopeStack: string[]
   setupRefBindings?: Set<string>
+  setupRender?: boolean
+  jsxModule?: File
+  localComponents?: Set<string>
+  islandRoots?: Expression[]
+  hostComponents?: Map<string, string>
   bindingScopeStack: Array<{
     locals: string[]
     sourceExpression: string

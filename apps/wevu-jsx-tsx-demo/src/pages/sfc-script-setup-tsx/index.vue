@@ -1,5 +1,6 @@
 <script setup lang="tsx">
 import { ref } from 'wevu'
+import FunctionalCard from '../../components/functional-card/index'
 
 const label = ref('setup-tsx-ready')
 const fragment = <text id="sfc-setup-tsx-fragment">{label.value}</text>
@@ -16,6 +17,7 @@ void fragment
     <view class="title">
       SFC script setup TSX
     </view>
+    <FunctionalCard id="functional-card" :label="label" />
     <text id="sfc-setup-tsx-label">
       {{ label }}
     </text>

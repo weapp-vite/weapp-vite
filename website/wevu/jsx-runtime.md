@@ -19,6 +19,12 @@ Wevu 提供五个 `jsxImportSource` 前缀。它们都是**纯类型入口**：�
 
 Wevu 提取静态模板后，剩余 JSX 由 `@vue-jsx/compiler` 转换。一个组件需要多个双向绑定时，使用 `<Panel v-model:foo={foo} v-model:bar={bar} />`。旧版 Babel 的 `v-models` 写法会收到编译警告，不会生成对应的更新回调。
 
+独立的 TSX 组件可以导出一个函数，再用 `export default` 指向它。作为页面或组件入口时，Wevu 会生成对应的小程序模板和注册代码；仅被调用的 JSX 工具函数不会单独注册。
+
+动态节点中的函数组件通过第二个参数的 `{ slots, emit, attrs, expose }` 访问上下文。例如 `slots.default?.().map(...)` 可以按顺序处理插槽内容。原先直接接收 `slots` 的函数需要改成解构 `{ slots }`。这不改变普通小程序模板中原生插槽的行为。
+
+原生控件可以同时使用 `v-model_trim_number`、`onInput` 和 `onConfirm`。小程序模板必须在编译时确定标签和属性名，动态组件的宿主标签、自定义属性和事件名应显式出现在 JSX 里。动态树的默认深度为 16 层，编译器会按源码中的嵌套深度扩展；运行时递归超过已生成的层数会报错，不会静默截断。
+
 更换这些前缀只改变类型归属，不改变编译器输出的 WXML、AXML 或 TTML，也不改变运行时渲染行为。
 
 ## 五个前缀

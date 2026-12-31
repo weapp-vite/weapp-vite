@@ -12,6 +12,8 @@ const handleOptionalTap = (event?: TapEvent) => event?.currentTarget.dataset.ind
 expectAssignable<WevuJsxEventHandler>(handleTap)
 expectAssignable<WevuJsxEventHandler>(handleOptionalTap)
 expectAssignable<WeappIntrinsicElements['view']>({ onTap: handleTap })
+expectAssignable<WeappIntrinsicElements['view']>({ onTapCapture: handleTap })
+expectAssignable<WeappIntrinsicElements['view']>({ onClickCapture: handleTap })
 expectAssignable<WeappIntrinsicElements['view']>({ catchTap: handleTap })
 expectAssignable<WeappIntrinsicElements['view']>({ captureBindTap: handleTap })
 expectAssignable<WeappIntrinsicElements['view']>({ captureCatchTap: handleTap })

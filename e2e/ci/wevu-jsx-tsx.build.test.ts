@@ -79,6 +79,19 @@ describe('wevu JSX/TSX build outputs', { concurrent: false }, () => {
     expect(sfcJsxTemplate).toContain('SFC script JSX')
     expect(sfcSetupScript).toContain('setup-tsx-ready')
     expect(sfcSetupScript).not.toContain('<text')
+    const functional = resolveWevuJsxPageOutput('components/functional-card/index', platform)
+    const model = resolveWevuJsxPageOutput('pages/vue-tsx/index', platform)
+    const modelTemplate = await fs.readFile(model.template, 'utf8')
+    expect(await fs.readJSON(sfcSetupOutput.config)).toMatchObject({
+      usingComponents: { 'functional-card': '/components/functional-card/index' },
+    })
+    expect(await fs.readFile(functional.template, 'utf8')).toContain('id="functional-label"')
+    expect(modelTemplate).toContain('<scroll-view ')
+    expect(modelTemplate).toContain('scroll-y="{{node.props.scrollY}}"')
+    const input = modelTemplate.match(/<input\b[^>]+>/)?.[0]
+    expect(input).toContain('data-wv-jsx-handler="{{node.events}}"')
+    expect(input).toContain(`${platform === 'alipay' ? 'onInput' : 'bindinput'}="__weapp_vite_jsx_island"`)
+    expect(input).toContain(`${platform === 'alipay' ? 'onConfirm' : 'bindconfirm'}="__weapp_vite_jsx_island"`)
 
     const scripts = await collectGeneratedScripts()
     expect(scripts.length).toBeGreaterThan(0)

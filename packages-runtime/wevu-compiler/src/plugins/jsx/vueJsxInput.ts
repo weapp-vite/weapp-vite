@@ -46,6 +46,7 @@ export interface VueJsxInput {
   protectedNames: Set<string>
   propNames: Map<string, string>
   spreadChild: boolean
+  dynamicModel: boolean
 }
 
 function unwrap(value: Expression) {
@@ -85,6 +86,7 @@ export function prepareVueJsxInput(code: string, filename: string, options: VueJ
   const imports = new Set<string>()
   const components = new Map<string, string>()
   let spreadChild = false
+  let dynamicModel = false
   const skipped = new Set<Node>()
   function helper(name: string) {
     imports.add(name)
@@ -165,6 +167,15 @@ export function prepareVueJsxInput(code: string, filename: string, options: VueJ
         seen.clear()
         continue
       }
+      if ((key === 'v-model' || key.startsWith('v-model_')) && attr.value?.type === 'JSXExpressionContainer' && attr.value.expression.type === 'ArrayExpression') {
+        const [, arg, modifiers] = attr.value.expression.elements
+        // 仅标记动态参数，避免修正上游后缀时误改用户写的 [key + 'modifiers']。
+        if ((modifiers || key !== 'v-model') && arg && arg.type !== 'Literal' && arg.type !== 'ArrayExpression' && arg.type !== 'SpreadElement') {
+          dynamicModel = true
+          source.appendLeft(arg.start, `${prefix}ModelKey(`)
+          source.prependRight(arg.end, ')')
+        }
+      }
       if (key.startsWith('v-')) {
         continue
       }
@@ -242,5 +253,5 @@ export function prepareVueJsxInput(code: string, filename: string, options: VueJ
     })
     source.appendLeft(at, `${at ? '\n' : ''}${preamble}${declarations.join('')}`)
   }
-  return { source, lang, prefix, protectedNames, propNames, spreadChild }
+  return { source, lang, prefix, protectedNames, propNames, spreadChild, dynamicModel }
 }

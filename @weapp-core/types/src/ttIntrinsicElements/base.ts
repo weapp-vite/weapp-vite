@@ -9,6 +9,8 @@ export interface TtIntrinsicElementBaseAttributes {
   hidden?: boolean
   key?: string | number
   onTap?: TtIntrinsicEventHandler
+  onTapCapture?: TtIntrinsicEventHandler
+  onClickCapture?: TtIntrinsicEventHandler
   catchTap?: TtIntrinsicEventHandler
   captureBindTap?: TtIntrinsicEventHandler
   captureCatchTap?: TtIntrinsicEventHandler

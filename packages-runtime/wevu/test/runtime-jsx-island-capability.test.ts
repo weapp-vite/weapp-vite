@@ -1,4 +1,4 @@
-import { WEVU_JSX_ISLAND_HANDLER, WEVU_JSX_ISLAND_HANDLER_MAP_KEY } from '@weapp-core/constants'
+import { WEVU_BINDING_MANIFEST_KEY, WEVU_INLINE_HANDLER, WEVU_JSX_ISLAND_DATA_KEY, WEVU_JSX_ISLAND_HANDLER, WEVU_JSX_ISLAND_HANDLER_MAP_KEY } from '@weapp-core/constants'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 beforeEach(() => vi.resetModules())
@@ -14,6 +14,32 @@ describe('JSX island capability boundary', () => {
 
     expect(registerComponent).toHaveBeenCalledOnce()
     expect(registerComponent.mock.calls[0]![0].methods).not.toHaveProperty(WEVU_JSX_ISLAND_HANDLER)
+  })
+
+  it('keeps a compiled component registration stable when other pages install optional handlers', async () => {
+    const register = vi.fn()
+    vi.stubGlobal('Component', register)
+    const { createWevuComponent, installJsxIslands, installInlineEvents } = await import('@/internal-runtime')
+    const compiled = (island: boolean) => createWevuComponent({
+      [WEVU_BINDING_MANIFEST_KEY]: {
+        version: 1,
+        sourceFile: 'src/page.tsx',
+        bindings: [{ id: 'b0', outputPath: island ? WEVU_JSX_ISLAND_DATA_KEY : 'label' }],
+      },
+      computed: island ? { [WEVU_JSX_ISLAND_DATA_KEY]: () => ({}) } : undefined,
+    })
+    compiled(false)
+    installJsxIslands()
+    compiled(true)
+    installInlineEvents()
+    compiled(true)
+    compiled(false)
+    const methods = register.mock.calls.map(([definition]) => Object.keys(definition.methods).sort())
+    expect(methods[0]).toEqual(methods[3])
+    expect(methods[1]).toEqual(methods[2])
+    expect(methods[2]).toContain(WEVU_JSX_ISLAND_HANDLER)
+    expect(methods[2]).not.toContain(WEVU_INLINE_HANDLER)
+    expect(methods[3]).not.toContain(WEVU_JSX_ISLAND_HANDLER)
   })
 
   it('installs dispatch before registration and preserves user-provided handlers', async () => {

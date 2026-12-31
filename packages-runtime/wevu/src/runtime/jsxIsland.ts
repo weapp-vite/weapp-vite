@@ -1,7 +1,11 @@
-import type { WevuJsxVNode } from '../jsxTypes'
-import { isPlainObject, toHandlerKey } from '@vue/shared'
+import type { WevuJsxContext, WevuJsxVNode } from '../jsxTypes'
+import type { IslandEventMode, IslandHandler } from './jsxIslandEvents'
+import { camelize, hasOwn, hyphenate, isPlainObject, toHandlerKey } from '@vue/shared'
 import { WEVU_JSX_ISLAND_HANDLER_MAP_KEY } from '@weapp-core/constants'
-import { isProxy } from '../reactivity'
+import { isProxy, isRef, markRaw, unref } from '../reactivity'
+import { inheritStopModifier } from './emit'
+import { getCurrentSetupContext, setCurrentSetupContext } from './hooks/base'
+import { componentEmit, eventHandler, eventMode, eventNameFromProp, handlerBinding, hostHandler, modelValue, nativeValue, resolveHandlerId } from './jsxIslandEvents'
 
 export { withKeys, withModifiers } from './emit'
 export { toDisplayString } from '@vue/shared'
@@ -12,6 +16,7 @@ const Text = Symbol.for('wevu.jsx.text')
 export interface WevuJsxIslandNode {
   children?: WevuJsxIslandNode[]
   events?: Record<string, string>
+  eventModes?: Record<string, IslandEventMode>
   kind: 'element' | 'fragment' | 'text'
   props?: Record<string, any>
   tag?: string
@@ -19,6 +24,7 @@ export interface WevuJsxIslandNode {
 }
 
 export interface WevuJsxIslandAdapters {
+  maxDepth?: number
   normalizeClass: (value: unknown) => string
   normalizeStyle: (value: unknown) => string
 }
@@ -58,7 +64,7 @@ export function normalizeSlots(value: unknown, fallback?: () => unknown) {
   if (isPlainObject(value) && !isVNode(value)) {
     return value
   }
-  return { default: typeof value === 'function' ? value : fallback ?? (() => [value]) }
+  return { default: typeof value === 'function' ? value : fallback ?? (() => Array.isArray(value) ? value : [value]) }
 }
 
 /** 展开响应式属性时先读取快照，避免后续规范化写回数据源。 */
@@ -73,12 +79,12 @@ interface DynamicSlot {
 }
 
 /** 上游为 v-if 和 v-for 插槽分别生成可选描述符和描述符数组。 */
-export function createSlots(slots: Record<string, unknown>, dynamic: (DynamicSlot | DynamicSlot[] | undefined)[]) {
+type DynamicSlotEntry = DynamicSlot | DynamicSlotEntry[] | null | undefined
+
+export function createSlots(slots: Record<string, unknown>, dynamic: DynamicSlotEntry[]) {
   for (const entry of dynamic) {
     if (Array.isArray(entry)) {
-      for (const slot of entry) {
-        slots[slot.name] = slot.fn
-      }
+      createSlots(slots, entry)
     }
     else if (entry) {
       slots[entry.name] = entry.fn
@@ -104,33 +110,21 @@ export function renderList(source: unknown, render: (value: unknown, key: string
   return Object.keys(source).map((key, index) => render(Reflect.get(source, key), key, index))
 }
 
-/** 动态岛没有 Vue 渲染实例，直接调用当前小程序上下文中的插槽或其回退内容。 */
-export function renderSlot(slots: Record<string, unknown>, name: string, props: Record<string, unknown>, fallback?: () => unknown) {
+function hasSlotContent(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    return value.some(hasSlotContent)
+  }
+  if (isVNode(value) && value.type === Fragment) {
+    return hasSlotContent(value.children)
+  }
+  return value != null && typeof value !== 'boolean'
+}
+
+/** 空分支和仅含空节点的片段都回退；数值 0 与空字符串仍是有效文本。 */
+export function renderSlot(slots: Record<string, unknown>, name: string, props: Record<string, unknown> = {}, fallback?: () => unknown) {
   const slot = slots[name]
-  return typeof slot === 'function' ? slot(props) : fallback?.()
-}
-
-function eventNameFromProp(name: string) {
-  if (!/^on[A-Z]/.test(name)) {
-    return undefined
-  }
-  const event = name.slice(2).toLowerCase()
-  return event === 'click' || event === 'dblclick' ? 'tap' : event
-}
-
-/** Vue JSX 可将重复的 onXxx 声明合并为数组，宿主事件表只接受单个函数。 */
-function eventHandler(value: unknown) {
-  if (typeof value === 'function') {
-    return value
-  }
-  if (Array.isArray(value) && value.length && value.every(handler => typeof handler === 'function')) {
-    return function (this: unknown, ...args: unknown[]) {
-      for (const handler of value) {
-        handler.apply(this, args)
-      }
-    }
-  }
-  return undefined
+  const content = typeof slot === 'function' ? slot(props) : undefined
+  return fallback && !hasSlotContent(content) ? fallback() : content
 }
 
 export function mergeProps(...sources: Array<Record<string, any> | null | undefined>) {
@@ -146,8 +140,11 @@ export function mergeProps(...sources: Array<Record<string, any> | null | undefi
       else if (key === 'style' && output.style) {
         output.style = [output.style, value]
       }
-      else if (output[key] && value && output[key] !== value && eventNameFromProp(key)) {
-        output[key] = ([] as unknown[]).concat(output[key], value)
+      else if (eventNameFromProp(key)) {
+        const previous = output[key]
+        if (value && previous !== value && !(Array.isArray(previous) && previous.includes(value))) {
+          output[key] = previous ? ([] as unknown[]).concat(previous, value) : value
+        }
       }
       else {
         output[key] = value
@@ -184,7 +181,7 @@ export function withDirectives(vnode: WevuJsxVNode, directives: unknown[]) {
     if (!Array.isArray(raw)) {
       continue
     }
-    const [directive, value, argument] = raw
+    const [directive, value, argument, modifiers] = raw
     if (directive === vShow) {
       props.hidden = !value
       continue
@@ -197,20 +194,29 @@ export function withDirectives(vnode: WevuJsxVNode, directives: unknown[]) {
       || directive === vModelSelect
     ) {
       const modelName = typeof argument === 'string' && argument ? argument : 'modelValue'
-      const updater = eventHandler(props[`onUpdate:${modelName}`])
+      const key = hasOwn(props, `onUpdate:${modelName}`) ? `onUpdate:${modelName}` : `onUpdate:${camelize(modelName)}`
+      const updater = eventHandler(props[key])
+      // 原生更新器只由 input/change 调用，不能再作为组件的 update:* 事件注册。
+      delete props[key]
       if (modelName !== 'modelValue') {
         props[modelName] = value
       }
-      props.value = value
+      const checkbox = directive === vModelCheckbox || props.type === 'checkbox' || vnode.type === 'checkbox' || vnode.type === 'switch'
+      if (checkbox) {
+        props.checked = value
+      }
+      else {
+        props.value = value
+      }
       if (updater) {
-        const text = directive === vModelText
-          || (directive === vModelDynamic && vnode.type !== 'select' && props.type !== 'checkbox' && props.type !== 'radio')
-        const eventName = text ? 'onInput' : 'onChange'
+        const text = directive === vModelText || (directive === vModelDynamic && !checkbox
+          && props.type !== 'radio' && vnode.type !== 'select' && vnode.type !== 'radio' && vnode.type !== 'picker' && vnode.type !== 'slider')
+        const eventName = text && !modifiers?.lazy ? 'onInput' : 'onChange'
         const listener = eventHandler(props[eventName])
-        props[eventName] = function (this: unknown, event: { detail?: { value?: unknown } }) {
-          updater(event?.detail?.value ?? event?.detail)
+        props[eventName] = inheritStopModifier(props[eventName], function (this: unknown, event: unknown) {
+          updater.call(this, modelValue(nativeValue(event), modifiers))
           return listener?.call(this, event)
-        }
+        })
       }
     }
   }
@@ -221,12 +227,12 @@ export function resolveDirective(name: string) {
   return name
 }
 
-function getHandlerMap(target: any): Record<string, (...args: any[]) => any> {
+function getHandlerMap(target: any): Record<string, IslandHandler> {
   const existing = target?.[WEVU_JSX_ISLAND_HANDLER_MAP_KEY]
   if (existing && typeof existing === 'object') {
     return existing
   }
-  const next: Record<string, (...args: any[]) => any> = Object.create(null)
+  const next: Record<string, IslandHandler> = markRaw(Object.create(null))
   if (target && (typeof target === 'object' || typeof target === 'function')) {
     Object.defineProperty(target, WEVU_JSX_ISLAND_HANDLER_MAP_KEY, {
       value: next,
@@ -237,104 +243,230 @@ function getHandlerMap(target: any): Record<string, (...args: any[]) => any> {
   return next
 }
 
-function normalizeChildren(
-  value: unknown,
-  target: any,
-  islandId: string,
-  seed: { value: number },
-  adapters: WevuJsxIslandAdapters,
-): WevuJsxIslandNode[] {
-  const resolved = normalizeVNode(value)
-  if (resolved == null) {
-    return []
-  }
-  if (Array.isArray(resolved)) {
-    const children: WevuJsxIslandNode[] = []
-    for (const item of resolved) {
-      children.push(...normalizeChildren(item, target, islandId, seed, adapters))
-    }
-    return children
-  }
-  if (typeof resolved === 'object' && !isVNode(resolved)) {
-    const slots = resolved as Record<string, unknown>
-    return normalizeChildren(slots.default, target, islandId, seed, adapters)
-  }
-  // eslint-disable-next-line ts/no-use-before-define
-  const node = normalizeNode(resolved, target, islandId, seed, adapters)
-  return node ? [node] : []
+interface IslandRender {
+  handlers: Record<string, IslandHandler>
+  islandId: string
+  seed: number
+  adapters: WevuJsxIslandAdapters
 }
 
-function normalizeNode(
-  value: unknown,
-  target: any,
-  islandId: string,
-  seed: { value: number },
-  adapters: WevuJsxIslandAdapters,
-): WevuJsxIslandNode | undefined {
-  if (value == null || value === false || value === true) {
-    return undefined
-  }
-  if (Array.isArray(value)) {
-    return { kind: 'fragment', children: normalizeChildren(value, target, islandId, seed, adapters) }
-  }
-  if (typeof value === 'string' || typeof value === 'number') {
-    return { kind: 'text', text: String(value) }
-  }
-  if (!isVNode(value)) {
-    return { kind: 'text', text: String(value) }
-  }
-  if (value.type === Fragment) {
-    return { kind: 'fragment', children: normalizeChildren(value.children, target, islandId, seed, adapters) }
-  }
-  if (value.type === Text) {
-    return { kind: 'text', text: String(value.children ?? '') }
-  }
-  if (typeof value.type === 'function') {
-    return normalizeNode(value.type(value.props ?? {}, value.children), target, islandId, seed, adapters)
-  }
-  if (value.type && typeof value.type === 'object' && typeof (value.type as any).render === 'function') {
-    return normalizeNode((value.type as any).render.call(value.props ?? {}), target, islandId, seed, adapters)
-  }
-  const tag = typeof value.type === 'string' ? value.type : undefined
-  if (!tag) {
-    return undefined
-  }
+function isSlot(name: string, value: unknown) {
+  return !name.startsWith('_') && name !== '$stable' && value != null
+}
 
-  const props: Record<string, any> = {}
-  const events: Record<string, string> = {}
-  const handlers = getHandlerMap(target)
-  for (const [name, raw] of Object.entries(value.props ?? {})) {
-    if (name === 'key' || name === 'textContent' || name.startsWith('onUpdate:')) {
+function withContext<T>(context: WevuJsxContext, run: () => T): T {
+  const previous = getCurrentSetupContext()
+  setCurrentSetupContext(context)
+  try {
+    return run()
+  }
+  finally {
+    setCurrentSetupContext(previous)
+  }
+}
+
+function componentSlots(children: unknown): WevuJsxContext['slots'] {
+  const slots: WevuJsxContext['slots'] = Object.create(null)
+  if (children == null || typeof children === 'boolean') {
+    return slots
+  }
+  const owner = getCurrentSetupContext<WevuJsxContext>()
+  for (const [name, slot] of Object.entries(normalizeSlots(children))) {
+    if (isSlot(name, slot)) {
+      slots[name] = (...args) => {
+        const render = () => typeof slot === 'function' ? slot(...args) : slot
+        const content = owner ? withContext(owner, render) : render()
+        return Array.isArray(content) ? content : content == null || typeof content === 'boolean' ? [] : [content]
+      }
+    }
+  }
+  return slots
+}
+
+type ComponentProps = Record<string, unknown>
+type ComponentOptions = Record<string, unknown> | string[]
+interface IslandOptions {
+  props?: ComponentOptions
+  emits?: ComponentOptions
+  setup?: (props: ComponentProps, context: WevuJsxContext) => unknown
+  render?: (instance: ComponentProps) => unknown
+}
+
+type IslandComponent = IslandOptions | (IslandOptions & ((props: ComponentProps, context: WevuJsxContext) => unknown))
+
+function declares(options: ComponentOptions, name: string) {
+  return Array.isArray(options) ? options.includes(name) : hasOwn(options, name)
+}
+
+function renderComponent(component: IslandComponent, raw: ComponentProps, children: unknown, render: IslandRender, depth: number, slot?: string) {
+  const attrs: ComponentProps = {}
+  const props: ComponentProps = component.props ? {} : attrs
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === 'key' || key === 'ref') {
       continue
     }
-    const eventName = eventNameFromProp(name)
-    const handler = eventName && eventHandler(raw)
-    if (eventName && handler) {
-      const handlerId = `${islandId}:${seed.value++}`
-      handlers[handlerId] = handler as (...args: unknown[]) => unknown
-      events[eventName] = handlerId
+    const name = camelize(key)
+    if (component.props && declares(component.props, name)) {
+      props[name] = value
       continue
     }
-    if (typeof raw === 'function' || raw === undefined) {
-      continue
+    if (component.emits && /^on[A-Z]/.test(key)) {
+      const event = key[2].toLowerCase() + key.slice(3)
+      if (declares(component.emits, event) || declares(component.emits, hyphenate(event))) {
+        continue
+      }
     }
-    if (name === 'class' || name === 'className') {
-      props.class = adapters.normalizeClass(raw)
-    }
-    else if (name === 'style') {
-      props.style = adapters.normalizeStyle(raw)
+    attrs[key] = value
+  }
+  const context: WevuJsxContext = {
+    slots: componentSlots(children),
+    attrs,
+    emit: (name, ...args) => componentEmit(raw, name, args),
+    expose(value = {}) {
+      if (typeof raw.ref === 'function') {
+        raw.ref(value)
+      }
+      else if (isRef(raw.ref)) {
+        raw.ref.value = value
+      }
+    },
+  }
+  return withContext(context, () => {
+    let result: unknown
+    if (typeof component === 'function') {
+      result = component(props, context)
+      if (typeof result === 'function') {
+        result = result()
+      }
     }
     else {
-      props[name] = raw
+      const setup = component.setup?.(props, context)
+      const renderFn = typeof setup === 'function' ? setup : component.render
+      if (renderFn) {
+        const instance: ComponentProps = { ...props, $props: props, $attrs: attrs, $slots: context.slots, $emit: context.emit }
+        if (setup && typeof setup === 'object') {
+          for (const [key, value] of Object.entries(setup)) {
+            instance[key] = unref(value)
+          }
+        }
+        result = renderFn.call(instance, instance)
+      }
+    }
+    // eslint-disable-next-line ts/no-use-before-define
+    return normalizeNode(result, render, depth, slot)
+  })
+}
+
+function normalizeChildren(value: unknown, render: IslandRender, depth: number, slot?: string) {
+  const children: WevuJsxIslandNode[] = []
+  function append(child: unknown, name?: string) {
+    const resolved = normalizeVNode(child)
+    if (Array.isArray(resolved)) {
+      for (const item of resolved) {
+        append(item, name)
+      }
+    }
+    else if (isPlainObject(resolved) && !isVNode(resolved)) {
+      for (const [key, content] of Object.entries(resolved)) {
+        if (isSlot(key, content)) {
+          append(content, key === 'default' ? name : key)
+        }
+      }
+    }
+    else if (resolved != null) {
+      // eslint-disable-next-line ts/no-use-before-define
+      const node = normalizeNode(resolved, render, depth, name)
+      if (node) {
+        children.push(node)
+      }
     }
   }
-  return {
+  append(value, slot)
+  return children
+}
+
+function checkDepth(render: IslandRender, depth: number) {
+  const max = render.adapters.maxDepth
+  if (max !== undefined && depth > max) {
+    throw new Error(`JSX 动态岛 ${render.islandId} 节点深度 ${depth} 超出模板上限 ${max}`)
+  }
+}
+
+function normalizeNode(value: unknown, render: IslandRender, depth: number, slot?: string): WevuJsxIslandNode | undefined {
+  if (value == null || typeof value === 'boolean') {
+    return
+  }
+  if (Array.isArray(value) || (isVNode(value) && value.type === Fragment)) {
+    checkDepth(render, depth)
+    return { kind: 'fragment', children: normalizeChildren(Array.isArray(value) ? value : value.children, render, depth + 1, slot) }
+  }
+  if (!isVNode(value) || value.type === Text) {
+    checkDepth(render, slot ? depth + 1 : depth)
+    const text: WevuJsxIslandNode = { kind: 'text', text: String(isVNode(value) ? value.children ?? '' : value) }
+    return slot ? { kind: 'element', tag: 'text', props: { slot }, children: [text] } : text
+  }
+  let { type, props: rawProps } = value
+  if (type === 'component' && rawProps) {
+    const { is, ...rest } = rawProps
+    type = is
+    rawProps = rest
+  }
+  if (typeof type === 'function' || isPlainObject(type)) {
+    return renderComponent(type as IslandComponent, rawProps ?? {}, value.children, render, depth, slot)
+  }
+  if (typeof type !== 'string' || !type) {
+    return
+  }
+  checkDepth(render, depth)
+  const tag = type === 'div' ? 'view' : /^(?:span|h[1-6])$/.test(type) ? 'text' : hyphenate(type)
+  const props: Record<string, unknown> = {}
+  const events: Record<string, string> = Object.create(null)
+  let eventModes: WevuJsxIslandNode['eventModes']
+  const { handlers, islandId, adapters } = render
+  if (rawProps) {
+    for (const [name, raw] of Object.entries(rawProps)) {
+      if (name === 'key' || name === 'ref' || name === 'textContent' || raw === undefined) {
+        continue
+      }
+      const event = eventNameFromProp(name)
+      if (event) {
+        const handler = hostHandler(rawProps, name, event, raw)
+        if (handler) {
+          const id = events[event] ??= `${islandId}:${render.seed++}`
+          const previous = handlers[id]
+          handlers[id] = previous && previous !== handler ? eventHandler([previous, handler])! : handler
+          const mode = eventMode(name, raw, eventModes?.[event])
+          if (mode) {
+            eventModes ??= {}
+            eventModes[event] = mode
+          }
+        }
+      }
+      else if (name === 'class' || name === 'className') {
+        props.class = adapters.normalizeClass(raw)
+      }
+      else if (name === 'style') {
+        props.style = adapters.normalizeStyle(raw)
+      }
+      else if (typeof raw !== 'function') {
+        props[camelize(name)] = raw
+      }
+    }
+  }
+  if (slot) {
+    props.slot = slot
+  }
+  const node: WevuJsxIslandNode = {
     kind: 'element',
     tag,
     props,
     events,
-    children: normalizeChildren(value.children, target, islandId, seed, adapters),
+    children: normalizeChildren(value.children, render, depth + 1),
   }
+  if (eventModes) {
+    node.eventModes = eventModes
+  }
+  return node
 }
 
 export function normalizeJsxIsland(
@@ -349,11 +481,12 @@ export function normalizeJsxIsland(
       delete handlers[key]
     }
   }
-  return normalizeNode(value, this, islandId, { value: 0 }, adapters) ?? null
+  return normalizeNode(value, { handlers, islandId, seed: 0, adapters }, 1) ?? null
 }
 
 export function runJsxIslandHandler(target: any, event: any) {
-  const handlerId = event?.currentTarget?.dataset?.wvJsxHandler ?? event?.target?.dataset?.wvJsxHandler
+  const binding = handlerBinding(event?.currentTarget?.dataset) ?? handlerBinding(event?.target?.dataset)
+  const handlerId = resolveHandlerId(binding, event?.type)
   if (typeof handlerId !== 'string' || !handlerId) {
     return undefined
   }

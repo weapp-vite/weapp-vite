@@ -47,6 +47,8 @@ import {
 import { isLayoutSourcePath } from '../../plugins/utils/layoutSourcePath'
 import { readCompilerInput } from '../../plugins/utils/sourceSnapshot'
 import { isAppVueFile } from '../../plugins/vue/transform/appShell'
+import { collectJsxTemplateOwners } from '../../plugins/vue/transform/componentResolutionDependencies'
+import { isVueLikeFile } from '../../plugins/vue/transform/shared'
 import { changeFileExtension } from '../../utils/file'
 import { createHmrProfileEventId, recordHmrProfileDuration } from '../../utils/hmrProfile'
 import { resolveCompilerOutputExtensions } from '../../utils/outputExtensions'
@@ -684,7 +686,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
         ctx.runtimeState.build.hmr.dirtyEntrySet.add(entryId)
         ctx.runtimeState.build.hmr.dirtyEntryReasons.set(entryId, 'direct')
         ctx.runtimeState.build.hmr.loadedEntrySet.delete(entryId)
-        if (entryId.endsWith('.vue')) {
+        if (isVueLikeFile(entryId)) {
           ctx.runtimeState.build.hmr.dirtyVueEntryIds.add(entryId)
         }
       }
@@ -703,7 +705,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       ctx.runtimeState.build.hmr.dirtyEntrySet.add(entryId)
       ctx.runtimeState.build.hmr.dirtyEntryReasons.set(entryId, dirtyReason)
       ctx.runtimeState.build.hmr.loadedEntrySet.delete(entryId)
-      if (entryId.endsWith('.vue') && dirtyReason !== 'dependency') {
+      if (isVueLikeFile(entryId) && dirtyReason !== 'dependency') {
         ctx.runtimeState.build.hmr.dirtyVueEntryIds.add(entryId)
       }
       ctx.runtimeState.build.hmr.profile = {
@@ -847,10 +849,12 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
           for (const entryId of affectedForFile) {
             graphAffectedEntries.add(entryId)
           }
+          // 静态 JSX 展开的实际依赖也可能是 .ts 桶文件；不能只按事件文件的后缀判断。
+          collectJsxTemplateOwners(ctx.moduleGraphService, batchReason.file)?.forEach(entryId => scriptAffectedVueEntries.add(entryId))
           if (resolveSnapshotDirtyReason(batchReason) === 'metadata') {
             // 外部模板也会生成事件脚本，必须按编译依赖边同时失效 Vue 入口。
             for (const entryId of ctx.moduleGraphService.collectAffectedEntries(batchReason.file, 'script')) {
-              if (entryId.endsWith('.vue')) {
+              if (isVueLikeFile(entryId)) {
                 scriptAffectedVueEntries.add(entryId)
                 graphAffectedEntries.add(entryId)
               }

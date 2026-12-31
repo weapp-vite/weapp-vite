@@ -11,10 +11,9 @@ import type { WatchMap } from './watch'
 import {
   WEVU_HOOKS_KEY,
   WEVU_INLINE_HANDLER,
-  WEVU_INLINE_MAP_KEY,
   WEVU_IS_APP_INSTANCE_KEY,
 } from '@weapp-core/constants'
-import { requireRuntimeCapability } from '../capabilities'
+import { hasInlineEvents, requireRuntimeCapability } from '../capabilities'
 import { callHookList } from '../hooks'
 import { getCurrentMiniProgramGlobalObject, supportsCurrentMiniProgramRuntimeCapability } from '../platform'
 import { mountRuntimeInstance } from './runtimeInstance'
@@ -169,13 +168,7 @@ export function registerApp<D extends object, C extends ComputedDefinitions, M e
 
   appOptions.globalData = appOptions.globalData ?? {}
 
-  const methodRecord = (methods ?? {}) as Record<string, unknown>
-  const inlineMap = methodRecord[WEVU_INLINE_MAP_KEY]
-  const requiresInlineEvents = Object.prototype.hasOwnProperty.call(methodRecord, WEVU_INLINE_MAP_KEY)
-    && inlineMap
-    && typeof inlineMap === 'object'
-    && Object.keys(inlineMap).length > 0
-  if (!appOptions[WEVU_INLINE_HANDLER] && requiresInlineEvents) {
+  if (!appOptions[WEVU_INLINE_HANDLER] && hasInlineEvents(methods)) {
     appOptions[WEVU_INLINE_HANDLER] = requireRuntimeCapability(
       'inlineEvents',
       'registerApp(inline event metadata)',

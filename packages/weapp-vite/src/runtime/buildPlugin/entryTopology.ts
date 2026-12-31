@@ -1,6 +1,7 @@
 import type { MutableCompilerContext } from '../../context'
 import { normalizeSourceId } from '../../moduleGraph/traversal'
 import { getRecordedSfcBlockSource } from '../../plugins/utils/sfcTemplateDependencies'
+import { isVueLikeFile } from '../../plugins/vue/transform/shared'
 import { readVueLikeCompilerInput } from '../../plugins/vue/transform/sourceInput'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
 import { entryTopologySignature } from './entryTopologySignature'
@@ -78,7 +79,7 @@ export async function hasEntryTopologyChange(
     if (changesExternalVueBlock(ctx, normalizedFile)) {
       changed = true
     }
-    if (normalizedFile.endsWith('.vue') && ctx.configService) {
+    if (isVueLikeFile(normalizedFile) && ctx.configService) {
       const before = committed ? committed.get(normalizedFile) : getRecordedVueEntryTopologySignature(ctx.configService, normalizedFile)
       if (before !== undefined) {
         const after = deletedFiles?.has(normalizedFile)

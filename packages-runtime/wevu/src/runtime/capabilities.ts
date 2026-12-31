@@ -1,6 +1,8 @@
 import type { SetDataSchedulerOptions } from './app/setData/scheduler'
 import type { InlineExpressionMap } from './register/inline'
 import type { ComputedDefinitions, InternalRuntimeState, MethodDefinitions, RuntimeInstance, SetDataSnapshotOptions } from './types'
+import { WEVU_INLINE_MAP_KEY } from '@weapp-core/constants'
+import { hasOwn } from '../utils'
 
 export type { SetDataSchedulerOptions } from './app/setData/scheduler'
 
@@ -102,6 +104,15 @@ export interface RuntimeCapabilityRegistry {
   jsxIslands?: {
     attachMethods: (methods: Record<string, (...args: any[]) => any>) => void
   }
+}
+
+/** 只有本组件自有且非空的内联事件表才要求安装分派器。 */
+export function hasInlineEvents(methods: Record<string, unknown> | undefined) {
+  if (!methods || !hasOwn(methods, WEVU_INLINE_MAP_KEY)) {
+    return false
+  }
+  const map = methods[WEVU_INLINE_MAP_KEY]
+  return map != null && typeof map === 'object' && Object.keys(map).length > 0
 }
 
 const mutableRuntimeCapabilityRegistry: RuntimeCapabilityRegistry = {}

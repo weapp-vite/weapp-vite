@@ -1,5 +1,4 @@
 import type { ComponentPublicInstance, RelationType } from './types'
-import { dirname, join, normalize } from 'pathe'
 import { slugify } from '../../shared/slugify'
 
 function resolveComposedParent(node: Node): Node | undefined {
@@ -18,8 +17,18 @@ function resolveRelationTag(componentId: string, relationPath: string) {
   if (!relationPath.startsWith('.')) {
     return undefined
   }
-  const targetId = normalize(join(dirname(componentId), relationPath))
-  return slugify(targetId, 'wv-component')
+  // 与扫描器生成的组件 ID 一样使用项目相对路径，无需将文件系统路径库打进浏览器。
+  const parts = componentId.split('/')
+  parts.pop()
+  for (const segment of relationPath.split(/[/\\]/)) {
+    if (segment === '..') {
+      parts.pop()
+    }
+    else if (segment && segment !== '.') {
+      parts.push(segment)
+    }
+  }
+  return slugify(parts.join('/'), 'wv-component')
 }
 
 export function resolveRelationNodes(

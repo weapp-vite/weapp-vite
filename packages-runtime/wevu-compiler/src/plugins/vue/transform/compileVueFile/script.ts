@@ -18,6 +18,8 @@ import { composeSourceMaps } from '../../../../utils/sourcemap'
 import { createJsxDiagnostics, reportJsxDiagnostics } from '../../../jsx/compileJsx/diagnostics'
 import { prepareJsxScript } from '../../../jsx/compileJsx/script'
 import { compileJsxTemplateAndCollectComponents } from '../../../jsx/compileJsx/template'
+import { resolveJsxEntryTypes } from '../../../jsx/resolveJsxProps'
+import { createJsxTemplateRegistrationSignature } from '../../../jsx/templateRegistration'
 import { getMiniProgramTemplatePlatform } from '../../compiler/template'
 import { usesNativeDeclarationContext } from '../../compiler/template/nativeDeclaration'
 import { stripJsonMacroCallsFromCode } from '../jsonMacros'
@@ -53,6 +55,7 @@ export interface ScriptPhaseResult {
   diagnostics?: CompilerDiagnostic[]
   bindingManifest?: WevuBindingManifestV1
   inlineExpressions?: TemplateCompileResult['inlineExpressions']
+  jsx?: Pick<Awaited<ReturnType<typeof compileJsxTemplateAndCollectComponents>>, 'dependencies' | 'dynamicIslands'> & { signature: string }
   /** @internal */
   componentStyleOptions?: ComponentStyleOptions
   runtimeCapabilities?: WevuRuntimeCapabilityMetadata
@@ -339,9 +342,13 @@ export async function compileScriptPhase(
   if (scriptCode) {
     const scriptLang = descriptor.script?.lang ?? descriptor.scriptSetup?.lang
     const isJsxScript = scriptLang === 'jsx' || scriptLang === 'tsx'
-    let jsxTemplate: ReturnType<typeof compileJsxTemplateAndCollectComponents> | undefined
+    let jsxTemplate: Awaited<ReturnType<typeof compileJsxTemplateAndCollectComponents>> | undefined
     if (isJsxScript) {
-      jsxTemplate = compileJsxTemplateAndCollectComponents(scriptCode, filename, options)
+      const typed = resolveJsxEntryTypes(scriptCode, filename, options?.sourceMap !== false, options?.warn)
+      scriptCode = typed.code
+      scriptMap = composeSourceMaps(typed.map, scriptMap)
+      jsxTemplate = await compileJsxTemplateAndCollectComponents(scriptCode, filename, options)
+      Object.assign(autoUsingComponentsMap, jsxTemplate.registrations)
       const externalScriptBlock = descriptor.script?.src
         ? descriptor.script
         : descriptor.scriptSetup?.src
@@ -371,6 +378,7 @@ export async function compileScriptPhase(
         options?.sourceMap !== false,
         jsxTemplate.ast,
         reportJsxWarnings ? jsxTemplate.warnings : undefined,
+        options?.jsx?.componentEntry,
       )
       scriptCode = prepared.code
       scriptMap = composeSourceMaps(prepared.map, scriptMap)
@@ -430,7 +438,7 @@ export async function compileScriptPhase(
         : undefined,
       wevuDefaults: options?.wevuDefaults,
       classStyleRuntime: templateCompiled?.classStyleRuntime,
-      classStyleBindings: templateCompiled?.classStyleBindings,
+      classStyleBindings: jsxTemplate?.template ? jsxTemplate.classStyleBindings : templateCompiled?.classStyleBindings,
       templateRefs: templateCompiled?.templateRefs,
       layoutHosts: templateCompiled?.layoutHosts,
       inlineExpressions: effectiveInlineExpressions,
@@ -469,6 +477,13 @@ export async function compileScriptPhase(
       script: nativeResult?.code ?? transformed.code,
       scriptMap: composeSourceMaps(nativeResult?.map, composeSourceMaps(composeSourceMaps(transformed.map, jsxTransformed.map), scriptMap)),
       template: jsxTemplate?.template,
+      jsx: jsxTemplate?.template
+        ? {
+            signature: createJsxTemplateRegistrationSignature(jsxTemplate),
+            dependencies: jsxTemplate.dependencies,
+            dynamicIslands: jsxTemplate.dynamicIslands,
+          }
+        : undefined,
       diagnostics: jsxDiagnostics,
       bindingManifest,
       inlineExpressions: jsxTemplate?.inlineExpressions,

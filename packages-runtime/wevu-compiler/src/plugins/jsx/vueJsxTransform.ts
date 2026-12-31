@@ -20,8 +20,8 @@ export interface VueJsxTransformOptions {
 
 /** Wevu 没有 Vue DOM 的渲染上下文。只解包编译器生成的 withCtx，保留用户自己的导入和调用。 */
 function adaptOutput(code: string, filename: string, input: VueJsxInput, map: EncodedSourceMapLike | null) {
-  const { prefix, protectedNames, propNames, spreadChild } = input
-  if (!protectedNames.size && !propNames.size && !spreadChild && !code.includes('_withCtx') && !code.includes(`${prefix}Local.`)) {
+  const { prefix, protectedNames, propNames, spreadChild, dynamicModel } = input
+  if (!protectedNames.size && !propNames.size && !spreadChild && !dynamicModel && !code.includes('_withCtx') && !code.includes(`${prefix}Local.`)) {
     return { code, map }
   }
   const { program, errors } = parseSync(filename, code, { lang: 'ts', sourceType: 'module' })
@@ -80,6 +80,14 @@ function adaptOutput(code: string, filename: string, input: VueJsxInput, map: En
       }
       if (unwrapContext && node.callee.name === '_withCtx') {
         output.remove(node.callee.start, node.callee.end)
+      }
+      // rc.8 将动态模型修饰符输出为 key + 'modifiers'，与 Vue 的 keyModifiers 协议不符。
+      if (dynamicModel && node.callee.name === `${prefix}ModelKey`) {
+        output.remove(node.callee.start, node.callee.end)
+        if (parent?.type === 'BinaryExpression' && parent.operator === '+' && parent.left === node
+          && parent.right.type === 'Literal' && parent.right.value === 'modifiers') {
+          output.overwrite(parent.right.start, parent.right.end, '"Modifiers"')
+        }
       }
       // vuejs/vue-jsx#93 发布前，把显式标记的 spread 还原到上游生成的子节点数组中。
       if (spreadChild && node.callee.name === `${prefix}Spread`) {

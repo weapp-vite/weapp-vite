@@ -155,7 +155,7 @@ describe('compileJsx template helpers', { concurrent: false }, () => {
       }
     })
     const { compileJsxTemplateAndCollectComponents } = await import('./template')
-    const result = compileJsxTemplateAndCollectComponents(`
+    const result = await compileJsxTemplateAndCollectComponents(`
 import TButton from '@/components/TButton'
 export default {}
     `, '/project/src/pages/jsx/no-default.tsx')

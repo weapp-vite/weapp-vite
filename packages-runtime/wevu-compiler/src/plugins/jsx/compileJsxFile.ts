@@ -1,13 +1,14 @@
 import type { File } from '@weapp-vite/ast/babelTypes'
 import type { EncodedSourceMapLike } from '../../utils/sourcemap'
-import type { CompileVueFileOptions, ResolvedUsingComponentPath, VueTransformResult } from '../vue/transform/compileVueFile/types'
-import { removeExtensionDeep } from '@weapp-core/shared'
+import type { CompileVueFileOptions, VueTransformResult } from '../vue/transform/compileVueFile/types'
 import path from 'pathe'
 import { mayContainPageDeclaration, stripPageDeclaration } from '../../pageDeclaration'
 import { createWevuRuntimeCapabilityMetadataFromBindingManifest } from '../../runtimeCapabilities'
 import { composeSourceMaps } from '../../utils/sourcemap'
+import { hyphenate } from '../../utils/text'
 import { isAutoImportCandidateTag } from '../../utils/vueTemplateTags'
 import { getMiniProgramTemplatePlatform } from '../vue/compiler/template'
+import { remapJsxBindingManifestLocations } from '../vue/transform/compileVueFile/bindingManifestLocations'
 import { isNativeDomCompilation } from '../vue/transform/compileVueFile/nativeDom'
 import { applyCompilerTemplateWrappers, mergeCompilerLayoutUsingComponents } from '../vue/transform/compileVueFile/pageLayout'
 import { extractJsonMacroFromScriptSetupWithSourceMap, mayContainJsonMacro } from '../vue/transform/jsonMacros'
@@ -17,24 +18,11 @@ import { transformScript } from '../vue/transform/script'
 import { createJsxDiagnostics, reportJsxDiagnostics } from './compileJsx/diagnostics'
 import { prepareJsxScript } from './compileJsx/script'
 import { compileJsxTemplateAndCollectComponents } from './compileJsx/template'
+import { resolveJsxEntryTypes } from './resolveJsxProps'
 import { createJsxTemplateRegistrationSignature } from './templateRegistration'
 
 const LEADING_DOT_RE = /^\./
 const SETUP_CALL_RE = /\bsetup\s*\(/
-
-function normalizeUsingComponentFrom(value: ResolvedUsingComponentPath | undefined) {
-  if (!value) {
-    return undefined
-  }
-  return typeof value === 'string' ? value : value.from
-}
-
-function toMiniProgramComponentTag(name: string) {
-  return name
-    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
-    .toLowerCase()
-}
 
 /**
  * 编译 JSX/TSX 文件，输出 wevu 脚本与 WXML 模板。
@@ -48,12 +36,17 @@ export async function compileJsxFile(
     throw new Error('[wevu] native-dom 暂只支持带 template 的 Vue SFC，不支持 JSX/TSX 入口')
   }
   const sourceMaps = options?.sourceMap !== false
+  const originalSource = source
   let inputMap: EncodedSourceMapLike | null = null
   if (options?.isPage && mayContainPageDeclaration(source)) {
     const stripped = stripPageDeclaration(source, filename)
     source = stripped?.code ?? source
     inputMap = sourceMaps ? stripped?.map ?? null : null
   }
+  const typed = resolveJsxEntryTypes(source, filename, sourceMaps, options?.warn)
+  source = typed.code
+  inputMap = composeSourceMaps(typed.map, inputMap)
+  const templateMap = inputMap
   const jsonKind = options?.json?.kind
     ?? (options?.isApp ? 'app' : options?.isPage ? 'page' : 'component')
   const jsonDefaults = options?.json?.defaults?.[jsonKind]
@@ -91,43 +84,12 @@ export async function compileJsxFile(
     inlineExpressions,
     classStyleBindings,
     autoComponentContext,
+    registrations: autoUsingComponentsMap,
     dynamicIslands,
     dependencies,
-  } = compileJsxTemplateAndCollectComponents(source, filename, options, parsed)
-
-  const autoUsingComponentsMap: Record<string, string> = {}
-  const localComponentAliases = new Map<string, string>()
-  if (options?.autoUsingComponents?.resolveUsingComponentPath && autoComponentContext.templateTags.size > 0) {
-    for (const imported of autoComponentContext.importedComponents) {
-      if (!autoComponentContext.templateTags.has(imported.localName)) {
-        continue
-      }
-
-      let resolved = normalizeUsingComponentFrom(await options.autoUsingComponents.resolveUsingComponentPath(
-        imported.importSource,
-        filename,
-        {
-          localName: imported.localName,
-          importedName: imported.importedName,
-          kind: imported.kind,
-        },
-      ))
-
-      if (!resolved && imported.importSource.startsWith('/')) {
-        resolved = removeExtensionDeep(imported.importSource)
-      }
-      if (!resolved) {
-        continue
-      }
-
-      const componentName = imported.importSource.startsWith('.') || imported.importSource.startsWith('/')
-        ? toMiniProgramComponentTag(imported.localName)
-        : imported.localName
-      autoUsingComponentsMap[componentName] = resolved
-      if (componentName !== imported.localName) {
-        localComponentAliases.set(imported.localName, componentName)
-      }
-    }
+  } = await compileJsxTemplateAndCollectComponents(source, filename, options, parsed)
+  if (templateMap) {
+    remapJsxBindingManifestLocations(bindingManifest, templateMap, originalSource, undefined, warningDiagnostics.values())
   }
 
   const autoImportTagsMap: Record<string, string> = {}
@@ -150,18 +112,11 @@ export async function compileJsxFile(
       }
 
       const resolvedName = resolved.name || tag
-      autoImportTagsMap[localComponentAliases.get(resolvedName) ?? resolvedName] = resolved.from
+      autoImportTagsMap[hyphenate(resolvedName)] = resolved.from
     }
   }
 
   let compiledTemplateStr = rawTemplate
-  for (const [from, to] of localComponentAliases) {
-    if (compiledTemplateStr) {
-      compiledTemplateStr = compiledTemplateStr
-        .replaceAll(`<${from}`, `<${to}`)
-        .replaceAll(`</${from}>`, `</${to}>`)
-    }
-  }
   if (compiledTemplateStr && (options?.pageLayout || options?.appShell)) {
     compiledTemplateStr = applyCompilerTemplateWrappers({
       template: compiledTemplateStr,
@@ -171,7 +126,7 @@ export async function compileJsxFile(
       appShell: options?.appShell,
     })
   }
-  const prepared = prepareJsxScript(scriptSource, filename, dynamicIslands, sourceMaps, scriptSource === source ? ast : undefined, templateWarnings)
+  const prepared = prepareJsxScript(scriptSource, filename, dynamicIslands, sourceMaps, scriptSource === source ? ast : undefined, templateWarnings, options?.jsx?.componentEntry)
   inputMap = composeSourceMaps(prepared.map, inputMap)
   // Oxc 原生绑定仅在 JSX 路径加载，普通 Vue 脚本不应触发它。
   const { transformVueJsxScript } = await import('./vueJsxTransform')

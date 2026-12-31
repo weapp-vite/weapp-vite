@@ -7,6 +7,7 @@ export interface VueCompilationCacheEntry {
   source?: string
   isPage: boolean
   autoRoutesSignature?: string
+  jsxComponentEntry?: boolean
   refreshToken?: number
   styleIndependentSignature?: string
   pageLayoutSignature?: string

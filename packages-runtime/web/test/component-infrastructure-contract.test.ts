@@ -186,6 +186,7 @@ describe('component infrastructure contracts', () => {
       getRootNode: () => shadowRoot,
     } as unknown as ComponentPublicInstance
     expect(resolveRelationNodes(detached, 'components/child/index', '../parent/index', 'ancestor')).toEqual([host])
+    expect(resolveRelationNodes(detached, 'components/child/index', '..\\parent\\./parts/../index', 'ancestor')).toEqual([host])
 
     const orphan = document.createElement('div') as unknown as ComponentPublicInstance
     expect(resolveRelationNodes(orphan, 'components/child/index', '../parent/index', 'ancestor')).toEqual([])

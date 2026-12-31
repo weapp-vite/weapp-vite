@@ -69,6 +69,16 @@ describe(`wevu JSX/TSX runtime [${runtimeProvider}]`, { concurrent: false }, () 
 
     const vueTsxPage = await launchPage('/pages/vue-tsx/index', '#vue-tsx-state')
     await dom.check('vue-tsx:initial', miniProgram!, vueTsxPage)
+    const input = await vueTsxPage.$('#vue-tsx-amount', { fallback: false })
+    await input!.input(' 042 ')
+    await waitForData(vueTsxPage, 'amount', 42)
+    await dom.check('vue-tsx:input', miniProgram!, vueTsxPage)
+    await input!.trigger('confirm', { value: '42' })
+    await waitForData(vueTsxPage, 'action', 'confirm')
+    await dom.check('vue-tsx:confirm', miniProgram!, vueTsxPage)
+    await (await vueTsxPage.$('#vue-tsx-set', { fallback: false }))!.tap()
+    await waitForData(vueTsxPage, 'amount', 7)
+    await dom.check('vue-tsx:dynamic-model', miniProgram!, vueTsxPage)
     expect(await vueTsxPage.callMethodWithOptions('runE2E', { routeOnly: true })).toEqual({
       initial: true,
       next: false,
@@ -102,6 +112,9 @@ describe(`wevu JSX/TSX runtime [${runtimeProvider}]`, { concurrent: false }, () 
     await (await page.$('#tsx-island-button', { fallback: false }))!.tap()
     await waitForData(page, 'islandCount', 2)
     await dom.check('island:slot-tapped', miniProgram!, page)
+    await page.callMethodWithOptions('updateCardTitle', { routeOnly: true })
+    await waitForData(page, 'cardTitle', 'updated')
+    await dom.check('island:named-model', miniProgram!, page)
     expect(runtimeErrors?.getSince(marker)).toEqual([])
   })
 

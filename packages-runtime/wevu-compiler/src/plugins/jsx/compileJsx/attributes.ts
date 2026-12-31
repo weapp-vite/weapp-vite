@@ -66,7 +66,7 @@ function resolveMappedEventName(rawName: string, context: JsxCompileContext, isC
   return resolveEvent(rawName.slice('on'.length))
 }
 
-function toEventBindingName(rawName: string, context: JsxCompileContext, isComponent: boolean, tagName?: string) {
+export function toEventBindingName(rawName: string, context: JsxCompileContext, isComponent: boolean, tagName?: string) {
   const eventName = resolveMappedEventName(rawName, context, isComponent)
   if (ON_EVENT_RE.test(rawName) && !isComponent) {
     const sourceEventName = lowerFirstEventName(rawName.slice('on'.length))

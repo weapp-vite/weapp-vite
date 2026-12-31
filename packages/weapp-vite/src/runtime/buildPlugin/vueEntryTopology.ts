@@ -59,7 +59,7 @@ function dynamicComponents(ast: unknown, expressions: string[], names: Set<strin
   }
 }
 
-/** 输入已完成平台条件预处理；仅分析当前 SFC，不读取磁盘、解析闭包或执行宏。 */
+/** 输入已完成平台条件预处理；只比较组件引用与配置，不把 JSX 文本或方法实现当作入口结构。 */
 export function resolveVueEntryTopologySignature(configService: CompilerContext['configService'], filename: string, preparedSource: string): string {
   const file = normalizeFsResolvedId(filename)
   const state = stateFor(configService)
@@ -71,22 +71,31 @@ export function resolveVueEntryTopologySignature(configService: CompilerContext[
   let externalSources: readonly string[] = []
   let signature: string
   try {
-    // Vue 自身按源码和解析选项缓存 descriptor，同一输入的编译与扫描可复用它。
-    const { descriptor, errors } = parse(preparedSource, { filename: file, templateParseOptions: { prefixIdentifiers: false } })
-    const sources = [descriptor.template?.src, descriptor.script?.src, descriptor.scriptSetup?.src, ...descriptor.customBlocks.filter(block => block.type === 'json').map(block => block.src)]
-    externalSources = sources.slice(0, 3).filter((source): source is string => typeof source === 'string' && Boolean(source))
-    externalBlocks = sources.some(Boolean)
-    if (errors.length) {
-      throw errors[0]
+    let projection: string
+    if (/\.[jt]sx$/.test(file)) {
+      const names = new Set<string>()
+      const script = collectVueScriptTopology([preparedSource], names, [], true)
+      projection = JSON.stringify({ components: [...names].sort(), ...script })
     }
-    const template = descriptor.template?.content ?? ''
-    const names = collectVueTemplateComponentNames(template, file)
-    const expressions: string[] = []
-    dynamicComponents(descriptor.template?.ast, expressions, names)
-    const scripts = [descriptor.script?.content ?? '', descriptor.scriptSetup?.content ?? '']
-    const script = collectVueScriptTopology(scripts, names, expressions)
-    const configuration = descriptor.customBlocks.filter(block => block.type === 'json').map(block => entryTopologySignature(parseJson(block.content, undefined, true)))
-    const projection = JSON.stringify({ components: [...names].sort(), sources, configuration, ...script })
+    else {
+      // Vue 自身按源码和解析选项缓存 descriptor，同一输入的编译与扫描可复用它。
+      const { descriptor, errors } = parse(preparedSource, { filename: file, templateParseOptions: { prefixIdentifiers: false } })
+      const sources = [descriptor.template?.src, descriptor.script?.src, descriptor.scriptSetup?.src, ...descriptor.customBlocks.filter(block => block.type === 'json').map(block => block.src)]
+      externalSources = sources.slice(0, 3).filter((source): source is string => typeof source === 'string' && Boolean(source))
+      externalBlocks = sources.some(Boolean)
+      if (errors.length) {
+        throw errors[0]
+      }
+      const template = descriptor.template?.content ?? ''
+      const names = collectVueTemplateComponentNames(template, file)
+      const expressions: string[] = []
+      dynamicComponents(descriptor.template?.ast, expressions, names)
+      const scripts = [descriptor.script?.content ?? '', descriptor.scriptSetup?.content ?? '']
+      const hasJsx = [descriptor.script, descriptor.scriptSetup].some(block => block?.lang === 'jsx' || block?.lang === 'tsx')
+      const script = collectVueScriptTopology(scripts, names, expressions, hasJsx)
+      const configuration = descriptor.customBlocks.filter(block => block.type === 'json').map(block => entryTopologySignature(parseJson(block.content, undefined, true)))
+      projection = JSON.stringify({ components: [...names].sort(), sources, configuration, ...script })
+    }
     signature = `topology:${createHash('sha256').update(projection).digest('hex')}`
   }
   catch {
