@@ -54,6 +54,7 @@ import { createHmrProfileEventId, recordHmrProfileDuration } from '../../utils/h
 import { resolveCompilerOutputExtensions } from '../../utils/outputExtensions'
 import { isPathInside } from '../../utils/path'
 import { syncProjectConfigToOutput } from '../../utils/projectConfig'
+import { withRealpathScope } from '../../utils/realpathScope'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
 import { isWxmlDependency } from '../../wxml/processing/dependencies'
 import { ownsAutoRoutesTopologyChange, subscribeAutoRoutesTopology } from '../autoRoutesPlugin/topology'
@@ -840,27 +841,30 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
         const graphAffectedEntries = new Set<string>()
         const graphAffectedEntriesByFile = new Map<string, Set<string>>()
         const scriptAffectedVueEntries = new Set<string>()
-        for (const batchReason of batchReasons) {
-          if (!batchReason.file) {
-            continue
-          }
-          const affectedForFile = ctx.moduleGraphService.collectAffectedEntries(batchReason.file)
-          graphAffectedEntriesByFile.set(normalizeFsResolvedId(batchReason.file), affectedForFile)
-          for (const entryId of affectedForFile) {
-            graphAffectedEntries.add(entryId)
-          }
-          // 静态 JSX 展开的实际依赖也可能是 .ts 桶文件；不能只按事件文件的后缀判断。
-          collectJsxTemplateOwners(ctx.moduleGraphService, batchReason.file)?.forEach(entryId => scriptAffectedVueEntries.add(entryId))
-          if (resolveSnapshotDirtyReason(batchReason) === 'metadata') {
-            // 外部模板也会生成事件脚本，必须按编译依赖边同时失效 Vue 入口。
-            for (const entryId of ctx.moduleGraphService.collectAffectedEntries(batchReason.file, 'script')) {
-              if (isVueLikeFile(entryId)) {
-                scriptAffectedVueEntries.add(entryId)
-                graphAffectedEntries.add(entryId)
+        // 同批文件会反复遍历同一张图。只在同步查询期间复用成功的真实路径，不跨越源码刷新。
+        withRealpathScope(() => {
+          for (const batchReason of batchReasons) {
+            if (!batchReason.file) {
+              continue
+            }
+            const affectedForFile = ctx.moduleGraphService.collectAffectedEntries(batchReason.file)
+            graphAffectedEntriesByFile.set(normalizeFsResolvedId(batchReason.file), affectedForFile)
+            for (const entryId of affectedForFile) {
+              graphAffectedEntries.add(entryId)
+            }
+            // 静态 JSX 展开的实际依赖也可能是 .ts 桶文件；不能只按事件文件的后缀判断。
+            collectJsxTemplateOwners(ctx.moduleGraphService, batchReason.file)?.forEach(entryId => scriptAffectedVueEntries.add(entryId))
+            if (resolveSnapshotDirtyReason(batchReason) === 'metadata') {
+              // 外部模板也会生成事件脚本，必须按编译依赖边同时失效 Vue 入口。
+              for (const entryId of ctx.moduleGraphService.collectAffectedEntries(batchReason.file, 'script')) {
+                if (isVueLikeFile(entryId)) {
+                  scriptAffectedVueEntries.add(entryId)
+                  graphAffectedEntries.add(entryId)
+                }
               }
             }
           }
-        }
+        })
         debug?.(`[module-graph-provider] affected=${graphAffectedEntries.size} files=${batchReasons.length}`)
         recordHmrProfileDuration(ctx.runtimeState.build.hmr.profile, 'snapshotResolveMs', performance.now() - snapshotResolveStartedAt)
         const snapshotBuildStartedAt = performance.now()

@@ -25,6 +25,8 @@ import { createLogicalEntryLoadHook, createLogicalEntryResolveHook } from './log
 import { createTransformHook } from './transform'
 import { createBuildStartHook, createWatchChangeHook } from './watch'
 
+// 侧车参数名允许 URL 编码，带查询串的请求必须交给协议解析器判断。
+const CORE_RESOLVE_FILTER_RE = /^(?:virtual:weapp-vite-|weapp-vite:|@wevu\/web-apis\/runtime$)|\?/
 const CORE_TRANSFORM_FILTER_RE = /\.(?:[cm]?[jt]sx?|vue)(?:\?.*)?$/
 
 export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
@@ -117,34 +119,37 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
       order: 'post',
       handler: createOptionsHook(state),
     },
-    async resolveId(id, importer) {
-      if (nativeWebRuntimeInject && id === '@wevu/web-apis/runtime') {
-        // 捕获打包器解析出的实现包根，让 matcher 与模块图用同一解析基准；
-        // alias/自定义 resolver 下 Node 解析会分叉，导致 shim 分组静默漏收实现模块。
-        try {
-          const resolved = await this.resolve(id, importer, { skipSelf: true })
-          if (resolved?.id) {
-            nativeWebApisImplementationRoot = nativeWebApisImplementationRootFromEntry(resolved.id)
+    resolveId: {
+      filter: { id: CORE_RESOLVE_FILTER_RE },
+      async handler(id, importer) {
+        if (nativeWebRuntimeInject && id === '@wevu/web-apis/runtime') {
+          // 捕获打包器解析出的实现包根，让 matcher 与模块图用同一解析基准；
+          // alias/自定义 resolver 下 Node 解析会分叉，导致 shim 分组静默漏收实现模块。
+          try {
+            const resolved = await this.resolve(id, importer, { skipSelf: true })
+            if (resolved?.id) {
+              nativeWebApisImplementationRoot = nativeWebApisImplementationRootFromEntry(resolved.id)
+            }
+          }
+          catch {
+            // 解析失败保留 Node fallback，不阻断构建。
           }
         }
-        catch {
-          // 解析失败保留 Node fallback，不阻断构建。
+        if (nativeWebRuntimeInject && (
+          id === WEB_RUNTIME_INJECT_VIRTUAL_ID
+          || id === WEB_RUNTIME_INJECT_RESOLVED_ID
+          || id.startsWith(WEB_RUNTIME_GLOBAL_VIRTUAL_PREFIX)
+          || id.startsWith(WEB_RUNTIME_GLOBAL_RESOLVED_PREFIX)
+        )) {
+          let resolvedId = WEB_RUNTIME_INJECT_RESOLVED_ID
+          if (id.startsWith(WEB_RUNTIME_GLOBAL_VIRTUAL_PREFIX) || id.startsWith(WEB_RUNTIME_GLOBAL_RESOLVED_PREFIX)) {
+            const target = resolveWebRuntimeGlobalTarget(id) ?? id.slice(WEB_RUNTIME_GLOBAL_VIRTUAL_PREFIX.length)
+            resolvedId = getWebRuntimeGlobalResolvedId(target)
+          }
+          return { id: resolvedId, moduleSideEffects: true }
         }
-      }
-      if (nativeWebRuntimeInject && (
-        id === WEB_RUNTIME_INJECT_VIRTUAL_ID
-        || id === WEB_RUNTIME_INJECT_RESOLVED_ID
-        || id.startsWith(WEB_RUNTIME_GLOBAL_VIRTUAL_PREFIX)
-        || id.startsWith(WEB_RUNTIME_GLOBAL_RESOLVED_PREFIX)
-      )) {
-        let resolvedId = WEB_RUNTIME_INJECT_RESOLVED_ID
-        if (id.startsWith(WEB_RUNTIME_GLOBAL_VIRTUAL_PREFIX) || id.startsWith(WEB_RUNTIME_GLOBAL_RESOLVED_PREFIX)) {
-          const target = resolveWebRuntimeGlobalTarget(id) ?? id.slice(WEB_RUNTIME_GLOBAL_VIRTUAL_PREFIX.length)
-          resolvedId = getWebRuntimeGlobalResolvedId(target)
-        }
-        return { id: resolvedId, moduleSideEffects: true }
-      }
-      return resolveLogicalEntry.call(this, id, importer)
+        return resolveLogicalEntry.call(this, id, importer)
+      },
     },
     async load(id) {
       state.ctx.moduleGraphService.bindPluginContext(state, this)

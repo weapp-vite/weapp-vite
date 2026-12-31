@@ -3,6 +3,7 @@ import { normalizeSourceId } from '../../moduleGraph/traversal'
 import { getRecordedSfcBlockSource } from '../../plugins/utils/sfcTemplateDependencies'
 import { isVueLikeFile } from '../../plugins/vue/transform/shared'
 import { readVueLikeCompilerInput } from '../../plugins/vue/transform/sourceInput'
+import { withRealpathScope } from '../../utils/realpathScope'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
 import { entryTopologySignature } from './entryTopologySignature'
 import { getRecordedVueEntryExternalBlockSources, getRecordedVueEntryTopologySignature, resolveVueEntryTopologySignature } from './vueEntryTopology'
@@ -49,13 +50,15 @@ function changesExternalVueBlock(ctx: MutableCompilerContext, file: string) {
     return false
   }
   const owners = new Set([...graph.collectAffectedEntries(file, 'script'), ...graph.collectAffectedEntries(file, 'template')])
-  const changedSource = normalizeSourceId(file)
+  const registered = ctx.runtimeState?.build.hmr.resolvedEntryMap
+  let changedSource: string | undefined
   for (const owner of owners) {
-    const registered = ctx.runtimeState?.build.hmr.resolvedEntryMap
-    if (registered && !registered.has(normalizeSourceId(owner))) {
+    const sources = getRecordedVueEntryExternalBlockSources(ctx.configService, owner)
+    if (!sources.length || (registered && !registered.has(normalizeSourceId(owner)))) {
       continue
     }
-    for (const source of getRecordedVueEntryExternalBlockSources(ctx.configService, owner)) {
+    changedSource ??= normalizeSourceId(file)
+    for (const source of sources) {
       const resolved = getRecordedSfcBlockSource(ctx.configService, source, owner)
       // 两次 snapshot 之间没有活动 hook；未知或被删除的输入均不能借旧 resolver 猜测稳定。
       if (!resolved || normalizeSourceId(resolved) === changedSource) {
@@ -76,9 +79,7 @@ export async function hasEntryTopologyChange(
   let changed = false
   for (const file of files) {
     const normalizedFile = normalizeFsResolvedId(file)
-    if (changesExternalVueBlock(ctx, normalizedFile)) {
-      changed = true
-    }
+    changed ||= withRealpathScope(() => changesExternalVueBlock(ctx, normalizedFile))
     if (isVueLikeFile(normalizedFile) && ctx.configService) {
       const before = committed ? committed.get(normalizedFile) : getRecordedVueEntryTopologySignature(ctx.configService, normalizedFile)
       if (before !== undefined) {
