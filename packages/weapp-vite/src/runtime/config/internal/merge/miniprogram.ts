@@ -13,6 +13,7 @@ import { defaultExcluded } from '../../../../defaults'
 import { applyWeappViteHostMeta } from '../../../../pluginHost'
 import { resolveBuildScope } from '../../../buildScope'
 import { resolveNpmBuildCandidateDependenciesSync } from '../../../npmPlugin/service'
+import { withNpmPackageFacts } from '../../../npmPlugin/service/dependencies'
 import { resolveBuiltinPackageAliases } from '../../../packageAliases'
 import { normalizePreserveModulesRolldownOptions } from '../../../preserveModules'
 import { assertDevOutputDirectory, resolvePollingWatchOptions } from '../../../watch/options'
@@ -270,7 +271,7 @@ export function resolveMiniprogramWatchInclude(options: {
   })
 }
 
-export function mergeMiniprogram(options: MergeMiniprogramOptions, ...configs: Partial<InlineConfig | undefined>[]) {
+function mergeWithPackageFacts(options: MergeMiniprogramOptions, ...configs: Partial<InlineConfig | undefined>[]) {
   const {
     ctx,
     subPackageMeta,
@@ -468,4 +469,8 @@ export function mergeMiniprogram(options: MergeMiniprogramOptions, ...configs: P
   })
 
   return inlineConfig
+}
+
+export function mergeMiniprogram(options: MergeMiniprogramOptions, ...configs: Partial<InlineConfig | undefined>[]) {
+  return withNpmPackageFacts(() => mergeWithPackageFacts(options, ...configs))
 }
