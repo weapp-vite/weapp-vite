@@ -11,7 +11,7 @@ import { isNativePrContext, isNativeValidationContext, resolveNativeRefreshConte
 import { readNativeSnapshotFiles, resolveMergeGroupContext, resolveNativeSnapshotContext } from './native-pr-snapshot.mjs'
 import { readNativePrWorkload, selectNativePrWorkload } from './native-pr-workload.mjs'
 import { deferredProfiles, resolvePrCheckPolicy } from './pr-check-policy.mjs'
-import { matchesFilters, profilePaths, resolveJobScopes } from './pr-context.mjs'
+import { matchesFilters, profilePaths, resolveChangedProjects, resolveJobScopes } from './pr-context.mjs'
 import { samePullIdentity } from './pr-target-identity.mjs'
 
 /** 原生 PR 运行绑定触发事件中的提交，审批等待不能把旧运行改测新提交。 */
@@ -71,6 +71,10 @@ export async function resolveNativePrContext({ repository, runId, runAttempt = 1
   if (fallbackProfile && selection.selectionSources[fallbackProfile] === 'path') {
     selection.selectionSources[fallbackProfile] = 'fallback'
   }
+  // 合并队列沿用完整兼容性检查，只有普通 PR 或显式 PR 刷新才按项目缩小 Web 矩阵。
+  const changedProjects = context.isPr
+    ? resolveChangedProjects(files, truncated || Boolean(fallbackProfile) || approvedWorkload)
+    : null
   let current
   if (isNativePrContext(context)) {
     current = await get(`/pulls/${context.prNumber}`)
@@ -90,6 +94,7 @@ export async function resolveNativePrContext({ repository, runId, runAttempt = 1
     author,
     ...selection,
     scopes,
+    changedProjects,
     deferredJobs: deferredProfiles(profiles),
     macosRequired,
     macosExecution: context.event === 'merge_group' ? 'matrix' : 'direct-smoke',

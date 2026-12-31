@@ -1,6 +1,7 @@
 import type { Dirent } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
+import process from 'node:process'
 import { isExcludedE2EProject } from './e2eProjectScope'
 
 export type WebProjectExpectation = 'runtime' | 'shell' | 'startup-error'
@@ -84,3 +85,33 @@ export async function discoverWebProjects(root = path.resolve(import.meta.dirnam
 }
 
 export const webProjectExpectationOverrides = EXPECTATION_OVERRIDES
+
+/**
+ * 解析冻结 PR 上下文中可缩小的受影响项目；缺失、非法或共享变更返回 null 以保留完整矩阵。
+ */
+export function parseChangedProjects(raw: string | undefined = process.env.PR_CHANGED_PROJECTS): string[] | null {
+  if (!raw) {
+    return null
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed) || parsed.length === 0 || parsed.some(item => typeof item !== 'string' || !item)) {
+      return null
+    }
+    return [...new Set(parsed)].sort()
+  }
+  catch {
+    return null
+  }
+}
+
+/**
+ * 只选择冻结变更命中的项目；无法缩小范围时运行完整项目矩阵。
+ */
+export function selectWebProjectsForChangeScope<T extends Pick<WebProject, 'relativeRoot'>>(projects: readonly T[], changedProjects: readonly string[] | null | undefined): T[] {
+  if (!changedProjects?.length) {
+    return [...projects]
+  }
+  const selected = new Set(changedProjects)
+  return projects.filter(project => selected.has(project.relativeRoot))
+}

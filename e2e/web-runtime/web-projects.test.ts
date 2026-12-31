@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { execa } from 'execa'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { discoverWebProjects } from '../../scripts/web-project-matrix'
+import { discoverWebProjects, parseChangedProjects, selectWebProjectsForChangeScope } from '../../scripts/web-project-matrix'
 import { createWebDevServerEnv, resolveWebDevServerUrl } from '../utils/webDevServer'
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
@@ -198,8 +198,11 @@ async function assertProjectRuntimeContract(page: Page, relativeRoot: string) {
 }
 
 describeWeb('workspace Web project matrix', { concurrent: false }, async () => {
-  const projects = (await discoverWebProjects(ROOT))
-    .filter(project => !DEDICATED_WEB_PROJECTS.has(project.relativeRoot))
+  const projects = selectWebProjectsForChangeScope(
+    (await discoverWebProjects(ROOT))
+      .filter(project => !DEDICATED_WEB_PROJECTS.has(project.relativeRoot)),
+    parseChangedProjects(),
+  )
   let browser: Browser | undefined
   let server: Subprocess | undefined
 
