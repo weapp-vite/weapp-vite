@@ -1,7 +1,7 @@
 import type { HostEventHandler, HostProps, MiniProgramEventLike, MiniProgramPageAdapter, SerializedHostNode } from './types'
 import { WEAPP_REACT_BUBBLE_EVENT_METHOD_NAME, WEAPP_REACT_CAPTURE_EVENT_METHOD_NAME } from '@weapp-core/constants'
 import { createElement, startTransition, useState } from 'react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Button, createNativeComponent, Slot, Text, View } from './components'
 import { createReactMiniProgramRoot } from './renderer'
 
@@ -477,6 +477,33 @@ describe('react runtime spike renderer', () => {
     })
   })
 
+  it('keeps static text bindings updating when the text becomes empty and back', async () => {
+    const calls: Array<Record<string, unknown>> = []
+    let setText!: (text: string) => void
+    function Message() {
+      const [text, update] = useState('')
+      setText = update
+      return createElement('text', { __bindingFields: 'text', __slot: 's0' } satisfies HostProps, text)
+    }
+    const root = createReactMiniProgramRoot({
+      setData(payload) {
+        calls.push(payload)
+      },
+    }, { renderMode: 'static-bindings' })
+    root.render(<Message />)
+
+    setText('ready')
+    await vi.waitFor(() => expect(calls).toHaveLength(2))
+    setText('')
+    await vi.waitFor(() => expect(calls).toHaveLength(3))
+
+    expect(calls).toEqual([
+      { slots: { s0: { text: '' } } },
+      { 'slots.s0.text': 'ready' },
+      { 'slots.s0.text': '' },
+    ])
+  })
+
   it('rejects runtime structure changes in static template mode', () => {
     function Conditional() {
       const [visible, setVisible] = useState(true)
@@ -501,5 +528,32 @@ describe('react runtime spike renderer', () => {
       },
       type: 'tap',
     })).toThrow('需要切换 dynamic island fallback')
+  })
+
+  it('reports static structure changes from updates outside native events', async () => {
+    let hide!: () => void
+    function Conditional() {
+      const [visible, setVisible] = useState(true)
+      hide = () => setVisible(false)
+      return createElement('view', { __slot: 's0' } satisfies HostProps, visible
+        ? createElement('text', { __slot: 's1' } satisfies HostProps, 'visible')
+        : null)
+    }
+    const root = createReactMiniProgramRoot({ setData() {} }, { renderMode: 'static-bindings' })
+    root.render(<Conditional />)
+
+    const listeners = process.listeners('unhandledRejection')
+    process.removeAllListeners('unhandledRejection')
+    const onRejection = vi.fn()
+    process.on('unhandledRejection', onRejection)
+    try {
+      hide()
+      await vi.waitFor(() => expect(onRejection).toHaveBeenCalledOnce())
+    }
+    finally {
+      process.off('unhandledRejection', onRejection)
+      listeners.forEach(listener => process.on('unhandledRejection', listener))
+    }
+    expect(onRejection.mock.calls[0]![0]).toMatchObject({ message: expect.stringContaining('需要切换 dynamic island fallback') })
   })
 })
