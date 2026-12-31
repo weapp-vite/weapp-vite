@@ -153,16 +153,29 @@ describe('release recovery native artifacts', () => {
 
     await rm(path.join(downloadRoot, 'packages/ast-native'), { recursive: true })
     await cp(path.join(sourceRoot, lastBinary), path.join(downloadRoot, lastBinary))
-    const firstReceipt = path.join(downloadRoot, first.packageDirectory, 'repoctl-native-artifact.json')
-    const savedReceipt = path.join(temporaryRoot, 'saved-receipt.json')
-    await cp(firstReceipt, savedReceipt)
-    await rm(firstReceipt)
-    await symlink(savedReceipt, firstReceipt)
-    await expect(restoreNativeArtifacts(args)).rejects.toThrow(/regular file/)
-    await expect(readFile(binary)).rejects.toMatchObject({ code: 'ENOENT' })
-
-    await rm(firstReceipt)
-    await cp(savedReceipt, firstReceipt)
+    const firstPackage = path.join(downloadRoot, first.packageDirectory)
+    const savedPackage = path.join(temporaryRoot, 'saved-package')
+    if (process.platform === 'win32') {
+      // Windows 普通用户无法创建文件符号链接，使用目录 junction 覆盖同一 symlink 拒绝路径。
+      await cp(firstPackage, savedPackage, { recursive: true })
+      await rm(firstPackage, { recursive: true })
+      await symlink(savedPackage, firstPackage, 'junction')
+      await expect(restoreNativeArtifacts(args)).rejects.toThrow(/real directory/)
+      await expect(readFile(binary)).rejects.toMatchObject({ code: 'ENOENT' })
+      await rm(firstPackage, { recursive: true })
+      await cp(savedPackage, firstPackage, { recursive: true })
+    }
+    else {
+      const firstReceipt = path.join(firstPackage, 'repoctl-native-artifact.json')
+      const savedReceipt = path.join(temporaryRoot, 'saved-receipt.json')
+      await cp(firstReceipt, savedReceipt)
+      await rm(firstReceipt)
+      await symlink(savedReceipt, firstReceipt)
+      await expect(restoreNativeArtifacts(args)).rejects.toThrow(/regular file/)
+      await expect(readFile(binary)).rejects.toMatchObject({ code: 'ENOENT' })
+      await rm(firstReceipt)
+      await cp(savedReceipt, firstReceipt)
+    }
     await writeFile(path.join(downloadRoot, first.packageDirectory, 'unexpected.js'), 'unexpected')
     await restoreNativeArtifacts(args)
     await expect(readFile(binary, 'utf8')).resolves.toBe(`fixture native binary for ${first.id}`)

@@ -30,7 +30,58 @@ export async function loadMachine(model) {
   const actions = new Map()
   const properties = []
   const targets = new Set()
+  const actionTags = new Map()
+  const propertyTags = new Map()
+  const ignoredStatements = []
   for (const node of file.statements) {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text === 'tla') {
+      ignoredStatements.push(node)
+      continue
+    }
+    if (!ts.isExpressionStatement(node) || !ts.isCallExpression(node.expression)) {
+      continue
+    }
+    const { expression, arguments: args } = node.expression
+    if (!ts.isPropertyAccessExpression(expression) || !ts.isIdentifier(expression.expression) || expression.expression.text !== 'TLA') {
+      continue
+    }
+    const operator = expression.name.text
+    if (operator === 'fair' || operator === 'strongFair') {
+      for (const argument of args) {
+        if (!ts.isIdentifier(argument)) {
+          throw new Error(`${model}: TLA.${operator} 只支持具名模型动作`)
+        }
+        const tags = actionTags.get(argument.text) ?? []
+        tags.push(`@${operator}`)
+        actionTags.set(argument.text, tags)
+      }
+    }
+    else if (operator === 'always') {
+      const callback = args[0]
+      const body = callback && ts.isArrowFunction(callback) ? callback.body : undefined
+      const call = body && ts.isCallExpression(body) ? body : undefined
+      if (!call || !ts.isIdentifier(call.expression)) {
+        throw new Error(`${model}: TLA.always 的模型回放只支持委托给具名模型性质`)
+      }
+      const tags = propertyTags.get(call.expression.text) ?? []
+      tags.push('@always')
+      propertyTags.set(call.expression.text, tags)
+    }
+    else if (operator === 'leadsTo') {
+      const [cause, target] = args
+      if (!cause || !target || !ts.isIdentifier(cause) || !ts.isIdentifier(target)) {
+        throw new Error(`${model}: TLA.leadsTo 只支持具名模型性质`)
+      }
+      const tags = propertyTags.get(cause.text) ?? []
+      tags.push(`@leadsTo ${target.text}`)
+      propertyTags.set(cause.text, tags)
+    }
+    ignoredStatements.push(node)
+  }
+  for (const node of file.statements) {
+    if (ignoredStatements.includes(node)) {
+      continue
+    }
     if (ts.isTypeAliasDeclaration(node)) {
       aliases.set(node.name.text, node.type)
     }
@@ -43,11 +94,16 @@ export async function loadMachine(model) {
       }
     }
     else if (ts.isFunctionDeclaration(node)) {
-      if (!node.modifiers?.some(mod => mod.kind === ts.SyntaxKind.ExportKeyword)) {
+      const name = node.name.text
+      const isExported = node.modifiers?.some(mod => mod.kind === ts.SyntaxKind.ExportKeyword)
+      const tags = [
+        ...ts.getJSDocTags(node).map(tag => tag.getText().trim()),
+        ...(actionTags.get(name) ?? []),
+        ...(propertyTags.get(name) ?? []),
+      ]
+      if (!isExported && !actionTags.has(name) && !propertyTags.has(name)) {
         continue
       }
-      const name = node.name.text
-      const tags = ts.getJSDocTags(node).map(tag => tag.getText().trim())
       if (returnsValue(node.body)) {
         properties.push([name, tags])
         for (const tag of tags) {
@@ -75,7 +131,13 @@ export async function loadMachine(model) {
       throw new Error(`${model}: 未知活性目标 ${target}`)
     }
   }
-  const instrumented = `${source}
+  const executableSource = [...ignoredStatements].reverse().reduce(
+    (text, node) => text.slice(0, node.getStart(file)) + text.slice(node.end),
+    source,
+  )
+  const propertyExports = properties.map(([name]) => name).filter(name => !actions.has(name))
+  const instrumented = `${executableSource}
+export {${propertyExports.join(',')}}
 export function snapshot(){return {${names}}}
 export function restore(input){({${names}}=input)}
 export const initial=snapshot()

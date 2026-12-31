@@ -508,7 +508,7 @@ function collectAllWorkspacePackageJsonPaths(projectRoot) {
     absolute: true,
     onlyFiles: true,
     ignore: ['**/node_modules/**', '**/dist/**', '**/.git/**'],
-  })
+  }).map(filePath => path.normalize(filePath))
 
   packageJsonPaths.push(path.join(projectRoot, 'package.json'))
   return [...new Set(packageJsonPaths)].sort((a, b) => a.localeCompare(b))

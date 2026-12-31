@@ -12,6 +12,8 @@
  *   以及 `retire()` 后 classic 重载交接仅允许新鲜且已加载首屏的会话确认。
  */
 
+import { TLA } from 'tla'
+
 type SessionId = 'none' | 'c1' | 'c2'
 type ClientId = 'c1' | 'c2'
 type BuildId = 1 | 2
@@ -122,7 +124,6 @@ export function startPublishBatch() {
 
 /**
  * 批次写盘完成：仅在客户端与构建仍有效时推进 `publishedVersion`；写盘失败时回退 `inFlight`。
- * @fair
  */
 export function finishPublishBatch(ok: boolean) {
   if (inFlightTargetVersion === 0) {
@@ -170,7 +171,6 @@ export function startPull(session: ClientId, build: BuildId) {
 
 /**
  * 拉取载荷写盘完成，进入等待客户端执行确认与释放阶段。
- * @fair
  */
 export function finishPullPublish() {
   if (pullState !== 'publishing') {
@@ -244,9 +244,8 @@ export function versionOrderingInvariant() {
 
 /**
  * 步进属性：无活跃会话、已暂停、已退役或已关闭状态下，已执行版本绝不推进。
- * @always
  */
-export function inactiveOrTerminalNeverAdvancesExecution(before: {
+function inactiveOrTerminalNeverAdvancesExecution(before: {
   closed: boolean
   retired: boolean
   suspended: boolean
@@ -294,9 +293,8 @@ export function publicationChainSerialized() {
 
 /**
  * 步进属性：`retired` 与 `closed` 状态单调不可逆。
- * @always
  */
-export function terminalFlagsAreMonotonic(before: { retired: boolean, closed: boolean }) {
+function terminalFlagsAreMonotonic(before: { retired: boolean, closed: boolean }) {
   if (before.retired && !retired) {
     return false
   }
@@ -312,9 +310,8 @@ function _isBatchPublishIdle() {
 
 /**
  * 活性属性：已启动的批次写盘在公平调度下最终必结束。
- * @leadsTo _isBatchPublishIdle
  */
-export function batchPublishEventuallyFinishes() {
+function batchPublishEventuallyFinishes() {
   return inFlightTargetVersion > 0
 }
 
@@ -324,8 +321,14 @@ function _isPullPublishIdle() {
 
 /**
  * 活性属性：已启动的 pull 写盘在公平调度下最终必结束。
- * @leadsTo _isPullPublishIdle
  */
-export function pullPublishEventuallyFinishes() {
+function pullPublishEventuallyFinishes() {
   return pullState === 'publishing'
 }
+
+TLA.fair(finishPublishBatch)
+TLA.fair(finishPullPublish)
+TLA.always(before => inactiveOrTerminalNeverAdvancesExecution(before))
+TLA.always(before => terminalFlagsAreMonotonic(before))
+TLA.leadsTo(batchPublishEventuallyFinishes, _isBatchPublishIdle)
+TLA.leadsTo(pullPublishEventuallyFinishes, _isPullPublishIdle)

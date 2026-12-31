@@ -12,6 +12,8 @@
  *   外部篡改阻止落盘与释放，以及恢复流程最终必终结且不残留活跃上下文。
  */
 
+import { TLA } from 'tla'
+
 type Phase
   = | 'idle'
     | 'recoveringChild'
@@ -74,7 +76,6 @@ export function startRecoveryOperation() {
 
 /**
  * 已登记的在途领域操作完成。
- * @fair
  */
 export function finishRecoveryOperation() {
   if (inFlightOps === 0) {
@@ -86,7 +87,6 @@ export function finishRecoveryOperation() {
 /**
  * `recoverScope(child)` 回调结束（正常返回或抛错）：在 `finally` 中关闭 `contextActive` 并进入排空检查。
  * 若回调结束时仍有未等待的在途操作（`inFlightOps > 0`），按源码语义标记 `callbackFailed = true` 以阻止完成 scope。
- * @fair
  */
 export function finishChildCallback(failed: boolean) {
   if (phase !== 'recoveringChild' || !contextActive) {
@@ -99,7 +99,6 @@ export function finishChildCallback(failed: boolean) {
 
 /**
  * 排空 `child` 回调遗留的在途操作并决定是否落盘标记 `childCompleted`。
- * @fair
  */
 export function settleChildScope() {
   if (phase !== 'drainingChild' || inFlightOps > 0) {
@@ -117,7 +116,6 @@ export function settleChildScope() {
 
 /**
  * `recoverScope(parent)` 回调结束（正常返回或抛错）：若仍有未等待的在途操作，同样标记 `callbackFailed = true`。
- * @fair
  */
 export function finishParentCallback(failed: boolean) {
   if (phase !== 'recoveringParent' || !contextActive) {
@@ -130,7 +128,6 @@ export function finishParentCallback(failed: boolean) {
 
 /**
  * 排空 `parent` 在途操作并决定是否落盘标记 `parentCompleted`。
- * @fair
  */
 export function settleParentScope() {
   if (phase !== 'drainingParent' || inFlightOps > 0) {
@@ -146,7 +143,6 @@ export function settleParentScope() {
 
 /**
  * 对应 `lease.release()`：校验快照未篡改且所有 scope 均已完成，然后删除租约目录。
- * @fair
  */
 export function releaseRecoveredLease() {
   if (phase !== 'releasing') {
@@ -214,9 +210,8 @@ export function drainingWithInFlightOpsMustFail() {
 
 /**
  * 步进属性：若快照已被篡改，绝不会新完成任何 scope 或删除租约目录。
- * @always
  */
-export function tamperedSnapshotBlocksCompletionAndRelease(before: {
+function tamperedSnapshotBlocksCompletionAndRelease(before: {
   snapshotTampered: boolean
   childCompleted: boolean
   parentCompleted: boolean
@@ -236,8 +231,16 @@ function _isRecoveryTerminated() {
 
 /**
  * 活性属性：一旦接管启动恢复，在公平调度下最终必收敛到 `released` 或 `failed`。
- * @leadsTo _isRecoveryTerminated
  */
-export function recoveryEventuallyTerminates() {
+function recoveryEventuallyTerminates() {
   return phase !== 'idle' && phase !== 'released' && phase !== 'failed'
 }
+
+TLA.fair(finishRecoveryOperation)
+TLA.fair(finishChildCallback)
+TLA.fair(settleChildScope)
+TLA.fair(finishParentCallback)
+TLA.fair(settleParentScope)
+TLA.fair(releaseRecoveredLease)
+TLA.always(before => tamperedSnapshotBlocksCompletionAndRelease(before))
+TLA.leadsTo(recoveryEventuallyTerminates, _isRecoveryTerminated)

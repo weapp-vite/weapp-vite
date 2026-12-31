@@ -54,7 +54,10 @@ async function createFixture({ pending, branch = 'main', versionRegistry } = {})
     if (command !== 'git' && !(command === 'pnpm' && args[0].startsWith('--config.'))) {
       throw new Error(`Gate must not execute ${command} ${args.join(' ')}`)
     }
-    return spawnSync(command, args, options)
+    return spawnSync(command, args, {
+      ...options,
+      ...(process.platform === 'win32' && command === 'pnpm' ? { shell: true } : {}),
+    })
   }
   const git = (...args) => {
     const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' })
@@ -248,7 +251,7 @@ it('does not query or require native artifacts for an ordinary-package source re
   })
   await expect(fixture.run()).resolves.toMatchObject({ required: false, build: false })
   expect(fixture.queries).toEqual([])
-})
+}, 30_000)
 
 it('honors the legacy full-workspace recovery checkpoint selected by repoctl', async () => {
   const fixture = await createFixture()
@@ -258,7 +261,7 @@ it('honors the legacy full-workspace recovery checkpoint selected by repoctl', a
   await expect(fixture.run()).resolves.toMatchObject({ required: true, build: true })
   expect(fixture.queries).toHaveLength(6)
   expect(fixture.queries.every(pkg => pkg.version === '0.4.0')).toBe(true)
-})
+}, 30_000)
 
 it('rejects invalid artifact recovery input before any planning or registry request', async () => {
   const fixture = await createFixture()

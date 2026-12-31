@@ -1,12 +1,13 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { describe, expect, it, vi } from 'vitest'
+import { parse } from 'yaml'
 import { createGitHubGet } from '../../.github/scripts/github-api.mjs'
 import { resolvePrCheckPolicy } from '../../.github/scripts/pr-check-policy.mjs'
-import { matchesFilters, profilePaths, resolvePrContext, validatePrContext } from '../../.github/scripts/pr-context.mjs'
+import { matchesFilters, profilePaths, resolveJobScopes, resolvePrContext, validatePrContext } from '../../.github/scripts/pr-context.mjs'
 
 const driverSha = 'a'.repeat(40)
 const headSha = 'b'.repeat(40)
@@ -95,6 +96,38 @@ describe('manual PR target resolution', () => {
     expect(resolvePrCheckPolicy(document).prProfiles.ci.fallback).toBe(true)
     document.profiles.smoke.fallback = true
     expect(() => resolvePrCheckPolicy(document)).toThrow('fallback profile')
+  })
+
+  it('expands job scopes with shared path groups and rejects malformed scope filters', () => {
+    const policy = resolvePrCheckPolicy({
+      alwaysPaths: [],
+      pathGroups: { shared: ['packages/**'] },
+      jobScopes: { web: ['$shared', 'e2e/**'] },
+      profiles: { ci: { paths: [] } },
+    })
+    expect(policy.jobScopes.web).toEqual(['packages/**', 'e2e/**'])
+    expect(() => resolvePrCheckPolicy({ alwaysPaths: [], pathGroups: {}, jobScopes: [], profiles: {} })).toThrow('任务范围')
+    expect(() => resolvePrCheckPolicy({ alwaysPaths: [], pathGroups: {}, jobScopes: { web: 'packages/**' }, profiles: {} })).toThrow('路径')
+  })
+
+  it('computes native job scopes directly and leaves manual contexts without computed scopes', async () => {
+    const jobScopes = { web: ['packages/hmr/**'], docs: ['docs/**'] }
+    const alwaysPaths = ['.github/workflows/ci-pr.yml']
+    expect(resolveJobScopes(jobScopes, [{ filename: 'packages/hmr/src/index.ts' }], alwaysPaths)).toEqual({ web: true, docs: false })
+    expect(resolveJobScopes(jobScopes, [{ filename: '.github/workflows/ci-pr.yml' }], alwaysPaths)).toEqual({ web: true, docs: true })
+    expect(resolveJobScopes(jobScopes, [{ filename: 'docs/renamed.md', previous_filename: 'packages/hmr/src/index.ts' }], alwaysPaths)).toEqual({ web: true, docs: true })
+    expect(resolveJobScopes(jobScopes, [{ filename: 'docs/renamed.md' }], alwaysPaths, true)).toEqual({ web: true, docs: true })
+    for (const malformed of [null, [], 'invalid']) {
+      expect(resolveJobScopes(malformed, [{ filename: 'packages/hmr/src/index.ts' }])).toEqual({})
+    }
+    const filesGet = vi.fn(async endpoint => endpoint.includes('/files?') ? [{ filename: 'docs/change.md' }] : respond(endpoint))
+    const context = await resolvePrContext({ ...input, paths: ['docs/**'], jobScopes, alwaysPaths }, filesGet)
+    expect(context.scopes).toEqual({})
+    expect(filesGet.mock.calls.some(([endpoint]) => endpoint.includes('/files?'))).toBe(true)
+    const scopeOnlyGet = vi.fn(respond)
+    const scopeOnly = await resolvePrContext({ ...input, jobScopes, alwaysPaths }, scopeOnlyGet)
+    expect(scopeOnly.scopes).toEqual({})
+    expect(scopeOnlyGet.mock.calls.some(([endpoint]) => endpoint.includes('/files?'))).toBe(false)
   })
 
   it('uses the invocation commit for standalone or scheduled validation without querying PRs', async () => {
@@ -251,6 +284,232 @@ describe('manual PR target resolution', () => {
       '.github/workflows/validate-ci.yml',
       'packages/**',
     ])
+  })
+
+  it('keeps job scopes closed over workspace runtime packages and invoked build inputs', async () => {
+    const policy = resolvePrCheckPolicy(JSON.parse(await readFile(new URL('../../.github/pr-checks.json', import.meta.url), 'utf8')))
+    const root = path.resolve(import.meta.dirname, '../..')
+    // agent 工具链与独立脚手架/格式化器不参与 weapp-vite 构建产物闭包；其余 workspace 包必须触发依赖它们的任务范围。
+    const independent = new Set([
+      'packages/agent-cli',
+      'packages/agent-core',
+      'packages/agent-mini-program',
+      'packages/agent-providers',
+      'packages/create-weapp-vite',
+      'packages/oxfmt',
+      'packages/oxlint',
+    ])
+    const packages = []
+    for (const workspace of ['packages', 'packages-runtime', '@weapp-core', 'mpcore/packages']) {
+      for (const entry of await readdir(path.join(root, workspace), { withFileTypes: true })) {
+        if (!entry.isDirectory()) {
+          continue
+        }
+        const directory = `${workspace}/${entry.name}`
+        if (independent.has(directory)) {
+          continue
+        }
+        const manifest = await readFile(path.join(root, directory, 'package.json'), 'utf8').catch(() => undefined)
+        if (manifest) {
+          packages.push(directory)
+        }
+      }
+    }
+    expect(packages.length).toBeGreaterThan(30)
+    for (const directory of packages) {
+      expect(matchesFilters([`${directory}/src/index.ts`], policy.pathGroups['weapp-vite-deps']), directory).toBe(true)
+    }
+    const buildInputs = [
+      'package.json',
+      'turbo.json',
+      'scripts/run-scoped-turbo.ts',
+      'scripts/run-windows-build-ci.ts',
+      'scripts/build-core-windows-ci.mjs',
+      'scripts/print-dist-size-report.ts',
+      'scripts/create-build-artifact-manifest.mjs',
+      'scripts/verify-build-artifact-manifest.mjs',
+      'scripts/buildArtifact/index.mjs',
+      'scripts/playwrightCache.mjs',
+      'scripts/e2eNativeTools/build.ts',
+    ]
+    for (const input of buildInputs) {
+      expect(matchesFilters([input], policy.pathGroups['scope-build']), input).toBe(true)
+    }
+    const miniappInputs = [
+      'scripts/check-e2e-ide-shared-launch.ts',
+      'scripts/benchmark-templates-hmr.ts',
+      'scripts/chunk-modes-ide.mjs',
+      'scripts/chunk-modes-project.mjs',
+      'scripts/dependencyContracts/rolldown/run.mjs',
+      'scripts/editSequence/weappModeScenarios.ts',
+      'scripts/performanceGate/devShutdown.ts',
+      'scripts/testFixtures/configExtends.ts',
+      'scripts/verificationE2E/fixtures.ts',
+      'scripts/vitest.config.mjs',
+      'vitest.config.mts',
+      'packages/oxfmt/src/index.ts',
+    ]
+    for (const input of miniappInputs) {
+      expect(matchesFilters([input], policy.jobScopes.miniappPlatform), input).toBe(true)
+    }
+  })
+
+  it('keeps scoped workflow commands inside their declared job scopes', async () => {
+    const policy = resolvePrCheckPolicy(JSON.parse(await readFile(new URL('../../.github/pr-checks.json', import.meta.url), 'utf8')))
+    const root = path.resolve(import.meta.dirname, '../..')
+    const rootScripts = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).scripts ?? {}
+    const repoPath = /^(?:packages(?:-runtime)?|packages-private|@weapp-core|mpcore|apps|templates|e2e-apps|e2e|integrations|test|scripts|benchmarks)\//u
+    const normalize = token => token.replace(/^['"]+/u, '').replace(/['",;)]+$/u, '')
+    const collect = (command, scripts = new Set()) => {
+      const tokens = String(command).split(/\s+/u).map(normalize).filter(Boolean)
+      const found = []
+      for (let index = 0; index < tokens.length; index++) {
+        const token = tokens[index]
+        if (token.includes('$') || token.includes('*')) {
+          continue
+        }
+        if (token.startsWith('./')) {
+          found.push(token.slice(2))
+          continue
+        }
+        if (repoPath.test(token)) {
+          found.push(token)
+        }
+        if (token !== 'pnpm') {
+          continue
+        }
+        const name = tokens[index + 1] === 'run' ? tokens[index + 2] : tokens[index + 1]
+        if (name && !name.startsWith('-') && Object.hasOwn(rootScripts, name) && !scripts.has(name)) {
+          scripts.add(name)
+          found.push(...collect(rootScripts[name], scripts))
+        }
+      }
+      return found
+    }
+    const workflowRoot = path.resolve(import.meta.dirname, '../../.github/workflows')
+    const workflows = new Map()
+    const loadWorkflow = async (name) => {
+      if (!workflows.has(name)) {
+        const target = path.resolve(workflowRoot, name)
+        if (!target.startsWith(`${workflowRoot}${path.sep}`) || !/\.ya?ml$/u.test(name)) {
+          return {}
+        }
+        workflows.set(name, parse(await readFile(target, 'utf8')))
+      }
+      return workflows.get(name)
+    }
+    const workflowCommands = async (config, seen = new Set()) => {
+      const commands = []
+      for (const job of Object.values(config?.jobs ?? {})) {
+        commands.push(job?.with?.main_command, job?.with?.build_command)
+        for (const step of Array.isArray(job?.steps) ? job.steps : []) {
+          // 共享工作流中由调用参数控制的步骤不会在未启用该能力的任务里执行，不能误当作固定依赖。
+          if (typeof step?.run === 'string' && !(typeof step.if === 'string' && step.if.includes('inputs.'))) {
+            commands.push(step.run)
+          }
+        }
+        if (typeof job?.uses === 'string' && job.uses.startsWith('./.github/workflows/')) {
+          const child = path.basename(job.uses)
+          if (!seen.has(child)) {
+            seen.add(child)
+            commands.push(...await workflowCommands(await loadWorkflow(child), seen))
+          }
+        }
+      }
+      return commands.filter(value => typeof value === 'string')
+    }
+    let gatedJobs = 0
+    for (const name of (await readdir(workflowRoot)).filter(file => /\.ya?ml$/u.test(file))) {
+      const config = await loadWorkflow(name)
+      for (const [jobName, job] of Object.entries(config?.jobs ?? {})) {
+        const condition = String(job?.if ?? '')
+        const scopes = [...condition.matchAll(/\bscopes\??\.(\w+)/gu)].map(([, scope]) => scope)
+        if (!scopes.length) {
+          continue
+        }
+        gatedJobs++
+        const allowed = [...policy.alwaysPaths, ...scopes.flatMap(scope => policy.jobScopes[scope] ?? [])]
+        for (const command of await workflowCommands({ jobs: { job } }, new Set([name]))) {
+          for (const file of collect(command)) {
+            expect(matchesFilters([file], allowed), `${name}#${jobName}: ${file}`).toBe(true)
+          }
+        }
+      }
+    }
+    expect(gatedJobs).toBeGreaterThanOrEqual(9)
+  })
+
+  it('keeps every job scope reachable from the PR profiles that run its jobs and referenced by workflows', async () => {
+    const policy = resolvePrCheckPolicy(JSON.parse(await readFile(new URL('../../.github/pr-checks.json', import.meta.url), 'utf8')))
+    const selected = (name, file) => matchesFilters([file], profilePaths(name, policy.profiles[name], policy.alwaysPaths))
+    const samples = {
+      webProjectBuilds: ['ci-e2e', 'e2e-apps/base/project.config.json'],
+      webBrowserSmoke: ['ci-e2e', 'apps/weapp-vite-web-demo/src/main.ts'],
+      webE2eBaseline: ['ci-e2e', 'e2e/web-runtime/runtime.test.ts'],
+      sharedCompilerHosts: ['ci-e2e', 'integrations/shared-hmr-tailwind/prepare.mjs'],
+      miniappPlatform: ['ci-e2e', 'apps/weapp-vite-web-demo/src/main.ts'],
+      workspaceHmr: ['ci-e2e', 'apps/weapp-vite-web-demo/src/main.ts'],
+      templateCorpus: ['ci', 'scripts/templateCorpus/index.ts'],
+      weapiCompat: ['ci', 'packages-runtime/weapi/src/index.ts'],
+    }
+    expect(Object.keys(samples).sort()).toEqual(Object.keys(policy.jobScopes).sort())
+    for (const [scope, [profile, file]] of Object.entries(samples)) {
+      expect(selected(profile, file), `${scope} via ${profile}: ${file}`).toBe(true)
+      expect(matchesFilters([file], policy.jobScopes[scope]), `${scope}: ${file}`).toBe(true)
+    }
+    expect(selected('ci-e2e', 'turbo.json')).toBe(true)
+    for (const file of ['e2e/fixtures/page-reach-bottom/index.html', 'e2e/fixtures/page-reach-bottom/templates/page.wxml']) {
+      expect(selected('ci-e2e', file), `ci-e2e: ${file}`).toBe(true)
+      expect(matchesFilters([file], policy.jobScopes.webE2eBaseline), `webE2eBaseline: ${file}`).toBe(true)
+    }
+    for (const file of ['packages-private/sfc-playground/vite.config.ts', 'packages-private/sfc-playground/src/main.ts']) {
+      expect(selected('ci-e2e', file), `ci-e2e: ${file}`).toBe(true)
+      expect(matchesFilters([file], policy.jobScopes.webE2eBaseline), `webE2eBaseline: ${file}`).toBe(true)
+    }
+    for (const file of [
+      'e2e/utils/requestClientsRealWebSocketProbe.ts',
+      'e2e/utils/requestClientsRealDevPlugin.ts',
+      'e2e/utils/requestClientsRealHostTraceRuntime.ts',
+      'e2e/component-library/generator/index.ts',
+      'scripts/e2eProjectScope.ts',
+      'scripts/web-project-matrix.ts',
+    ]) {
+      expect(selected('ci-e2e', file), `ci-e2e: ${file}`).toBe(true)
+      expect(matchesFilters([file], policy.jobScopes.webProjectBuilds), `webProjectBuilds: ${file}`).toBe(true)
+    }
+    for (const file of ['scripts/e2eProjectScope.ts', 'scripts/web-project-matrix.ts']) {
+      expect(selected('ci-e2e', file), `ci-e2e: ${file}`).toBe(true)
+      expect(matchesFilters([file], policy.jobScopes.webE2eBaseline), `webE2eBaseline: ${file}`).toBe(true)
+    }
+    for (const file of [
+      'test/fixture-projects/weapp-vite/subPackages-shared-styles/project.config.json',
+      'test/fixture-projects/wevu-test-utils-consumer/vitest.config.ts',
+    ]) {
+      expect(selected('ci-e2e', file), `ci-e2e: ${file}`).toBe(true)
+      expect(matchesFilters([file], policy.jobScopes.miniappPlatform), `miniappPlatform: ${file}`).toBe(true)
+    }
+    const scopes = files => Object.fromEntries(Object.entries(policy.jobScopes).map(([name, filters]) => [name, matchesFilters(files, filters)]))
+    expect(scopes(['apps/weapp-vite-web-demo/src/main.ts'])).toMatchObject({
+      webBrowserSmoke: true,
+      miniappPlatform: true,
+      workspaceHmr: true,
+    })
+    const workflowRoot = path.resolve(import.meta.dirname, '../../.github/workflows')
+    const sources = [await readFile(path.resolve(import.meta.dirname, '../../.github/scripts/ci-platforms.mjs'), 'utf8')]
+    for (const name of (await readdir(workflowRoot)).filter(file => /\.ya?ml$/u.test(file))) {
+      sources.push(await readFile(path.join(workflowRoot, name), 'utf8'))
+    }
+    const e2e = await readFile(path.join(workflowRoot, 'validate-ci-e2e.yml'), 'utf8')
+    const e2eScopes = new Set([...e2e.matchAll(/\bscopes\.(\w+)/gu)].map(match => match[1]))
+    expect(policy.prProfiles['ci-e2e'].anyJobScopes?.toSorted()).toEqual([...e2eScopes].sort())
+    const referenced = new Set()
+    for (const source of sources) {
+      for (const [, scope] of source.matchAll(/\bscopes\??\.(\w+)/gu)) {
+        referenced.add(scope)
+      }
+    }
+    expect([...referenced].filter(scope => !Object.hasOwn(policy.jobScopes, scope))).toEqual([])
+    expect(Object.keys(policy.jobScopes).filter(scope => !referenced.has(scope))).toEqual([])
   })
 })
 

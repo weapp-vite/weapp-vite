@@ -3,7 +3,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { needsSmoke, policy, statusContext } from '../../scripts/performanceGate/contract.mjs'
-import { request as githubRequest, pages } from '../../scripts/performanceGate/github.mjs'
+import { request as githubRequest, latestRunJobs, pages } from '../../scripts/performanceGate/github.mjs'
 import { publishComment } from '../../scripts/performanceGate/publish.mjs'
 import { verifySmoke } from '../../scripts/performanceGate/smokeReport.mjs'
 import { validateNativeContextShape, validateNativeRunIdentity, verifyNativePrContext } from './native-pr-identity.mjs'
@@ -59,7 +59,7 @@ export async function resolveNativeReportSource(repository, runId, request = git
     const metadata = await request('')
     validateNativeRefreshRun({ ...nativeRefreshPinsFromRun(run), runId: run.id, runAttempt: run.run_attempt, driverSha: run.head_sha, controlRef: metadata.default_branch }, run, repository, metadata.default_branch)
   }
-  const jobs = await pages(`/actions/runs/${run.id}/jobs?filter=latest`, request, 'jobs')
+  const jobs = await latestRunJobs(run.id, request)
   return { run, jobs, shouldReport: hasApprovedContext(jobs) }
 }
 

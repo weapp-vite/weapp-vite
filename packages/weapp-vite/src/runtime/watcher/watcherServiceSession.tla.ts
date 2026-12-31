@@ -16,6 +16,8 @@
  * 4. 共享资源同时挂在 `session` 与 `sidecarWatcherMap` 时，底层关闭回调只执行一次。
  */
 
+import { TLA } from 'tla'
+
 type GenState = 'none' | 'active' | 'stopping' | 'stopped'
 type SidecarState = 'active' | 'waitingControllers' | 'closing' | 'closed'
 type LeaseResourceState = 'held' | 'releasing' | 'released'
@@ -69,7 +71,6 @@ export function startConfigRestart() {
 
 /**
  * 重启流程等待旧代 `gen1` 停止完成后，进入构建并等待接管新代 `gen2` 的窗口期（此时 `rollupWatcherMap` 为空）。
- * @fair
  */
 export function enterRestartAwaitingNew() {
   if (restartPhase !== 'stoppingOld' || gen1State !== 'stopped') {
@@ -82,7 +83,6 @@ export function enterRestartAwaitingNew() {
  * 在途重启在窗口期结束时登记新代 `gen2`：
  * - 会话未关闭：`gen2` 成为活跃代；
  * - 会话已关闭：`own(gen2)` 立即触发 `gen2` 停止，且通过 `releaseResources()` 避免反向 join 死锁。
- * @fair
  */
 export function completeRestartOwnGen2() {
   if (restartPhase !== 'awaitingNew' || gen2State !== 'none') {
@@ -101,7 +101,6 @@ export function completeRestartOwnGen2() {
 
 /**
  * 在途重启尚未拿到新代就被关闭中断并直接退出（例如启动取消）。
- * @fair
  */
 export function abortRestartWithoutGen2() {
   if (restartPhase !== 'awaitingNew' || !sessionClosed) {
@@ -147,7 +146,6 @@ export function startServiceDrain() {
 
 /**
  * 旧代 `gen1` 完成底层关闭；若当时没有在途重启且已进入永久关闭，在 `AsyncLocalStorage` 归属下只释放租约资源，不反向等待 drain。
- * @fair
  */
 export function finishGen1Stop() {
   if (gen1State !== 'stopping') {
@@ -161,7 +159,6 @@ export function finishGen1Stop() {
 
 /**
  * 新代 `gen2` 完成底层关闭并释放剩余租约资源。
- * @fair
  */
 export function finishGen2Stop() {
   if (gen2State !== 'stopping') {
@@ -173,7 +170,6 @@ export function finishGen2Stop() {
 
 /**
  * 租约持有的共享构建资源完成异步释放。
- * @fair
  */
 export function finishLeaseResourceRelease() {
   if (leaseResourceState !== 'releasing') {
@@ -184,7 +180,6 @@ export function finishLeaseResourceRelease() {
 
 /**
  * 会话控制器在所有代次、在途重启与租约资源释放后完成关闭，并从 `registeredControllers` 注销。
- * @fair
  */
 export function finishSessionControllerClose() {
   if (!drainWaitsForSession) {
@@ -207,7 +202,6 @@ export function finishSessionControllerClose() {
 
 /**
  * 会话控制器与所有代次释放完毕后，解除共享 sidecar 的等待门禁并开始关闭。
- * @fair
  */
 export function startWaitingSidecarClose() {
   if (sidecarState !== 'waitingControllers') {
@@ -228,7 +222,6 @@ export function startWaitingSidecarClose() {
 
 /**
  * 共享 sidecar 完成关闭。
- * @fair
  */
 export function finishSidecarClose() {
   if (sidecarState !== 'closing') {
@@ -239,7 +232,6 @@ export function finishSidecarClose() {
 
 /**
  * 全部控制器、在途重启、租约资源与 sidecar 关闭后，服务 drain 收敛为 `settled`。
- * @fair
  */
 export function finishServiceDrain() {
   if (serviceDrain !== 'draining') {
@@ -314,8 +306,19 @@ function _isServiceDrainSettled() {
 
 /**
  * 活性属性：一旦进入 `draining`，即便与在途配置重启并发交错，最终也必收敛到 `settled`。
- * @leadsTo _isServiceDrainSettled
  */
-export function coupledDrainEventuallySettles() {
+function coupledDrainEventuallySettles() {
   return serviceDrain === 'draining'
 }
+
+TLA.fair(enterRestartAwaitingNew)
+TLA.fair(completeRestartOwnGen2)
+TLA.fair(abortRestartWithoutGen2)
+TLA.fair(finishGen1Stop)
+TLA.fair(finishGen2Stop)
+TLA.fair(finishLeaseResourceRelease)
+TLA.fair(finishSessionControllerClose)
+TLA.fair(startWaitingSidecarClose)
+TLA.fair(finishSidecarClose)
+TLA.fair(finishServiceDrain)
+TLA.leadsTo(coupledDrainEventuallySettles, _isServiceDrainSettled)

@@ -60,7 +60,7 @@ fork PR 还必须先通过 GitHub 原生外部贡献者 workflow 审核：系统
 
 ## 审批 Environment
 
-启用入口前，在仓库 **Settings → Environments** 配置 `pr-ci-approval`，将 `sonofmagic`、`daguanren21` 和 `Airkro` 设为 required reviewers。允许 self review，关闭管理员绕过，不配置 secrets、等待计时器或分支限制。仅创建同名空 Environment 不会强制人工审批，必须核验 required reviewers 保护规则。当前配置任意一位指定维护者批准即可。
+启用入口前，在仓库 **Settings → Environments** 配置 `pr-ci-approval`，将 `sonofmagic`、`daguanren21`、`Airkro` 和 `drayeasy-ray` 设为 required reviewers。允许 self review，关闭管理员绕过，不配置 secrets、等待计时器或分支限制。仅创建同名空 Environment 不会强制人工审批，必须核验 required reviewers 保护规则。当前配置任意一位指定审批人批准即可。
 
 仓库 **Settings → Actions → General** 的 fork PR 审核策略必须为 `all_external_contributors`（所有外部贡献者均需审核），配置后通过 API 回读核验。已有贡献记录的外部账号也不能通过修改 workflow 直接启动 runner。fork PR 需要先通过 GitHub 原生 workflow 审核，再通过本轮 CI 的 Environment 审批。
 
@@ -110,7 +110,7 @@ gh workflow run ci-e2e.yml --ref main -f pr-number=123
 
 常规 PR CI 及其原生刷新选中 CI E2E 时，Web Component Behavior 复用 Ubuntu 工作区产物，在 Chromium 执行 Wot UI 和 uview-plus 全组件的移动端与桌面端行为断言。该检查不占用 macOS runner。定时任务继续在 macOS 执行完整 Web 套件与视觉基线比对。
 
-`ci-e2e.yml` 的独立手动完整诊断（`hmr-diagnostic=full`，默认值）包含共享编译器宿主、web 项目构建和 Firefox/WebKit 冒烟，填写 `pr-number` 后仍验证该 PR 的冻结合并候选。常规 PR CI 及其原生刷新跳过这三组检查，定时完整验证继续运行。其他定向诊断保持原有范围。
+`ci-e2e.yml` 的独立手动完整诊断（`hmr-diagnostic=full`，默认值）包含完整矩阵中的共享编译器宿主、web 项目构建、Firefox/WebKit 冒烟、Web E2E 基线、miniapp 平台、workspace HMR 和 Bun CLI，填写 `pr-number` 后仍验证该 PR 的冻结合并候选。常规 PR CI 及原生刷新根据冻结的变更路径选择各组任务，跳过 Bun CLI。只有 `ci-e2e` 的 `anyJobScopes` 中所有范围都明确未命中时，才整组跳过已匹配路径的 E2E 工作流。范围缺失时保留对应检查，截断的变更清单和基准 PR 保留全部适用范围。定时验证和独立手动完整诊断保持各自的完整矩阵，其他定向诊断保持原有范围。
 
 根据修改范围补充原有专项检查，如 `ci-vite-host-consumer.yml`、`native-addon-correctness.yml`、`ci-tutorial-e2e.yml`、`ci-create-weapp-vite.yml`、`ci-acceptance.yml`、`ci-acceptance-http.yml`、`ci-vscode-extension.yml`、`ci-dimina.yml`、`deploy-website.yml`、`ci-performance.yml` 和 `wevu-runtime-size.yml`。原有 PR 路径条件仍生效，无关修改会在目标解析摘要中说明并跳过对应检查。
 

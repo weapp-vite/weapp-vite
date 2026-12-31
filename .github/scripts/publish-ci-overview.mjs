@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
+import { latestRunJobs } from '../../scripts/performanceGate/github.mjs'
 import { isNativePrRun, nativeRefreshPinsFromRun } from './native-pr-refresh.mjs'
 
 const OVERVIEW_MARKER = '<!-- ci-overview -->'
@@ -52,7 +53,7 @@ function codeCell(value) {
 
 /** 渲染成 PR 上唯一一条概览评论：门禁结论、耗时与重跑提示共用同一个写回者。 */
 export function renderOverview({ runId, runUrl, sha, conclusion, timings = [], checks = [] }) {
-  const failed = checks.filter(check => check.state !== 'success')
+  const failed = (checks ?? []).filter(check => check.state !== 'success')
   const total = timings.reduce((sum, row) => sum + row.durationMs, 0)
   const lines = [
     OVERVIEW_MARKER,
@@ -60,7 +61,10 @@ export function renderOverview({ runId, runUrl, sha, conclusion, timings = [], c
     '',
     `- 运行：[${runId}](${runUrl})${sha ? `（\`${sha.slice(0, 7)}\`）` : ''}`,
   ]
-  if (failed.length === 0) {
+  if (checks === null) {
+    lines.push(`- 门禁：未能读取完整检查列表，运行结论为 ${codeCell(conclusion ?? 'unknown')}`)
+  }
+  else if (failed.length === 0) {
     lines.push(conclusion && conclusion !== 'success'
       ? `- 门禁：没有未通过的检查记录，但运行结论为 \`${conclusion}\``
       : '- 门禁：没有未通过的检查')
@@ -136,22 +140,14 @@ export async function collectFailedChecks({ apiUrl, token, repository, runId, re
   if (!runId) {
     return []
   }
-  const checks = []
   try {
-    for (let page = 1; ; page++) {
-      const response = await request(apiUrl, token, `/repos/${repository}/actions/runs/${runId}/jobs?filter=latest&per_page=100&page=${page}`)
-      const jobs = Array.isArray(response?.jobs) ? response.jobs : []
-      checks.push(...jobs
-        .filter(job => job.status === 'completed' && !PASSING_CONCLUSIONS.has(job.conclusion))
-        .map(job => ({ context: job.name, state: job.conclusion ?? 'unknown' })))
-      if (jobs.length < 100) {
-        break
-      }
-    }
-    return checks
+    const jobs = await latestRunJobs(runId, endpoint => request(apiUrl, token, `/repos/${repository}${endpoint}`))
+    return jobs
+      .filter(job => job.status === 'completed' && !PASSING_CONCLUSIONS.has(job.conclusion))
+      .map(job => ({ context: job.name, state: job.conclusion ?? 'unknown' }))
   }
   catch {
-    return []
+    return null
   }
 }
 

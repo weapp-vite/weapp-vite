@@ -18,7 +18,7 @@
   "dependencies": {
     "axios": "catalog:",
     "express": "catalog:",
-    "graphql": "^17.1.0",
+    "graphql": "^16.14.2",
     "graphql-request": "catalog:",
     "socket.io": "catalog:",
     "socket.io-client": "catalog:",
