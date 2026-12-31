@@ -1,3 +1,4 @@
+import type { File } from '@weapp-vite/ast/babelTypes'
 import type { EncodedSourceMapLike } from '../../utils/sourcemap'
 import type { CompileVueFileOptions, ResolvedUsingComponentPath, VueTransformResult } from '../vue/transform/compileVueFile/types'
 import { removeExtensionDeep } from '@weapp-core/shared'
@@ -10,6 +11,7 @@ import { getMiniProgramTemplatePlatform } from '../vue/compiler/template'
 import { isNativeDomCompilation } from '../vue/transform/compileVueFile/nativeDom'
 import { applyCompilerTemplateWrappers, mergeCompilerLayoutUsingComponents } from '../vue/transform/compileVueFile/pageLayout'
 import { extractJsonMacroFromScriptSetupWithSourceMap, mayContainJsonMacro } from '../vue/transform/jsonMacros'
+import { parseScriptSetupAst } from '../vue/transform/jsonMacros/parse'
 import { createJsonMerger } from '../vue/transform/jsonMerge'
 import { transformScript } from '../vue/transform/script'
 import { createJsxDiagnostics, reportJsxDiagnostics } from './compileJsx/diagnostics'
@@ -58,15 +60,17 @@ export async function compileJsxFile(
   const mergeJson = createJsonMerger(options?.json?.mergeStrategy, { filename, kind: jsonKind })
 
   let scriptSource = source
+  let parsed: File | undefined
   let scriptMacroConfig: Record<string, any> | undefined
   let scriptMacroHash: string | undefined
   const scriptLang = path.extname(filename).replace(LEADING_DOT_RE, '') || undefined
 
   if (mayContainJsonMacro(source)) {
     try {
+      parsed = parseScriptSetupAst(source, filename)
       const extracted = await extractJsonMacroFromScriptSetupWithSourceMap(source, filename, scriptLang, {
         merge: (target, incoming) => mergeJson(target, incoming, 'macro'),
-      }, sourceMaps ? { source, sourceFile: filename, offset: 0 } : undefined)
+      }, sourceMaps ? { source, sourceFile: filename, offset: 0 } : undefined, parsed)
       inputMap = composeSourceMaps(extracted.map, inputMap)
       scriptSource = extracted.stripped
       scriptMacroConfig = extracted.config
@@ -79,6 +83,7 @@ export async function compileJsxFile(
   }
 
   const {
+    ast,
     template: rawTemplate,
     warnings: templateWarnings,
     warningDiagnostics,
@@ -88,7 +93,7 @@ export async function compileJsxFile(
     autoComponentContext,
     dynamicIslands,
     dependencies,
-  } = compileJsxTemplateAndCollectComponents(source, filename, options)
+  } = compileJsxTemplateAndCollectComponents(source, filename, options, parsed)
 
   const autoUsingComponentsMap: Record<string, string> = {}
   const localComponentAliases = new Map<string, string>()
@@ -166,7 +171,7 @@ export async function compileJsxFile(
       appShell: options?.appShell,
     })
   }
-  const prepared = prepareJsxScript(scriptSource, filename, dynamicIslands, sourceMaps, templateWarnings)
+  const prepared = prepareJsxScript(scriptSource, filename, dynamicIslands, sourceMaps, scriptSource === source ? ast : undefined, templateWarnings)
   inputMap = composeSourceMaps(prepared.map, inputMap)
   // Oxc 原生绑定仅在 JSX 路径加载，普通 Vue 脚本不应触发它。
   const { transformVueJsxScript } = await import('./vueJsxTransform')

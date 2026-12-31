@@ -10,6 +10,35 @@ import { WE_VU_MODULE_ID } from '../../constants'
 const DIRECTIVE_ALIAS = /^v(If|Text|Slots|Show|Html|Model)(?=$|_)/
 const HELPER_NAME = /^(?:_[a-z]|\$event$)/i
 
+function isNativeTag(name: string) {
+  return name === 'slot' || isBuiltinComponent(name) || isHTMLTag(name) || isSVGTag(name)
+}
+
+// 只放行原生标签和至多一个简单属性。多属性可能需要去重，复杂语法仍由 Oxc 判断。
+const SIMPLE_OPENING = /<([a-z][a-z0-9-]*)(?:\s+([a-zA-Z][a-zA-Z0-9-]*)(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|\{\s*[\w.]+\s*\}))?)?\s*\/?>/y
+
+export function needsJsxAdapter(source: string) {
+  // 标签名前的注释也以 </ 开头，不能按闭标签跳过。
+  if (/[_$\\]|\.\.\.|<\/[/*]/.test(source)) {
+    return true
+  }
+  for (let i = source.indexOf('<'); i !== -1; i = source.indexOf('<', i + 1)) {
+    if (source[i + 1] === '/' || source[i + 1] === '>') {
+      continue
+    }
+    SIMPLE_OPENING.lastIndex = i
+    const match = SIMPLE_OPENING.exec(source)
+    if (!match || !isNativeTag(match[1]!)) {
+      return true
+    }
+    const prop = match[2]
+    if (prop && (prop === 'on' || prop === 'nativeOn' || DIRECTIVE_ALIAS.test(prop))) {
+      return true
+    }
+  }
+  return false
+}
+
 export interface VueJsxInput {
   source: MagicString
   lang: 'jsx' | 'tsx'
@@ -180,7 +209,7 @@ export function prepareVueJsxInput(code: string, filename: string, options: VueJ
       if (name.type === 'JSXMemberExpression') {
         slots(node, parent)
       }
-      else if (name.name !== 'slot' && !isBuiltinComponent(name.name) && !isHTMLTag(name.name) && !isSVGTag(name.name)) {
+      else if (!isNativeTag(name.name)) {
         // 上游对小写名称采用字符串。Wevu 仍允许词法作用域中的小写组件和带连字符的外部组件。
         if (!scope.isDeclared(name.name)) {
           tag(node, name.name)

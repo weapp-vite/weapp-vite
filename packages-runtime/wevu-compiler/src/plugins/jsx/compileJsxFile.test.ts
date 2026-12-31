@@ -60,6 +60,20 @@ export default { render() { return <view>{panel(foo)}{panel(bar)}<Panel v-models
     ].sort())
   })
 
+  it('retains original JSX diagnostic offsets and macro config when the prepared script has a different length', async () => {
+    const source = `import { definePageJson } from 'weapp-vite'
+definePageJson({ navigationBarTitleText: '标题' })
+export const view = <Panel v-models={[[value, 'name']]} />
+export default { render() { return <view>ready</view> } }`
+    const result = await compileJsxFile(source, 'page.tsx', { isPage: true })
+    expect(JSON.parse(result.config!)).toMatchObject({ navigationBarTitleText: '标题' })
+    expect(result.diagnostics?.filter(item => item.message.includes('v-models'))).toMatchObject([
+      { filename: 'page.tsx', loc: { start: { offset: source.indexOf('v-models') } } },
+    ])
+    expect(result.template).toContain('<view>ready</view>')
+    expect(result.script).not.toMatch(/definePageJson|onUpdate:name/)
+  })
+
   it('keeps named models dynamic without treating text or other directives as legacy models', async () => {
     const source = `let foo = 1, bar = 2
 export default { render() { return <view>

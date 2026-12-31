@@ -65,8 +65,8 @@ function collectImportedBindings(ast: File, context: JsxCompileContext) {
   }
 }
 
-function prepareJsxTemplate(source: string, filename: string, options?: CompileVueFileOptions) {
-  const ast = babelParse(source, {
+function prepareJsxTemplate(source: string, filename: string, options?: CompileVueFileOptions, parsed?: File) {
+  const ast = parsed ?? babelParse(source, {
     ...BABEL_TS_MODULE_PARSER_OPTIONS,
     sourceFilename: filename,
   }) as File
@@ -133,8 +133,8 @@ export function collectJsxAutoComponents(source: string, filename: string, optio
 /**
  * 单次解析同时编译模板和收集自动组件上下文，避免重复 babelParse 和 traverse。
  */
-export function compileJsxTemplateAndCollectComponents(source: string, filename: string, options?: CompileVueFileOptions) {
-  const { ast, context, moduleResolver } = prepareJsxTemplate(source, filename, options)
+export function compileJsxTemplateAndCollectComponents(source: string, filename: string, options?: CompileVueFileOptions, parsed?: File) {
+  const { ast, context, moduleResolver } = prepareJsxTemplate(source, filename, options, parsed)
   const scriptWarningCount = context.warnings.length
   const { renderExpression, autoComponentContext } = analysis.analyzeJsxAst(ast, context)
 
@@ -157,6 +157,7 @@ export function compileJsxTemplateAndCollectComponents(source: string, filename:
   }
 
   return {
+    ast,
     template,
     scriptWarningCount,
     warnings: context.warnings,

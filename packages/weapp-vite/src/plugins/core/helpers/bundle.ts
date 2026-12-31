@@ -79,6 +79,7 @@ const WEVU_INTERNAL_REACTIVITY_EXPORTS = [
 ] as const
 const WEVU_INTERNAL_TEMPLATE_EXPORTS = [
   'normalizeClass',
+  'normalizeProps',
   'normalizeStyle',
   'resolvePropValue',
 ] as const

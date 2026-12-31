@@ -1,8 +1,12 @@
 ---
 '@wevu/compiler': patch
+'@weapp-vite/ast': patch
+'@weapp-vite/web': patch
 'wevu': patch
 'weapp-vite': patch
 'create-weapp-vite': patch
 ---
 
 perf(compiler): 使用 `@vue-jsx/compiler` 转换 JSX/TSX 和 Vue 单文件组件的动态节点，修复状态保持热更新后点击动态节点时显示旧值的问题。旧版 `v-models` 不再生成双向绑定，编译时会提示改用多个具名 `v-model`。
+
+减少 JSX/TSX 页面编译时的重复解析与遍历，缩小 Web 端组件关系解析引入的运行时代码。

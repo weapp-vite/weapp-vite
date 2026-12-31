@@ -159,6 +159,7 @@ export const WE_VU_INTERNAL_REACTIVITY_APIS = [
  */
 export const WE_VU_INTERNAL_TEMPLATE_APIS = [
   'normalizeClass',
+  'normalizeProps',
   'normalizeStyle',
   'resolvePropValue',
 ] as const

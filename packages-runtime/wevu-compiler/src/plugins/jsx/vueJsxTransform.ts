@@ -8,7 +8,7 @@ import { walk } from 'oxc-walker'
 import { WE_VU_MODULE_ID } from '../../constants'
 import { composeSourceMaps } from '../../utils/sourcemap'
 import { resolveJsxProps } from './resolveJsxProps'
-import { prepareVueJsxInput } from './vueJsxInput'
+import { needsJsxAdapter, prepareVueJsxInput } from './vueJsxInput'
 
 export interface VueJsxTransformOptions {
   enableObjectSlots?: boolean
@@ -95,6 +95,28 @@ function adaptOutput(code: string, filename: string, input: VueJsxInput, map: En
   return { code: output.toString(), map: composeSourceMaps(outputMap, map) }
 }
 
+function compileVdom(source: string, filename: string, sourceMaps: boolean, options: VueJsxTransformOptions) {
+  // rc.8 不能接收 .vue 或虚拟 ID。小程序也没有 DOM block tree 和组件渲染缓存。
+  const compilerOptions = {
+    filename: 'script.tsx',
+    sourceMap: sourceMaps,
+    runtimeModuleName: WE_VU_MODULE_ID,
+    mergeProps: options.mergeProps ?? true,
+    optimize: false,
+  }
+  if (!needsJsxAdapter(source)) {
+    const result = transform(source, compilerOptions)
+    // 直接调用、成员访问等表达式可能只符合 JSX 语法。解析失败交回完整路径判定语言和诊断。
+    if (!result.errors.length && !result.code.includes('_withCtx')) {
+      return { result, code: source }
+    }
+  }
+  const input = prepareVueJsxInput(source, filename, options)
+  const code = input.source.toString()
+  compilerOptions.filename = `script.${input.lang}`
+  return { result: transform(code, compilerOptions), code, input }
+}
+
 /** 静态模板已由 Wevu 提取；剩余 JSX 统一由 vue-jsx 的 VDOM 后端生成。 */
 export function transformVueJsxScript(source: string, filename: string, sourceMaps = true, options: VueJsxTransformOptions = {}) {
   let propsMap: EncodedSourceMapLike | null = null
@@ -111,17 +133,8 @@ export function transformVueJsxScript(source: string, filename: string, sourceMa
   if (!source.includes('<')) {
     return { code: source, map: sourceMaps ? propsMap ?? new MagicString(source).generateMap({ hires: true, source: filename, includeContent: true }) : null }
   }
-  const input = prepareVueJsxInput(source, filename, options)
-  // rc.8 遇到 .vue 或虚拟 ID 会中止进程。只给解析器传入脚本扩展名，映射和诊断使用真实文件名。
-  const result = transform(input.source.toString(), {
-    filename: `script.${input.lang}`,
-    sourceMap: sourceMaps,
-    runtimeModuleName: WE_VU_MODULE_ID,
-    mergeProps: options.mergeProps ?? true,
-    // 小程序没有 DOM block tree 和组件渲染缓存。
-    optimize: false,
-  })
-  const inputMap = (sourceMaps || result.errors.length || result.warnings.length) && input.source.hasChanged()
+  const { input, code, result } = compileVdom(source, filename, sourceMaps, options)
+  const inputMap = input && code !== source && (sourceMaps || result.errors.length || result.warnings.length)
     ? input.source.generateMap({ hires: true, includeContent: true, source: filename })
     : null
   const originalMap = composeSourceMaps(inputMap, propsMap)
@@ -148,6 +161,6 @@ export function transformVueJsxScript(source: string, filename: string, sourceMa
   if (map) {
     map.sources = [filename]
   }
-  const adapted = adaptOutput(result.code, filename, input, map)
+  const adapted = input ? adaptOutput(result.code, filename, input, map) : { code: result.code, map }
   return { code: adapted.code, map: sourceMaps ? composeSourceMaps(adapted.map, originalMap) : null }
 }

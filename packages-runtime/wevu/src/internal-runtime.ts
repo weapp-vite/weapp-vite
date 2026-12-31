@@ -104,7 +104,6 @@ export {
   isVNode,
   mergeProps,
   normalizeJsxIsland,
-  normalizeProps,
   normalizeSlots,
   normalizeVNode,
   renderList,

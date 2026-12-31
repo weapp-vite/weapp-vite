@@ -1,3 +1,4 @@
+import type { File } from '@weapp-vite/ast/babelTypes'
 import type { EncodedSourceMapLike } from '../../../../utils/sourcemap'
 import { createHash } from 'node:crypto'
 import { collectKeptStatementPaths } from './analyze'
@@ -55,7 +56,7 @@ async function evaluateJsonMacroConfig(
     ? `${options.preambleContent}\n${content}`
     : content
   const ast = parseScriptSetupAst(contentForEval, filename)
-  const { macroNames, macroStatements } = collectMacroCallPaths(ast, filename)
+  const { macroNames, macroStatements } = collectMacroCallPaths(ast, filename, 'evaluate')
   const macroName = assertSingleMacro(macroNames, filename)
   if (!macroName || !macroStatements.length) {
     return undefined
@@ -87,13 +88,15 @@ async function extractJsonMacroFromScriptSetupInternal(
   lang?: string,
   options?: JsonMacroExtractionOptions,
   sourceMap?: ScriptSetupSourceMapOptions,
+  parsed?: File,
 ): Promise<JsonMacroExtractionResultWithMap> {
   if (!mayContainJsonMacro(content)) {
     return { stripped: content }
   }
 
-  const ast = parseScriptSetupAst(content, filename)
-  const { macroNames, macroStatements } = collectMacroCallPaths(ast, filename)
+  const ast = parsed ?? parseScriptSetupAst(content, filename)
+  // 静态字面量只读参数和语句位置，动态求值阶段才需要绑定信息。
+  const { macroNames, macroStatements } = collectMacroCallPaths(ast, filename, 'static')
   assertSingleMacro(macroNames, filename)
 
   const rewrite = stripScriptSetupMacroStatements(
@@ -151,8 +154,9 @@ export async function extractJsonMacroFromScriptSetupWithSourceMap(
   lang: string | undefined,
   options: JsonMacroExtractionOptions | undefined,
   sourceMap: ScriptSetupSourceMapOptions | undefined,
+  parsed?: File,
 ) {
-  return await extractJsonMacroFromScriptSetupInternal(content, filename, lang, options, sourceMap)
+  return await extractJsonMacroFromScriptSetupInternal(content, filename, lang, options, sourceMap, parsed)
 }
 
 export { stripJsonMacroCallsFromCode }

@@ -2,7 +2,6 @@ import type { WevuJsxVNode } from '../jsxTypes'
 import { isPlainObject, toHandlerKey } from '@vue/shared'
 import { WEVU_JSX_ISLAND_HANDLER_MAP_KEY } from '@weapp-core/constants'
 import { isProxy } from '../reactivity'
-import { normalizeClass, normalizeStyle } from './template'
 
 export { withKeys, withModifiers } from './emit'
 export { toDisplayString } from '@vue/shared'
@@ -65,16 +64,6 @@ export function normalizeSlots(value: unknown, fallback?: () => unknown) {
 /** 展开响应式属性时先读取快照，避免后续规范化写回数据源。 */
 export function guardReactiveProps(props: WevuJsxVNode['props']) {
   return props && (isProxy(props) || Object.isFrozen(props)) ? { ...props } : props
-}
-
-export function normalizeProps(props: WevuJsxVNode['props']) {
-  if (props?.class != null && typeof props.class !== 'string') {
-    props.class = normalizeClass(props.class)
-  }
-  if (props?.style != null && typeof props.style !== 'string') {
-    props.style = normalizeStyle(props.style)
-  }
-  return props
 }
 
 // 开发模式保留模块边界，不能从 @vue/runtime-core 导入列表和插槽工具，否则会一并启动 Vue HMR。

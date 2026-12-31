@@ -1,4 +1,4 @@
-import type { ObjectExpression } from '@weapp-vite/ast/babelTypes'
+import type { File, ObjectExpression } from '@weapp-vite/ast/babelTypes'
 import type { EncodedSourceMapLike } from '../../../utils/sourcemap'
 import type { JsxDynamicIslandMetadata } from './types'
 import * as t from '@weapp-vite/ast/babelTypes'
@@ -97,15 +97,11 @@ export function prepareJsxScript(
   filename: string,
   islands: JsxDynamicIslandMetadata[] | undefined,
   sourceMaps: boolean,
+  templateAst: File | undefined,
   warnings?: string[],
 ): { code: string, map: EncodedSourceMapLike | null } {
-  let ast: t.File
-  try {
-    ast = babelParse(source, BABEL_TS_MODULE_PARSER_OPTIONS) as t.File
-  }
-  catch {
-    return { code: source, map: null }
-  }
+  // 模板分析结束后才修改这棵树；剥离 JSON 宏改变源码时不能沿用旧偏移。
+  const ast = templateAst ?? babelParse(source, BABEL_TS_MODULE_PARSER_OPTIONS) as File
 
   const defineComponentAliases = new Set<string>(['defineComponent', '_defineComponent'])
   const defineComponentDecls = new Map<string, ObjectExpression>()
@@ -114,6 +110,7 @@ export function prepareJsxScript(
   let removedJsonMacroImport = false
 
   traverse(ast, {
+    noScope: true,
     ImportDeclaration(path) {
       const importSource = path.node.source.value
 

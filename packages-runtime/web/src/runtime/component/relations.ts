@@ -1,5 +1,5 @@
 import type { ComponentPublicInstance, RelationType } from './types'
-import { posix } from 'pathe'
+import { dirname, join, normalize } from 'pathe'
 import { slugify } from '../../shared/slugify'
 
 function resolveComposedParent(node: Node): Node | undefined {
@@ -18,7 +18,7 @@ function resolveRelationTag(componentId: string, relationPath: string) {
   if (!relationPath.startsWith('.')) {
     return undefined
   }
-  const targetId = posix.normalize(posix.join(posix.dirname(componentId), relationPath))
+  const targetId = normalize(join(dirname(componentId), relationPath))
   return slugify(targetId, 'wv-component')
 }
 

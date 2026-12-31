@@ -1,5 +1,6 @@
 import { WEVU_JSX_ISLAND_HANDLER_MAP_KEY } from '@weapp-core/constants'
 import { describe, expect, it, vi } from 'vitest'
+import { normalizeClass, normalizeProps, normalizeStyle } from '../src/internal-template'
 import { reactive, ref } from '../src/reactivity'
 import {
   createCommentVNode,
@@ -9,7 +10,6 @@ import {
   guardReactiveProps,
   mergeProps,
   normalizeJsxIsland,
-  normalizeProps,
   normalizeSlots,
   normalizeVNode,
   renderList,
@@ -25,7 +25,6 @@ import {
   vShow,
   withDirectives,
 } from '../src/runtime/jsxIsland'
-import { normalizeClass, normalizeStyle } from '../src/runtime/template'
 
 const islandAdapters = { normalizeClass, normalizeStyle }
 

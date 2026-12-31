@@ -6,7 +6,7 @@ import type {
   JsxBabelModuleAnalysisOptions,
 } from './types'
 import * as babelTypes from '@babel/types'
-import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse, traverse } from '../../babel'
+import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse } from '../../babel'
 import { getObjectPropertyByKey, resolveRenderableExpression } from '../../babelNodes'
 import {
   createJsxImportedComponent,
@@ -75,12 +75,13 @@ export function collectJsxImportedComponentsAndDefaultExportFromBabelAst(
   const imports = new Map<string, ReturnType<typeof createJsxImportedComponent>>()
   let exportDefaultExpression: Expression | null = null
 
-  traverse(ast, {
-    ImportDeclaration(path) {
-      const source = path.node.source.value
+  // 只读语法信息，不需要为组件的 render 函数及其子树构建 Babel 作用域。
+  babelTypes.traverseFast(ast, (node) => {
+    if (babelTypes.isImportDeclaration(node)) {
+      const source = node.source.value
 
       if (resolvedOptions.isDefineComponentSource(source)) {
-        for (const specifier of path.node.specifiers) {
+        for (const specifier of node.specifiers) {
           if (isJsxDefineComponentImportSpecifier(specifier)) {
             const localName = getJsxImportLocalName(specifier)
             if (localName) {
@@ -90,14 +91,10 @@ export function collectJsxImportedComponentsAndDefaultExportFromBabelAst(
         }
       }
 
-      if (path.node.importKind === 'type') {
+      if (node.importKind === 'type') {
         return
       }
-      if (!babelTypes.isStringLiteral(path.node.source)) {
-        return
-      }
-      const importSource = path.node.source.value
-      for (const specifier of path.node.specifiers) {
+      for (const specifier of node.specifiers) {
         if ('importKind' in specifier && specifier.importKind === 'type') {
           continue
         }
@@ -106,46 +103,31 @@ export function collectJsxImportedComponentsAndDefaultExportFromBabelAst(
           continue
         }
         if (babelTypes.isImportDefaultSpecifier(specifier)) {
-          imports.set(localName, createJsxImportedComponent(localName, importSource, 'default'))
+          imports.set(localName, createJsxImportedComponent(localName, source, 'default'))
           continue
         }
         if (!babelTypes.isImportSpecifier(specifier)) {
           continue
         }
-        imports.set(localName, createJsxImportedComponent(localName, importSource, 'named', specifier.imported))
+        imports.set(localName, createJsxImportedComponent(localName, source, 'named', specifier.imported))
       }
-    },
-    VariableDeclarator(path) {
-      if (!babelTypes.isIdentifier(path.node.id) || !path.node.init) {
-        return
+    }
+    else if (babelTypes.isVariableDeclarator(node) && babelTypes.isIdentifier(node.id)) {
+      const init = node.init
+      const value = babelTypes.isCallExpression(init) && babelTypes.isIdentifier(init.callee) && defineComponentAliases.has(init.callee.name)
+        ? init.arguments[0]
+        : init
+      if (babelTypes.isObjectExpression(value)) {
+        defineComponentDecls.set(node.id.name, babelTypes.cloneNode(value, true))
       }
-      if (babelTypes.isObjectExpression(path.node.init)) {
-        defineComponentDecls.set(path.node.id.name, babelTypes.cloneNode(path.node.init, true))
-        return
-      }
-      if (!babelTypes.isCallExpression(path.node.init)) {
-        return
-      }
-      const callee = path.node.init.callee
-      if (!babelTypes.isIdentifier(callee) || !defineComponentAliases.has(callee.name)) {
-        return
-      }
-      const first = path.node.init.arguments[0]
-      if (babelTypes.isObjectExpression(first)) {
-        defineComponentDecls.set(path.node.id.name, babelTypes.cloneNode(first, true))
-      }
-    },
-    ExportDefaultDeclaration(path) {
-      const declaration = path.node.declaration
-      if (babelTypes.isDeclaration(declaration)) {
-        return
-      }
+    }
+    else if (babelTypes.isExportDefaultDeclaration(node) && !babelTypes.isDeclaration(node.declaration)) {
       exportDefaultExpression = resolvedOptions.resolveBabelComponentExpression(
-        declaration,
+        node.declaration,
         defineComponentDecls,
         defineComponentAliases,
       )
-    },
+    }
   })
 
   return {

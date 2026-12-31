@@ -4,9 +4,9 @@ import * as fc from 'fast-check'
 import { parseSync } from 'oxc-parser'
 import { describe, expect, it } from 'vitest'
 import * as runtime from '../../../../wevu/src/internal-runtime'
+import * as template from '../../../../wevu/src/internal-template'
 import { getCurrentSetupContext, setCurrentSetupContext } from '../../../../wevu/src/runtime/hooks'
 import { runJsxIslandHandler } from '../../../../wevu/src/runtime/jsxIsland'
-import * as template from '../../../../wevu/src/runtime/template'
 import { compileJsxFile } from './compileJsxFile'
 import { UPSTREAM_COMPATIBILITY_CASES } from './upstreamCompatibility'
 import { transformVueJsxScript } from './vueJsxTransform'
@@ -98,6 +98,24 @@ describe('transformVueJsxScript', () => {
       ;[empty(), <button/>.type, <text/>['type'], <input/>?.type]
     `)
     expect(value).toEqual([undefined, 'button', 'text', 'input'])
+  })
+
+  it.each(['/* tag */', '// tag\n'])('does not confuse a comment before a JSX name with a closing tag: %s', async (comment) => {
+    const result = await evaluateJsx(`
+      const panel = <${comment}Panel />
+      const button = <${comment}button on={{ tap: () => "clicked" }} />
+      ;[panel.type, button.props.onTap()]
+    `)
+    expect(result).toEqual(['Panel', 'clicked'])
+  })
+
+  it('keeps JSX-only postfix calls valid even on a simple native tag', () => {
+    const { code } = transformVueJsxScript('export const call = () => <view/>()', 'call.jsx')
+    const parsed = parseSync('call.js', code)
+    expect(parsed.errors).toEqual([])
+    expect(parsed.program.body.at(-1)).toMatchObject({
+      declaration: { declarations: [{ init: { body: { type: 'CallExpression', callee: { type: 'CallExpression' } } } }] },
+    })
   })
 
   it('distinguishes live values, lazy getters, calls and self-assignment in component slots', async () => {
