@@ -350,7 +350,7 @@
     "importx": "^0.5.2",
     "is-reference": "^3.0.3",
     "jiti": "^2.7.0",
-    "json-schema-to-typescript": "^16.0.0",
+    "json-schema-to-typescript": "^18.3.0",
     "just-diff": "^6.0.2",
     "lefthook": "2.3.3",
     "less": "^4.9.1",
