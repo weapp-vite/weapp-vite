@@ -343,7 +343,7 @@ function markNativeLifecycleReplayInstances() {
     for (const instance of values) nativeLifecycleReplayInstances.add(instance);
   }
 }
-function reconcileCurrentNativePages() {
+function reconcileCurrentNativePages(reconciledWevuPages) {
   if (typeof getCurrentPages !== 'function') return;
   const pages = getCurrentPages();
   for (const page of pages) {
@@ -371,6 +371,11 @@ function reconcileCurrentNativePages() {
         continue;
       }
       if (!previous && (!handoff || handoff.route !== route)) continue;
+      // 同一补丁中页面栈和事件接收者可能是两个对象，共享一个视图。
+      // 异步 setData 可以晚于事件快照，延迟核验不能再次把旧值写回同一视图。
+      const wevuWrapper = previous && wevuRefreshes.has(moduleId);
+      if (wevuWrapper && !handoff && !updateSnapshot
+        && reconciledWevuPages.get(page) === previous) continue;
       const snapshot = updateSnapshot?.route === route
         ? updateSnapshot.snapshot
         : (previous && instanceSnapshots.get(previous)) || handoff?.snapshot;
@@ -379,6 +384,7 @@ function reconcileCurrentNativePages() {
       // 同步页面栈的可见数据，同时保留持有最新交互状态的接收者。
       if (!previous) values.add(page);
       restoreInstanceState(page, moduleId);
+      if (wevuWrapper) reconciledWevuPages.set(page, previous);
       if (handoff) {
         nativePageHandoffs.get(moduleId)?.delete(viewId);
         if (nativePageHandoffs.get(moduleId)?.size === 0) nativePageHandoffs.delete(moduleId);
@@ -686,9 +692,10 @@ globalThis[bridgeKey] = {
   },
   endUpdate() {
     runtime.endPatch();
+    const reconciledWevuPages = new WeakMap();
     try {
       restoreTrackedInstances();
-      reconcileCurrentNativePages();
+      reconcileCurrentNativePages(reconciledWevuPages);
     }
     finally {
       // 保留页面状态到宿主完成替换生命周期，同时让 show/hide 等实时事件继续运行。
@@ -700,7 +707,7 @@ globalThis[bridgeKey] = {
       let reconciliationAttempts = 0;
       const finishLifecyclePreservation = () => {
         if (lifecycleSuppressionGeneration !== generation) return;
-        reconcileCurrentNativePages();
+        reconcileCurrentNativePages(reconciledWevuPages);
         const pendingHandoffs = [...nativePageHandoffs.values()].some(value => value.size > 0);
         const pendingUpdates = [...nativeUpdateSnapshots.values()].some(value => value.size > 0);
         if (typeof getCurrentPages === 'function' && (pendingHandoffs || pendingUpdates) && reconciliationAttempts++ < 40) {
