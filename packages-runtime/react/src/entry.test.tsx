@@ -217,6 +217,38 @@ it('runs every unload handler and still unmounts the page when one throws', () =
   expect(cleanup).toHaveBeenCalledOnce()
 })
 
+it('reports every failed handler of one event through a single error', async () => {
+  const cleanup = vi.fn()
+  const childError = new Error('child failed')
+  const pageError = new Error('page failed')
+  function Child() {
+    useUnload(() => {
+      throw childError
+    })
+    return null
+  }
+  function Broken() {
+    useUnload(() => {
+      throw pageError
+    })
+    useEffect(() => cleanup, [])
+    return <View><Child /></View>
+  }
+  const page = openPage(registerPage(Broken))
+  page.call('onLoad', {})
+  let caught: unknown
+  try {
+    page.call('onUnload')
+  }
+  catch (error) {
+    caught = error
+  }
+  // 未处理的拒绝会使 Vitest 判定本文件失败，此处等待其上报时机。
+  await new Promise(resolve => setTimeout(resolve))
+  expect(caught).toMatchObject({ errors: [childError, pageError], message: expect.stringMatching(/child failed.*page failed/) })
+  expect(cleanup).toHaveBeenCalledOnce()
+})
+
 it('initializes page data for the template the compiler emitted', () => {
   const Empty = () => null
   expect(registerPage(Empty, 'static-bindings')).toMatchObject({ data: { slots: {} } })

@@ -48,12 +48,13 @@ export function createReactEntry(owner: ReactEntryOwner, router?: PageRouter): R
           errors.push(error)
         }
       }
-      // 单个回调失败不影响其余回调；第一个错误同步抛出，其余错误异步上报。
-      for (const error of errors.slice(1)) {
-        Promise.reject(error)
-      }
-      if (errors.length > 0) {
+      if (errors.length === 1) {
         throw errors[0]
+      }
+      if (errors.length > 1) {
+        // 部分基础库没有 AggregateError，因此用普通错误的 `errors` 保留每个原始错误。
+        const messages = errors.map(error => error instanceof Error ? error.message : String(error))
+        throw Object.assign(new Error(`[react] ${errors.length} 个 ${name} 回调抛出错误：${messages.join('；')}`), { errors })
       }
     },
     on(name, handler) {

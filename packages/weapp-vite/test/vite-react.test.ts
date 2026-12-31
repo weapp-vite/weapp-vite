@@ -165,6 +165,9 @@ export default function Home() {
 it.each([
   ['default export', 'export default Page({ data: { handwritten: true } })'],
   ['variable initializer', 'export const registered = Page({ data: { handwritten: true } })\nexport default function Home() { return null }'],
+  ['ambient declaration', 'declare const Page: (options: object) => void\nPage({ data: { handwritten: true } })\nexport default function Home() { return null }'],
+  ['default export behind an ambient declaration', 'declare const Page: (options: object) => void\nexport default Page({ data: { handwritten: true } })'],
+  ['optional call', 'Page?.({ data: { handwritten: true } })\nexport default function Home() { return null }'],
 ])('registers a handwritten TSX page once: %s', async (_name, source) => {
   const { root, config } = await fixture('src', entriesSource)
   await writeFile(path.join(root, 'src/pages/entry/index.tsx'), source)
@@ -172,6 +175,22 @@ it.each([
   const host = createHost(root)
   host.load('pages/entry/index')
   expect(host.registered.pages['pages/entry/index']).toEqual({ data: { handwritten: true } })
+})
+
+it.each([
+  ['local function named Page', 'function Page() { return null }\nPage()\nexport default function Home() { return <Text>{useRouter().params.id}</Text> }'],
+  ['string-named re-export', 'export { "home-page" as default } from \'./home\''],
+  ['overloaded function', 'export default function Home(): React.ReactNode\nexport default function Home() { return <Text>{useRouter().params.id}</Text> }'],
+])('registers and renders the default-exported component: %s', async (_name, source) => {
+  const { root, config } = await fixture('src', entriesSource)
+  const imports = 'import { Text, useRouter } from \'@weapp-vite/react\'\n'
+  const directory = path.join(root, 'src/pages/entry')
+  await writeFile(path.join(directory, 'home.tsx'), `${imports}function Home() { return <Text>{useRouter().params.id}</Text> }\nexport { Home as "home-page" }`)
+  await writeFile(path.join(directory, 'index.tsx'), imports + source)
+  await build(config)
+  const host = createHost(root)
+  host.load('pages/entry/index')
+  expect(JSON.stringify(host.open('pages/entry/index', { id: 'order-7' }).data)).toContain('order-7')
 })
 
 it('keeps handwritten TSX registration and prefers an entry over its sibling view template', async () => {

@@ -123,7 +123,7 @@ function resolveViewComponent(ast: File, filename: string, componentName?: strin
       }
       // 原生入口从视图模块导入组件；多个别名可以指向同一函数，但不能猜入口导入了哪一个值。
       for (const statement of path.node.body) {
-        if (t.isExportDefaultDeclaration(statement) && !t.isTSInterfaceDeclaration(statement.declaration)) {
+        if (t.isExportDefaultDeclaration(statement) && !t.isTSInterfaceDeclaration(statement.declaration) && !t.isTSDeclareFunction(statement.declaration)) {
           select(statement.declaration)
         }
         else if (t.isExportNamedDeclaration(statement) && statement.exportKind !== 'type') {

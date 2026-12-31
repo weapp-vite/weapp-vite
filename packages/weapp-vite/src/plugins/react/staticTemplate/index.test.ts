@@ -263,6 +263,13 @@ export default function Home({ ready }) {
     expect(() => compileStaticReactPage(source, 'src/pages/home/index.tsx', 'default')).toThrow(ReactStaticTemplateUnsupportedError)
   })
 
+  it('uses the implementation of an overloaded default export', () => {
+    const source = `import { View } from '@weapp-vite/react'
+export default function Home(): null
+export default function Home() { return <View>ready</View> }`
+    expect(compileStaticReactPage(source, 'src/pages/home/index.tsx', 'default').template).toContain('<view>ready</view>')
+  })
+
   it('ignores returns that belong to nested functions', () => {
     const source = `import { Text } from '@weapp-vite/react'
 export default function Home({ items }) {

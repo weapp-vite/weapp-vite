@@ -1,3 +1,4 @@
+import type { NodePath, Scope } from '@weapp-vite/ast/babelTraverse'
 import type { File } from '@weapp-vite/ast/babelTypes'
 import type { CompilerContext } from '../../context'
 import { BABEL_TS_MODULE_PARSER_OPTIONS, parse, traverse } from '@weapp-vite/ast'
@@ -18,7 +19,7 @@ type DefaultExport
   /** 已有本地名称，直接引用。 */
   = | { kind: 'local', name: string }
     /** `export { default } from` 形式，需要补充本地导入。 */
-    | { kind: 'reexport', imported: string, source: string }
+    | { kind: 'reexport', imported: t.ExportSpecifier['local'], source: string }
     /** 匿名函数、类或表达式，需要命名后再导出。 */
     | { kind: 'expression', node: t.ExportDefaultDeclaration }
 
@@ -30,7 +31,8 @@ function findDefaultExport(ast: File): DefaultExport | undefined {
   for (const statement of ast.program.body) {
     if (t.isExportDefaultDeclaration(statement)) {
       const { declaration } = statement
-      if (t.isTSInterfaceDeclaration(declaration)) {
+      // 接口和函数重载签名没有运行时值。
+      if (t.isTSInterfaceDeclaration(declaration) || t.isTSDeclareFunction(declaration)) {
         continue
       }
       if ((t.isFunctionDeclaration(declaration) || t.isClassDeclaration(declaration)) && declaration.id) {
@@ -46,7 +48,7 @@ function findDefaultExport(ast: File): DefaultExport | undefined {
         continue
       }
       return statement.source
-        ? { imported: readModuleName(specifier.local), kind: 'reexport', source: statement.source.value }
+        ? { imported: specifier.local, kind: 'reexport', source: statement.source.value }
         : { kind: 'local', name: readModuleName(specifier.local) }
     }
   }
@@ -59,17 +61,31 @@ function unwrapTypeScriptExpression(node: t.Node): t.Node {
     : node
 }
 
+/** `declare` 声明和类型导入编译后会消失，调用的仍是宿主的全局函数。 */
+function hasRuntimeBinding(scope: Scope, name: string) {
+  const binding = scope.getBinding(name)
+  if (!binding) {
+    return false
+  }
+  const { node, parent } = binding.path
+  const ambient = t.isVariableDeclaration(parent) && parent.declare
+  const typeImport = (t.isImportDeclaration(parent) && parent.importKind === 'type') || (t.isImportSpecifier(node) && node.importKind === 'type')
+  return !ambient && !typeImport
+}
+
 /** 模块求值时会直接执行的原生注册视为手写入口；函数体内的调用和同名的本地绑定不算。 */
 function callsNativeRegister(ast: File) {
   let called = false
+  function visitCall(path: NodePath<t.CallExpression> | NodePath<t.OptionalCallExpression>) {
+    const callee = unwrapTypeScriptExpression(path.node.callee)
+    if (t.isIdentifier(callee) && NATIVE_REGISTER_NAMES.has(callee.name) && !hasRuntimeBinding(path.scope, callee.name)) {
+      called = true
+      path.stop()
+    }
+  }
   traverse(ast, {
-    CallExpression(path) {
-      const callee = unwrapTypeScriptExpression(path.node.callee)
-      if (t.isIdentifier(callee) && NATIVE_REGISTER_NAMES.has(callee.name) && !path.scope.hasBinding(callee.name, true)) {
-        called = true
-        path.stop()
-      }
-    },
+    CallExpression: visitCall,
+    OptionalCallExpression: visitCall,
     Function(path) {
       path.skip()
     },
@@ -108,7 +124,9 @@ export function injectReactEntryRegistration(
     name = component.name
   }
   else if (component.kind === 'reexport') {
-    appended.push(`import { ${component.imported} as ${name} } from ${JSON.stringify(component.source)}`)
+    // 字符串形式的导出名需要保留引号和转义。
+    const imported = code.slice(component.imported.start!, component.imported.end!)
+    appended.push(`import { ${imported} as ${name} } from ${JSON.stringify(component.source)}`)
   }
   else {
     const { declaration, end, start } = component.node
