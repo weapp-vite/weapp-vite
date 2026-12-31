@@ -13,7 +13,7 @@ feat(compiler,wevu): 使用 `@vue-jsx/compiler` 转换 JSX/TSX 和 Vue 单文件
 ### Breaking Changes 与迁移说明
 
 1. **移除旧版 `v-models` 双向绑定生成（`@wevu/compiler`）**：旧版 `<Panel v-models={[[foo, 'foo'], [bar, 'bar']]} />` 不再生成运行时双向绑定回调，编译时仅输出 `WV1003` 告警。请迁移为多个具名 `v-model` 写法，例如 `<Panel v-model:foo={foo} v-model:bar={bar} />`。
-2. **动态节点函数组件第二参数对齐 Vue 3 `SetupContext`（`wevu`）**：动态 JSX 局部函数组件的第二个参数由原来的 `(props, slots)` 调整为标准 Vue 3 上下文 `(props, { slots, emit, attrs, expose })`。请将旧写法 `(props, slots)` 迁移为解构写法 `(props, { slots })`。
+2. **动态节点函数组件第二参数对齐 Vue 3 `SetupContext`（`wevu`）**：动态 JSX 局部函数组件的第二个参数由原来的 `(props, slots)` 调整为标准 Vue 3 上下文 `(props, { slots, emit, attrs, expose })`。请将旧写法 `(props, slots)` 迁移为解构写法 `(props, { slots })`；仍直接从第二参数读取插槽的旧写法在编译时会输出 `WV1003` 告警，运行时也会输出一次性迁移提示。
 
 ### 其他改进与修复
 

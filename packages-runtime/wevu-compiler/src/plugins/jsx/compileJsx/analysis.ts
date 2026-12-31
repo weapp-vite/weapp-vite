@@ -37,6 +37,24 @@ function resolveRenderExpression(componentExpr: Expression, context: JsxCompileC
     for (const name of locals) {
       (context.localComponents ??= new Set()).add(name)
     }
+    if (t.isBlockStatement(render.setup.body)) {
+      const setupLocalBindings = new Map<string, Expression | t.FunctionDeclaration>()
+      for (const statement of render.setup.body.body) {
+        if (t.isFunctionDeclaration(statement) && statement.id) {
+          setupLocalBindings.set(statement.id.name, statement)
+        }
+        else if (t.isVariableDeclaration(statement) && statement.kind === 'const') {
+          for (const item of statement.declarations) {
+            if (t.isIdentifier(item.id) && item.init) {
+              setupLocalBindings.set(item.id.name, item.init)
+            }
+          }
+        }
+      }
+      if (setupLocalBindings.size) {
+        context.setupLocalBindings = setupLocalBindings
+      }
+    }
     context.setupRefBindings = collectSetupRefBindings(render.setup, context, locals)
     return render.expression
   }

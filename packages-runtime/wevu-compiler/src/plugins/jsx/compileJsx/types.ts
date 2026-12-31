@@ -1,4 +1,4 @@
-import type { Expression, File, JSXElement, JSXFragment } from '@weapp-vite/ast/babelTypes'
+import type { Expression, File, FunctionDeclaration, JSXElement, JSXFragment } from '@weapp-vite/ast/babelTypes'
 import type { WevuBindingManifestV1 } from '../../../types/bindingManifest'
 import type { CompilerDiagnostic } from '../../../types/diagnostics'
 import type { BaseLibraryCompileContext } from '../../../utils/baseLibrary'
@@ -51,6 +51,8 @@ export interface JsxCompileContext {
   setupRender?: boolean
   jsxModule?: File
   localComponents?: Set<string>
+  /** setup() 内声明的局部 const / function 绑定，供动态岛检查局部函数式组件。 */
+  setupLocalBindings?: Map<string, Expression | FunctionDeclaration>
   islandPlans?: JsxIslandPlan[]
   hostComponents?: Map<string, string>
   bindingScopeStack: Array<{

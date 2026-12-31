@@ -7,12 +7,13 @@ import { unwrapTypeScriptExpression } from '@weapp-vite/ast'
 import * as t from '@weapp-vite/ast/babelTypes'
 import { isBuiltinComponent } from '../../../auto-import-components/builtin'
 import { BABEL_TS_MODULE_PARSER_OPTIONS, parse, traverse } from '../../../utils/babel'
-import { addJsxDiagnostic } from './diagnostics'
+import { addJsxDiagnostic, warnLegacyFunctionalComponentSlots } from './diagnostics'
 import { normalizeCaptureBindings } from './directives'
 
 const EXTENSIONS = ['', '.tsx', '.jsx', '.ts', '.js'] as const
 const SCRIPT_FILE = /\.[cm]?[jt]sx?$/i
 const PACKAGE_FILE = /(?:^|[/\\])node_modules(?:[/\\]|$)/
+const SETUP_CONTEXT_PROPERTIES = new Set(['attrs', 'slots', 'emit', 'expose'])
 
 type Value = t.Expression | t.FunctionDeclaration
 interface Reference { name: string, source?: string }
@@ -271,11 +272,134 @@ function referenceExpression(candidate: t.Expression, parent: NodePath | null) {
   return candidate
 }
 
+/** 从成员访问或对象解构中提取静态属性名。 */
+function readStaticPropertyName(node: t.Node, computed: boolean): string | undefined {
+  if (!computed && t.isIdentifier(node)) {
+    return node.name
+  }
+  if (t.isStringLiteral(node)) {
+    return node.value
+  }
+  if (computed && t.isTemplateLiteral(node) && node.expressions.length === 0 && node.quasis.length === 1) {
+    return node.quasis[0]!.value.cooked ?? node.quasis[0]!.value.raw
+  }
+  return undefined
+}
+
+/** 查找函数式组件第二个参数上被直接访问的非标准 SetupContext 属性。 */
+function findLegacySetupContextProperty(referencePaths: NodePath[]): string | undefined {
+  for (const refPath of referencePaths) {
+    let current: NodePath = refPath
+    while (current.parentPath && (
+      current.parentPath.isTSAsExpression()
+      || current.parentPath.isTSTypeAssertion()
+      || current.parentPath.isTSNonNullExpression()
+      || current.parentPath.isTSSatisfiesExpression()
+      || current.parentPath.isParenthesizedExpression()
+    )) {
+      current = current.parentPath
+    }
+    const parent = current.parentPath
+    if (!parent) {
+      continue
+    }
+    if ((parent.isMemberExpression() || parent.isOptionalMemberExpression()) && parent.node.object === current.node) {
+      const property = readStaticPropertyName(parent.node.property, parent.node.computed)
+      if (property && !SETUP_CONTEXT_PROPERTIES.has(property)) {
+        return property
+      }
+    }
+    else if (parent.isVariableDeclarator() && parent.node.init === current.node && t.isObjectPattern(parent.node.id)) {
+      for (const item of parent.node.id.properties) {
+        if (!t.isObjectProperty(item)) {
+          continue
+        }
+        const property = readStaticPropertyName(item.key, item.computed)
+        if (property && !SETUP_CONTEXT_PROPERTIES.has(property)) {
+          return property
+        }
+      }
+    }
+  }
+  return undefined
+}
+
+/**
+ * 检查动态岛中作为 JSX 标签引用的函数式组件是否仍使用旧版 `(props, slots)` 签名。
+ */
+function inspectLegacyFunctionalComponent(
+  value: Value,
+  context: JsxCompileContext,
+  componentName?: string,
+  checked?: Set<t.Node>,
+) {
+  const fn = t.isFunctionDeclaration(value) ? value : unwrap(value)
+  if (!t.isFunctionDeclaration(fn) && !t.isFunctionExpression(fn) && !t.isArrowFunctionExpression(fn)) {
+    return
+  }
+  if (checked?.has(fn)) {
+    return
+  }
+  checked?.add(fn)
+  if (fn.params.length < 2) {
+    return
+  }
+  const rawSecond = fn.params[1]
+  const secondParam = t.isIdentifier(rawSecond)
+    ? rawSecond
+    : t.isAssignmentPattern(rawSecond) && t.isIdentifier(rawSecond.left)
+      ? rawSecond.left
+      : undefined
+  if (!secondParam) {
+    return
+  }
+  const statement = t.isFunctionDeclaration(fn)
+    ? (fn.id ? fn : t.exportDefaultDeclaration(fn))
+    : t.expressionStatement(fn)
+  let legacyProperty: string | undefined
+  traverse(t.file(t.program([statement])), {
+    Function(path) {
+      if (path.node !== fn) {
+        return
+      }
+      const binding = path.scope.getBinding(secondParam.name)
+      if (binding) {
+        legacyProperty = findLegacySetupContextProperty(binding.referencePaths)
+      }
+      path.stop()
+    },
+  })
+  if (legacyProperty) {
+    warnLegacyFunctionalComponentSlots(context, secondParam, secondParam.name, legacyProperty, componentName)
+  }
+}
+
 /** 只从实际保留的岛表达式追踪值绑定；不执行工厂，也不把整个依赖模块拼进页面脚本。 */
 function createIslandInventory(context: JsxCompileContext) {
   const sources: IslandSources = { roots: [], localTags: new Set(), objects: new Map(), components: new Map() }
   const imports: IslandImport[] = []
   const seen = new Set<t.Node>()
+  const checkedComponents = new Set<t.Node>()
+
+  function checkLocalTagComponent(value: Value, tagName: string, module?: Module) {
+    let current: Value = value
+    if (module) {
+      const aliasSeen = new Set<string>()
+      while (t.isExpression(current)) {
+        const unwrapped = unwrap(current)
+        if (!t.isIdentifier(unwrapped) || aliasSeen.has(unwrapped.name)) {
+          break
+        }
+        aliasSeen.add(unwrapped.name)
+        const next = module.locals.get(unwrapped.name)
+        if (!next || !('type' in next)) {
+          break
+        }
+        current = next
+      }
+    }
+    inspectLegacyFunctionalComponent(current, context, tagName, checkedComponents)
+  }
 
   function visit({ module, value, filename }: ResolvedBinding, plan = false) {
     if (seen.has(value)) {
@@ -288,11 +412,20 @@ function createIslandInventory(context: JsxCompileContext) {
     function follow(name: string, node: t.Node, tag?: t.JSXOpeningElement) {
       const binding = module.locals.get(name)
       if (!binding) {
+        if (plan && tag && context.setupLocalBindings?.has(name)) {
+          const setupBinding = context.setupLocalBindings.get(name)!
+          sources.localTags.add(tag)
+          checkLocalTagComponent(setupBinding, name)
+          if (!t.isLiteral(setupBinding)) {
+            visit({ module, value: setupBinding, filename })
+          }
+        }
         return
       }
       if ('type' in binding) {
         if (tag) {
           sources.localTags.add(tag)
+          checkLocalTagComponent(binding, name, module)
         }
         if (!t.isLiteral(binding)) {
           visit({ module, value: binding, filename })
@@ -348,6 +481,15 @@ function createIslandInventory(context: JsxCompileContext) {
         if (t.isJSXIdentifier(name) && !isBuiltinComponent(name.name)) {
           if (path.scope.hasBinding(name.name, true)) {
             sources.localTags.add(path.node)
+            const local = path.scope.getBinding(name.name)
+            const localValue = local?.path.isFunctionDeclaration()
+              ? local.path.node
+              : local?.path.isVariableDeclarator() && local.path.node.init
+                ? local.path.node.init
+                : undefined
+            if (localValue) {
+              checkLocalTagComponent(localValue, name.name, module)
+            }
           }
           else {
             follow(name.name, name, path.node)
@@ -392,7 +534,7 @@ function createIslandInventory(context: JsxCompileContext) {
   for (const plan of context.islandPlans ?? []) {
     visit({ module: entry, value: plan.root, filename: context.filename! }, true)
   }
-  return { sources, imports, visit }
+  return { sources, imports, visit, checkedComponents }
 }
 
 export function createJsxModuleResolver(
@@ -579,12 +721,14 @@ export function createJsxModuleResolver(
     if (!context.importedBindings?.size && !context.localComponents?.size) {
       return
     }
-    const { sources, imports, visit } = createIslandInventory(context)
+    const { sources, imports, visit, checkedComponents } = createIslandInventory(context)
     function include(ref: IslandImport) {
       const binding = lookupImport(ref.importer, ref.source, ref.importedName, ref.members)
       if (binding) {
         if (ref.tag) {
           sources.localTags.add(ref.tag)
+          const tagName = t.isJSXIdentifier(ref.tag.name) ? ref.tag.name.name : undefined
+          inspectLegacyFunctionalComponent(binding.value, context, tagName, checkedComponents)
         }
         if (t.isObjectExpression(binding.value) && t.isExpression(ref.node)) {
           sources.objects.set(ref.node, binding.value)

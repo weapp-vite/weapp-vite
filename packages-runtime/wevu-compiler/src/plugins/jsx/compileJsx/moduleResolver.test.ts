@@ -234,3 +234,148 @@ describe('createJsxModuleResolver', () => {
     expect(result.diagnostics?.filter(item => item.code === 'WV1003') ?? []).toEqual([])
   })
 })
+
+describe('legacy functional component slots migration warning (WV1003)', () => {
+  it('emits WV1003 for legacy (props, slots) default slot access and deduplicates repeated renders', async () => {
+    const entry = '/project/src/page.tsx'
+    const result = await compileJsxFile(`import { defineComponent } from 'wevu'
+
+      const Card = (props: any, slots: any) => <view>{slots.default?.()}{slots.footer?.()}</view>
+
+      export default defineComponent({
+        setup() {
+          return () => (
+            <view>
+              <Card><text>first</text></Card>
+              <Card><text>second</text></Card>
+            </view>
+          )
+        },
+      })`, entry)
+
+    const warnings = result.diagnostics?.filter(item => item.code === 'WV1003') ?? []
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toMatchObject({
+      code: 'WV1003',
+      severity: 'warning',
+      filename: entry,
+      loc: expect.objectContaining({
+        start: expect.objectContaining({ line: 3 }),
+      }),
+    })
+    expect(warnings[0]?.message).toContain('Card')
+    expect(warnings[0]?.message).toContain('(props, { slots })')
+  })
+
+  it('emits WV1003 for named slot, computed string slot, optional chaining and setup-local functional components', async () => {
+    const entry = '/project/src/page.tsx'
+    const namedResult = await compileJsxFile(`import { defineComponent } from 'wevu'
+
+      function HeaderCard(props: any, slots: any) {
+        return <view>{slots.header?.()}</view>
+      }
+
+      export default defineComponent({
+        setup() {
+          return () => <view><HeaderCard /></view>
+        },
+      })`, entry)
+
+    const namedWarnings = namedResult.diagnostics?.filter(item => item.code === 'WV1003') ?? []
+    expect(namedWarnings).toHaveLength(1)
+    expect(namedWarnings[0]?.message).toContain('slots.header')
+
+    const bracketResult = await compileJsxFile(`import { defineComponent } from 'wevu'
+
+      const BracketCard = (props: any, slots: any) => <view>{slots['default']?.()}</view>
+
+      export default defineComponent({
+        setup() {
+          const SetupCard = (props: any, slots: any) => <view>{slots?.header?.()}</view>
+          return () => <view><BracketCard /><SetupCard /></view>
+        },
+      })`, entry)
+
+    const bracketWarnings = bracketResult.diagnostics?.filter(item => item.code === 'WV1003') ?? []
+    expect(bracketWarnings).toHaveLength(2)
+    expect(bracketWarnings.map(item => item.message)).toEqual([
+      expect.stringContaining('BracketCard'),
+      expect.stringContaining('SetupCard'),
+    ])
+  })
+
+  it('emits WV1003 pointing to the imported module for imported legacy functional components', async () => {
+    const entry = '/project/src/page.tsx'
+    const cardFile = '/project/src/Card.tsx'
+    const result = await compileJsxFile(`import { defineComponent } from 'wevu'
+      import { Card } from './Card.tsx'
+
+      const Wrapper = () => (
+        <view>
+          <Card><text>one</text></Card>
+          <Card><text>two</text></Card>
+        </view>
+      )
+
+      export default defineComponent({
+        setup() {
+          return () => <Wrapper />
+        },
+      })`, entry, {
+      jsx: {
+        readFile(id) {
+          if (id === cardFile) {
+            return `export const Card = (props: any, slots: any) => <view>{slots.default?.()}</view>`
+          }
+          throw Object.assign(new Error(id), { code: 'ENOENT' })
+        },
+      },
+    })
+
+    const warnings = result.diagnostics?.filter(item => item.code === 'WV1003') ?? []
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toMatchObject({
+      code: 'WV1003',
+      filename: cardFile,
+      loc: expect.objectContaining({
+        start: expect.objectContaining({ line: 1 }),
+      }),
+    })
+    expect(warnings[0]?.message).toContain('Card')
+    expect(warnings[0]?.message).toContain('(props, { slots })')
+  })
+
+  it('does not emit WV1003 for standard Vue 3 functional components, defineComponent, single-arg components or plain helpers', async () => {
+    const result = await compileJsxFile(`import { defineComponent } from 'wevu'
+
+      const DestructuredCard = (props: any, { slots }: any) => <view>{slots.default?.()}</view>
+      const ContextCard = (props: any, ctx: any) => {
+        const inner = (ctx: any) => ctx.default?.()
+        ctx.emit('ready')
+        ctx.expose({ inner })
+        return <view {...ctx.attrs}>{ctx.slots.default?.()}</view>
+      }
+      const SingleArgCard = (props: any) => <view>{props.title}</view>
+      const DefinedCard = defineComponent((props: { title?: string }, ctx) => {
+        return () => <view>{props.title}{ctx.slots.default?.()}</view>
+      })
+      const formatPair = (left: string, right: { label: string }) => <text>{left}{right.label}</text>
+      const HelperHost = () => <view>{formatPair('x', { label: 'ok' })}</view>
+
+      export default defineComponent({
+        setup() {
+          return () => (
+            <view>
+              <DestructuredCard><text>a</text></DestructuredCard>
+              <ContextCard><text>b</text></ContextCard>
+              <SingleArgCard title="c" />
+              <DefinedCard title="d"><text>e</text></DefinedCard>
+              <HelperHost />
+            </view>
+          )
+        },
+      })`, '/project/src/page.tsx')
+
+    expect(result.diagnostics?.filter(item => item.code === 'WV1003') ?? []).toEqual([])
+  })
+})

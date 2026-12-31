@@ -274,6 +274,40 @@ interface IslandOptions extends InputOptions {
 
 type IslandComponent = IslandOptions | (IslandOptions & ((props: ComponentProps, context: WevuJsxContext) => unknown))
 
+const warnedLegacyFunctionalSlotComponents = new WeakSet<(...args: any[]) => unknown>()
+
+/**
+ * 检测函数式组件是否沿用旧版 `(props, slots)` 签名直接从第二参数读取插槽。
+ * 保持 Vue 3 `SetupContext` 语义纯净，不做隐式兼容，每个组件函数最多警告一次。
+ */
+function guardFunctionalComponentContext(component: (...args: any[]) => unknown, context: WevuJsxContext): WevuJsxContext {
+  if (
+    warnedLegacyFunctionalSlotComponents.has(component)
+    || (component.length < 2 && Object.keys(context.slots).length === 0)
+  ) {
+    return context
+  }
+  return new Proxy(context, {
+    get(target, prop, receiver) {
+      if (
+        typeof prop === 'string'
+        && !(prop in target)
+        && (prop === 'default' || hasOwn(target.slots, prop))
+        && !warnedLegacyFunctionalSlotComponents.has(component)
+      ) {
+        warnedLegacyFunctionalSlotComponents.add(component)
+        const name = component.name || 'AnonymousComponent'
+        // eslint-disable-next-line no-console
+        console.warn(
+          `[wevu] 函数式组件 "${name}" 直接在第二参数 context 上访问了插槽 "${prop}"。`
+          + `JSX 函数式组件现已对齐 Vue 3 SetupContext 签名，请将 (props, slots) => slots.${prop}() 迁移为 (props, { slots }) => slots.${prop}()。`,
+        )
+      }
+      return Reflect.get(target, prop, receiver)
+    },
+  })
+}
+
 function renderComponent(component: IslandComponent, raw: ComponentProps, children: unknown, render: IslandRender, depth: number, slot?: string) {
   const { tree } = render
   const slots = componentSlots(children)
@@ -323,7 +357,7 @@ function renderComponent(component: IslandComponent, raw: ComponentProps, childr
     let result: unknown
     if (typeof component === 'function') {
       state.exposed = undefined
-      result = component(state.props, context)
+      result = component(state.props, guardFunctionalComponentContext(component, context))
       if (typeof result === 'function') {
         result = result()
       }

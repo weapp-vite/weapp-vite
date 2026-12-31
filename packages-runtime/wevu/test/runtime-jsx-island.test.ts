@@ -820,4 +820,98 @@ describe('Wevu JSX dynamic island runtime', () => {
     expect(received?.data).toEqual({ label: 'from-factory' })
     expect(factoryFn).toHaveBeenCalledOnce()
   })
+
+  it('warns once without rendering slot content when a functional component accesses default slot on context directly', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const LegacyCard = (_props: Record<string, unknown>, slots: any) =>
+        createVNode('view', null, slots.default?.())
+
+      const target = {}
+      const first = normalizeJsxIsland.call(
+        target,
+        createVNode(LegacyCard, null, { default: () => createTextVNode('legacy-body') }),
+        'legacy-default',
+        islandAdapters,
+      )!
+      const second = normalizeJsxIsland.call(
+        target,
+        createVNode(LegacyCard, null, { default: () => createTextVNode('legacy-body-2') }),
+        'legacy-default',
+        islandAdapters,
+      )!
+
+      expect(first.children).toEqual([])
+      expect(second.children).toEqual([])
+      expect(warnSpy).toHaveBeenCalledOnce()
+      expect(warnSpy.mock.calls[0]?.[0]).toContain('LegacyCard')
+      expect(warnSpy.mock.calls[0]?.[0]).toContain('default')
+      expect(warnSpy.mock.calls[0]?.[0]).toContain('(props, { slots }) => slots.default()')
+    }
+    finally {
+      warnSpy.mockRestore()
+    }
+  })
+
+  it('warns when a functional component accesses a named slot or empty default slot on context directly', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const LegacyNamed = (_props: Record<string, unknown>, slots: any) =>
+        createVNode('view', null, slots.header?.())
+      const LegacyEmptyDefault = (_props: Record<string, unknown>, slots: any) =>
+        createVNode('view', null, slots.default?.())
+
+      const namedNode = normalizeJsxIsland.call(
+        {},
+        createVNode(LegacyNamed, null, { header: () => createTextVNode('legacy-header') }),
+        'legacy-named',
+        islandAdapters,
+      )!
+      const emptyNode = normalizeJsxIsland.call(
+        {},
+        createVNode(LegacyEmptyDefault),
+        'legacy-empty-default',
+        islandAdapters,
+      )!
+
+      expect(namedNode.children).toEqual([])
+      expect(emptyNode.children).toEqual([])
+      expect(warnSpy).toHaveBeenCalledTimes(2)
+      expect(warnSpy.mock.calls[0]?.[0]).toContain('LegacyNamed')
+      expect(warnSpy.mock.calls[0]?.[0]).toContain('header')
+      expect(warnSpy.mock.calls[0]?.[0]).toContain('(props, { slots }) => slots.header()')
+      expect(warnSpy.mock.calls[1]?.[0]).toContain('LegacyEmptyDefault')
+      expect(warnSpy.mock.calls[1]?.[0]).toContain('default')
+    }
+    finally {
+      warnSpy.mockRestore()
+    }
+  })
+
+  it('renders Vue 3 SetupContext functional components without emitting migration warnings', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const DestructuredPanel = (_props: Record<string, unknown>, { slots }: WevuJsxContext) =>
+        createVNode('view', null, slots.default?.())
+      const ContextPanel = (_props: Record<string, unknown>, ctx: WevuJsxContext) =>
+        createVNode('view', null, [ctx.slots.header?.(), ctx.slots.default?.()])
+
+      const node = normalizeJsxIsland.call({}, [
+        createVNode(DestructuredPanel, null, { default: () => createTextVNode('vue3-destructured') }),
+        createVNode(ContextPanel, null, {
+          header: () => createTextVNode('vue3-header'),
+          default: () => createTextVNode('vue3-ctx'),
+        }),
+      ], 'vue3-functional', islandAdapters)!
+
+      expect(node.children?.map(child => child.children?.map(leaf => leaf.text))).toEqual([
+        ['vue3-destructured'],
+        ['vue3-header', 'vue3-ctx'],
+      ])
+      expect(warnSpy).not.toHaveBeenCalled()
+    }
+    finally {
+      warnSpy.mockRestore()
+    }
+  })
 })
