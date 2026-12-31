@@ -63,6 +63,7 @@ describe('Web project matrix', () => {
   })
 
   it('parses frozen changed projects conservatively', () => {
+    vi.stubEnv('PR_CHANGED_PROJECTS', undefined)
     expect(parseChangedProjects(undefined)).toBeNull()
     expect(parseChangedProjects('')).toBeNull()
     expect(parseChangedProjects('null')).toBeNull()
