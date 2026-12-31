@@ -1,0 +1,17 @@
+{
+  "name": "react-tsx-entries",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "wv build"
+  },
+  "dependencies": {
+    "@weapp-vite/react": "workspace:*",
+    "react": "catalog:",
+    "react-reconciler": "catalog:"
+  },
+  "devDependencies": {
+    "miniprogram-api-typings": "catalog:",
+    "weapp-vite": "workspace:*"
+  }
+}

@@ -12,15 +12,17 @@ import { weapp } from '../src/vite'
 
 const roots: string[] = []
 const fixtureRoot = path.resolve(import.meta.dirname, '../../../e2e-apps/react-runtime-spike')
+const entriesSource = path.resolve(import.meta.dirname, '../../../e2e-apps/github-issues/fixtures/react-tsx-entries/src')
 afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
 })
 
-async function fixture(srcRoot = 'src') {
+async function fixture(srcRoot = 'src', source = path.join(fixtureRoot, 'src')) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'weapp-vite-react-host-'))
   roots.push(root)
-  for (const file of ['src', 'package.json', 'project.config.json', 'project.private.config.json']) {
-    await cp(path.join(fixtureRoot, file), path.join(root, file === 'src' ? srcRoot : file), { recursive: true })
+  await cp(source, path.join(root, srcRoot), { recursive: true })
+  for (const file of ['package.json', 'project.config.json', 'project.private.config.json']) {
+    await cp(path.join(fixtureRoot, file), path.join(root, file))
   }
   const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')) as {
     dependencies: Record<string, string>
@@ -109,7 +111,7 @@ function createHost(root: string) {
 }
 
 it.each([false, true])('registers default-exported TSX entries and runs their hooks (minify: %s)', async (minify) => {
-  const { root, config, read } = await fixture()
+  const { root, config, read } = await fixture('src', entriesSource)
   await build({ ...config, build: { minify } })
   expect(await read('pages/entry/index.wxml')).toContain('id="log"')
   expect(await read('pages/entry/index.wxml')).not.toContain('react_root')
@@ -131,7 +133,7 @@ it.each([false, true])('registers default-exported TSX entries and runs their ho
 })
 
 it('keeps handwritten TSX registration and prefers an entry over its sibling view template', async () => {
-  const { root, config, read } = await fixture()
+  const { root, config, read } = await fixture('src', entriesSource)
   const pages = path.join(root, 'src/pages')
   await writeFile(path.join(pages, 'entry/view.tsx'), 'import { View } from \'@weapp-vite/react\'\nexport function Panel() { return <View className="panel-only" /> }')
   const entry = path.join(pages, 'entry/index.tsx')

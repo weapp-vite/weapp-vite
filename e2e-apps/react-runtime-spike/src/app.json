@@ -4,9 +4,7 @@
     "pages/static/index",
     "pages/bubble/index",
     "pages/bubble-static/index",
-    "pages/interop/index",
-    "pages/entry/index",
-    "pages/entry-dynamic/index"
+    "pages/interop/index"
   ],
   "window": {
     "navigationBarTitleText": "React Runtime Spike"

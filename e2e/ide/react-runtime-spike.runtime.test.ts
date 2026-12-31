@@ -9,7 +9,7 @@ import { runWeappViteBuildWithLogCapture } from '../utils/buildLog'
 import { createDomAcceptance } from '../utils/domAcceptance'
 import { cleanupResidualIdeProcesses } from '../utils/ide-devtools-cleanup'
 import { resolveRuntimeProviderName } from '../utils/runtimeProvider'
-import { counterCheckpoint, ENTRY_DYNAMIC_ROUTE, ENTRY_ROUTE, entryCheckpoint, GENERIC_ROUTE, INTEROP_EDGES, INTEROP_ROUTE, interopCheckpoint, REACT_FIXTURE, reactControl, STATIC_ROUTE } from './reactRuntimeDom'
+import { counterCheckpoint, GENERIC_ROUTE, INTEROP_EDGES, INTEROP_ROUTE, interopCheckpoint, REACT_FIXTURE, reactControl, STATIC_ROUTE } from './reactRuntimeDom'
 
 const APP_ROOT = process.env.WEAPP_VITE_E2E_REACT_PROJECT
   ? path.resolve(process.env.WEAPP_VITE_E2E_REACT_PROJECT)
@@ -255,33 +255,6 @@ describe('react runtime spike (weapp e2e)', { concurrent: false }, () => {
     expect(result.payloadBytes).toEqual([37])
     await (await reactControl(page, '#name-input')).input('Ada')
     await dom.check('input-updated', app, page)
-  })
-
-  it('registers TSX entries and runs App and page hooks in native lifecycle order', async (context) => {
-    const loaded = 'app:launch app:show entry-1:load(1) entry-1:show entry-1:ready'
-    const pushed = `${loaded} entry-1:hide entry-2:load(2) entry-2:show entry-2:ready`
-    const returned = `${pushed} entry-2:unload entry-1:show`
-    const dom = createDomAcceptance(context, REACT_FIXTURE, [
-      entryCheckpoint({ id: 'loaded', action: 'App 启动后首个 TSX 页面依次执行 load、show、ready', page: 1, count: 0, log: loaded }),
-      entryCheckpoint({ id: 'incremented', action: '点击 increment 更新当前页面实例', page: 1, count: 1, log: loaded }),
-      entryCheckpoint({ id: 'pushed', action: '同一路由再次入栈，新实例持有独立参数和状态', page: 2, count: 0, log: pushed }),
-      entryCheckpoint({ id: 'returned', action: '返回后卸载新实例，原实例保留状态并再次显示', page: 1, count: 1, log: returned }),
-      { id: 'dynamic', route: ENTRY_DYNAMIC_ROUTE, action: '动态页面的子组件先于页面组件收到 load', nodes: [{ selector: '#log', text: `${returned} entry-1:unload child:load dynamic:load child:show` }, { selector: '.item', count: 1 }] },
-      { id: 'appended', route: ENTRY_DYNAMIC_ROUTE, action: '点击 append 新增列表项', nodes: [{ selector: '.item', count: 2 }] },
-    ])
-    const app = getMiniProgram()
-    let page = await app.reLaunch(`${ENTRY_ROUTE}?id=1`)
-    await dom.check('loaded', app, page)
-    await (await reactControl(page, '#increment')).tap()
-    await dom.check('incremented', app, page)
-    page = await app.navigateTo(`${ENTRY_ROUTE}?id=2`)
-    await dom.check('pushed', app, page)
-    page = await app.navigateBack()
-    await dom.check('returned', app, page)
-    page = await app.reLaunch(ENTRY_DYNAMIC_ROUTE)
-    await dom.check('dynamic', app, page)
-    await (await reactControl(page, '#append')).tap()
-    await dom.check('appended', app, page)
   })
 
   it('passes props, change events and default slots across all six interop edges', async (context) => {

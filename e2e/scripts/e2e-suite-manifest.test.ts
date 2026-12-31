@@ -404,6 +404,7 @@ describe('e2e suite manifest', () => {
     'ide/issue-1313-reactive-inline.runtime.test.ts',
     'ide/issue-1316-root-watch.runtime.test.ts',
     'ide/react-keyed-order.runtime.test.ts',
+    'ide/react-tsx-entries.runtime.test.ts',
     'ide/react-page-root-selection.runtime.test.ts',
     'ide/issue-1435-navigation-event-channel.runtime.test.ts',
     'ide/issue-997-rebuild.runtime.test.ts',

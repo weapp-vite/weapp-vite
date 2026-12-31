@@ -69,6 +69,7 @@ export default function App() {
 - 同一路由多次入栈时，每个页面实例持有独立的状态、参数和 hooks。
 - 入口已经在顶层调用 `Page()`、`App()` 或 `Component()` 时，编译器保留手写注册。现有的 `index.ts` 加 `view.tsx` 写法不需要修改。
 - 自动注册只处理 App 和页面，自定义组件仍使用手写的 `Component()` 入口。
+- 项目包含自动注册的 TSX 入口时，开发构建使用 classic HMR。请求 `stateful-experimental` 会在启动时回退到 classic，并输出原因 `native-registration`；修改源码后页面重新加载，不保留 React 状态。
 - 编译器生成的代码依赖 `@weapp-vite/react` 导出的注册函数，两个包需要一起升级；版本不匹配时构建会提示缺少 `registerReactPage` 或 `registerReactApp`。
 
 ## 原生 DOM renderer
