@@ -25,12 +25,11 @@ export function parseScriptSetupAst(content: string, filename: string): BabelFil
   }
 }
 
-export function collectMacroCallPaths(ast: BabelFile, filename: string, mode: 'static' | 'evaluate') {
+export function collectMacroCallPaths(ast: BabelFile, filename: string) {
   const macroNames = new Set<string>()
   const macroStatements: any[] = []
 
   traverse(ast, {
-    noScope: mode === 'static',
     CallExpression(path) {
       const callee = path.node.callee
       if (!t.isIdentifier(callee)) {

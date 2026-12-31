@@ -120,6 +120,18 @@ export default defineComponent({
     expect(analyzeWevuRuntimeCalls(ast)).toBeUndefined()
   })
 
+  it('resolves an aliased factory in its calling scope without counting shadowed calls', () => {
+    const result = transformScript(`
+import { createApp as start } from 'wevu'
+function mount() {
+  const options = { setData: { strategy: 'patch' } }
+  start(options)
+}
+function unrelated(start) { start(unknown) }`, { sourceMap: false })
+    expect(result.runtimeCapabilities).toEqual({ required: ['patchStrategy'] })
+    expectCanonicalCalls(result.code, ['patchStrategy'])
+  })
+
   it('keeps a no-feature module free of installer references', () => {
     const result = transformScript(`
 import { createApp } from 'wevu'

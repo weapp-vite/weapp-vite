@@ -14,8 +14,8 @@ function isNativeTag(name: string) {
   return name === 'slot' || isBuiltinComponent(name) || isHTMLTag(name) || isSVGTag(name)
 }
 
-// 只放行原生标签和至多一个简单属性。多属性可能需要去重，复杂语法仍由 Oxc 判断。
-const SIMPLE_OPENING = /<([a-z][a-z0-9-]*)(?:\s+([a-zA-Z][a-zA-Z0-9-]*)(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|\{\s*[\w.]+\s*\}))?)?\s*\/?>/y
+// 只放行原生标签和至多一个简单属性（含扁平对象或数组）。属性去重、嵌套语法仍由 Oxc 判断。
+const SIMPLE_OPENING = /<([a-z][a-z0-9-]*)(?:\s+([a-zA-Z][a-zA-Z0-9-]*)(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|\{\s*(?:[\w.]+|\{[\w\s.,:'"-]*\}|\[[\w\s.,'"-]*\])\s*\}))?)?\s*\/?>/y
 
 export function needsJsxAdapter(source: string) {
   // 标签名前的注释也以 </ 开头，不能按闭标签跳过。
@@ -32,7 +32,7 @@ export function needsJsxAdapter(source: string) {
       return true
     }
     const prop = match[2]
-    if (prop && (prop === 'on' || prop === 'nativeOn' || DIRECTIVE_ALIAS.test(prop))) {
+    if (prop && (prop === 'on' || prop === 'nativeOn' || DIRECTIVE_ALIAS.test(prop) || (prop === 'v-model' && match[0].includes('[')))) {
       return true
     }
   }

@@ -16,7 +16,7 @@ import { parseScriptSetupAst } from '../vue/transform/jsonMacros/parse'
 import { createJsonMerger } from '../vue/transform/jsonMerge'
 import { transformScript } from '../vue/transform/script'
 import { createJsxDiagnostics, reportJsxDiagnostics } from './compileJsx/diagnostics'
-import { prepareJsxScript } from './compileJsx/script'
+import { needsJsxTransform, prepareJsxScript } from './compileJsx/script'
 import { compileJsxTemplateAndCollectComponents } from './compileJsx/template'
 import { resolveJsxEntryTypes } from './resolveJsxProps'
 import { createJsxTemplateRegistrationSignature } from './templateRegistration'
@@ -52,22 +52,16 @@ export async function compileJsxFile(
   const jsonDefaults = options?.json?.defaults?.[jsonKind]
   const mergeJson = createJsonMerger(options?.json?.mergeStrategy, { filename, kind: jsonKind })
 
-  let scriptSource = source
   let parsed: File | undefined
-  let scriptMacroConfig: Record<string, any> | undefined
-  let scriptMacroHash: string | undefined
+  let macros: Awaited<ReturnType<typeof extractJsonMacroFromScriptSetupWithSourceMap>> | undefined
   const scriptLang = path.extname(filename).replace(LEADING_DOT_RE, '') || undefined
 
   if (mayContainJsonMacro(source)) {
     try {
       parsed = parseScriptSetupAst(source, filename)
-      const extracted = await extractJsonMacroFromScriptSetupWithSourceMap(source, filename, scriptLang, {
+      macros = await extractJsonMacroFromScriptSetupWithSourceMap(source, filename, scriptLang, {
         merge: (target, incoming) => mergeJson(target, incoming, 'macro'),
       }, sourceMaps ? { source, sourceFile: filename, offset: 0 } : undefined, parsed)
-      inputMap = composeSourceMaps(extracted.map, inputMap)
-      scriptSource = extracted.stripped
-      scriptMacroConfig = extracted.config
-      scriptMacroHash = extracted.macroHash
     }
     catch (error) {
       const message = error instanceof Error ? error.message : String(error)
@@ -127,13 +121,29 @@ export async function compileJsxFile(
       appShell: options?.appShell,
     })
   }
-  const prepared = prepareJsxScript(scriptSource, filename, islandPlans, sourceMaps, scriptSource === source ? ast : undefined, templateWarnings, options?.jsx?.componentEntry)
+  // 工具脚本保留原有格式；宏边界的注释需在剥离文本后重新附着。其余情况在脚本生成时直接移除节点。
+  const textRewrite = macros?.statements?.length && (!rawTemplate || macros.statements.some(node => node.leadingComments || node.trailingComments))
+    ? macros
+    : undefined
+  if (textRewrite) {
+    inputMap = composeSourceMaps(textRewrite.map, inputMap)
+  }
+  const prepared = prepareJsxScript(
+    textRewrite?.stripped ?? source,
+    filename,
+    islandPlans,
+    sourceMaps,
+    textRewrite ? undefined : ast,
+    templateWarnings,
+    options?.jsx?.componentEntry,
+    textRewrite ? undefined : macros?.statements,
+  )
   inputMap = composeSourceMaps(prepared.map, inputMap)
-  // Oxc 原生绑定仅在 JSX 路径加载，普通 Vue 脚本不应触发它。
-  const { transformVueJsxScript } = await import('./vueJsxTransform')
-  const vueJsxTransformed = transformVueJsxScript(prepared.code, filename, sourceMaps, {
-    warn: message => templateWarnings.push(message),
-  })
+  const vueJsxTransformed = needsJsxTransform(prepared.code, sourceMaps, inputMap)
+    ? (await import('./vueJsxTransform')).transformVueJsxScript(prepared.code, filename, sourceMaps, {
+        warn: message => templateWarnings.push(message),
+      })
+    : { code: prepared.code, map: null }
   const runtimeCapabilities = createWevuRuntimeCapabilityMetadataFromBindingManifest(bindingManifest)
   const transformedScript = transformScript(vueJsxTransformed.code, {
     skipComponentTransform: options?.skipComponentTransform ?? options?.isApp,
@@ -190,8 +200,8 @@ export async function compileJsxFile(
   if (jsonDefaults && Object.keys(jsonDefaults).length > 0) {
     configObj = mergeJson(configObj ?? {}, jsonDefaults, 'defaults')
   }
-  if (scriptMacroConfig && Object.keys(scriptMacroConfig).length > 0) {
-    configObj = mergeJson(configObj ?? {}, scriptMacroConfig, 'macro')
+  if (macros?.config && Object.keys(macros.config).length > 0) {
+    configObj = mergeJson(configObj ?? {}, macros.config, 'macro')
   }
   const config = mergeCompilerLayoutUsingComponents(
     configObj && Object.keys(configObj).length > 0
@@ -211,7 +221,7 @@ export async function compileJsxFile(
     meta: {
       hasScriptSetup: false,
       hasSetupOption: SETUP_CALL_RE.test(prepared.code),
-      jsonMacroHash: scriptMacroHash,
+      jsonMacroHash: macros?.macroHash,
       jsxDynamicIslands: dynamicIslands,
       templateRegistrationSignature: createJsxTemplateRegistrationSignature({
         template: compiledTemplateStr,

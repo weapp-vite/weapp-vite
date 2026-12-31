@@ -74,6 +74,15 @@ export default { render() { return <view>ready</view> } }`
     expect(result.script).not.toMatch(/definePageJson|onUpdate:name/)
   })
 
+  it('removes an unimported JSON macro even if no JSX needs lowering', async () => {
+    const source = `definePageJson({ navigationBarTitleText: 'Home' })
+export default { render() { return 'hello' } } as const`
+    const result = await compileJsxFile(source, '/src/Home.tsx', { isPage: true })
+    expect(result.script).toContain('hello')
+    expect(JSON.parse(result.config!)).toMatchObject({ navigationBarTitleText: 'Home' })
+    expect(result.script).not.toContain('definePageJson')
+  })
+
   it('keeps named models dynamic without treating text or other directives as legacy models', async () => {
     const source = `let foo = 1, bar = 2
 export default { render() { return <view>
@@ -181,6 +190,15 @@ export default defineComponent({
       { kind: 'root', depth: 0 },
       { kind: 'for', depth: 1, locals: ['row', 'index'] },
     ])
+  })
+
+  it('does not reuse a loop-local dependency filter outside its scope', async () => {
+    const source = `export default {render() {
+      return <view>{rows.map(row => <text>{row.title}</text>)}<text>{row.title}</text></view>
+    }}`
+    const { bindingManifest } = await compileJsxFile(source, '/src/list.tsx')
+    const text = bindingManifest!.bindings.filter(binding => binding.kind === 'text')
+    expect(text.map(binding => binding.sourcePaths)).toEqual([['rows'], ['row.title']])
   })
 
   it('keeps outer loop dependencies when nested JSX locals shadow their roots', async () => {

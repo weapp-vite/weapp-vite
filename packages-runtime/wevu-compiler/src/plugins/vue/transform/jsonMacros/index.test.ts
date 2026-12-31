@@ -106,6 +106,14 @@ definePageJson({
     expect(bundleRequireMock).not.toHaveBeenCalled()
   })
 
+  it.each([
+    'function f() { definePageJson({}) }',
+    'definePageJson({ value: definePageJson({}) })',
+  ])('rejects nested calls before evaluation: %s', async (source) => {
+    await expect(extractJsonMacroFromScriptSetup(source, 'nested.vue')).rejects.toThrow('顶层语句')
+    expect(bundleRequireMock).not.toHaveBeenCalled()
+  })
+
   it('rejects invalid macro source before producing static proof', async () => {
     await expect(extractJsonMacroFromScriptSetup('definePageJson({ title: })', 'src/pages/invalid.vue')).rejects.toThrow('解析')
     expect(bundleRequireMock).not.toHaveBeenCalled()

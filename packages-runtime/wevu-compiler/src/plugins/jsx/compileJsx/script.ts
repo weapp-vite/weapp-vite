@@ -1,4 +1,4 @@
-import type { File, ObjectExpression } from '@weapp-vite/ast/babelTypes'
+import type { File, ObjectExpression, Statement } from '@weapp-vite/ast/babelTypes'
 import type { EncodedSourceMapLike } from '../../../utils/sourcemap'
 import type { JsxIslandPlan } from './types'
 import { collectJsxImportedComponentsAndDefaultExportFromBabelAst } from '@weapp-vite/ast'
@@ -58,6 +58,11 @@ function rewriteSetupRenderClosure(node: ObjectExpression) {
   return result
 }
 
+/** 泛型等含 `<` 的脚本仍需由上游擦除类型。无 `<` 且已有原始映射时，不再生成恒等映射。 */
+export function needsJsxTransform(code: string, sourceMaps: boolean, inputMap: EncodedSourceMapLike | null | undefined) {
+  return code.includes('<') || (sourceMaps && !inputMap)
+}
+
 /** 模板剥离与动态岛注入共用同一棵树，保留剩余脚本在输入中的位置。 */
 export function prepareJsxScript(
   source: string,
@@ -67,6 +72,7 @@ export function prepareJsxScript(
   templateAst: File | undefined,
   warnings?: string[],
   componentEntry = true,
+  macroStatements?: readonly Statement[],
 ): { code: string, map: EncodedSourceMapLike | null } {
   // 模板分析结束后才修改这棵树；剥离 JSON 宏改变源码时不能沿用旧偏移。
   const ast = templateAst ?? babelParse(source, BABEL_TS_MODULE_PARSER_OPTIONS) as File
@@ -84,10 +90,15 @@ export function prepareJsxScript(
     isDefineComponentSource: source => source === 'wevu' || source === 'vue',
   })
   const component = t.isObjectExpression(exportDefaultExpression) ? exportDefaultExpression : undefined
-  let removedJsonMacroImport = false
+  let removedJsonMacro = false
   const body = ast.program.body
   for (let i = body.length - 1; i >= 0; i--) {
-    const statement = body[i]
+    const statement = body[i]!
+    if (macroStatements?.includes(statement)) {
+      removedJsonMacro = true
+      body.splice(i, 1)
+      continue
+    }
     if (!t.isImportDeclaration(statement) || statement.source.value !== 'weapp-vite') {
       continue
     }
@@ -99,7 +110,7 @@ export function prepareJsxScript(
       return !JSON_MACROS.has(t.isIdentifier(imported) ? imported.name : imported.value)
     })
     if (retained.length !== statement.specifiers.length) {
-      removedJsonMacroImport = true
+      removedJsonMacro = true
       if (retained.length) {
         statement.specifiers = retained
       }
@@ -116,7 +127,7 @@ export function prepareJsxScript(
     warnings?.push(`[JSX 编译] 未在 ${filename} 中移除 render 选项，输出脚本可能包含 JSX。`)
   }
 
-  if (!removedRender && !setupResult && !removedJsonMacroImport && !injected && !hasModifiers) {
+  if (!removedRender && !setupResult && !removedJsonMacro && !injected && !hasModifiers) {
     return { code: source, map: null }
   }
 

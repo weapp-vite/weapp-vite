@@ -16,7 +16,7 @@ import { createWevuRuntimeCapabilityMetadata, createWevuRuntimeCapabilityMetadat
 import { parseJsLike, traverse } from '../../../../utils/babel'
 import { composeSourceMaps } from '../../../../utils/sourcemap'
 import { createJsxDiagnostics, reportJsxDiagnostics } from '../../../jsx/compileJsx/diagnostics'
-import { prepareJsxScript } from '../../../jsx/compileJsx/script'
+import { needsJsxTransform, prepareJsxScript } from '../../../jsx/compileJsx/script'
 import { compileJsxTemplateAndCollectComponents } from '../../../jsx/compileJsx/template'
 import { resolveJsxEntryTypes } from '../../../jsx/resolveJsxProps'
 import { createJsxTemplateRegistrationSignature } from '../../../jsx/templateRegistration'
@@ -392,7 +392,7 @@ export async function compileScriptPhase(
         }
       }
     }
-    const jsxTransformed = jsxTemplate
+    const jsxTransformed = jsxTemplate && needsJsxTransform(scriptCode, options?.sourceMap !== false, scriptMap)
       ? (await import('../../../jsx/vueJsxTransform')).transformVueJsxScript(scriptCode, filename, options?.sourceMap !== false, {
           warn: message => jsxTemplate.warnings.push(message),
         })
