@@ -42,44 +42,58 @@ function resolvesWithinCopiedPackage(root: string, owner: string, request: strin
   }
 }
 
+/** 声明和动态导入不依赖作用域。只有可能引用外部包的 require 才需要检查同名绑定。 */
+function collectScriptRequests(ast: t.File, isExternal: (value: string) => boolean) {
+  const collected = new Set<string>()
+  const candidates = new Map<t.CallExpression, string>()
+  t.traverseFast(ast, (node) => {
+    if (t.isCallExpression(node)) {
+      const argument = node.arguments[0]
+      if (t.isIdentifier(node.callee, { name: 'require' }) && t.isStringLiteral(argument) && isExternal(argument.value)) {
+        candidates.set(node, argument.value)
+      }
+    }
+    else if (t.isImportDeclaration(node) || t.isExportNamedDeclaration(node) || t.isExportAllDeclaration(node) || t.isImportExpression(node)) {
+      if (t.isStringLiteral(node.source) && isExternal(node.source.value)) {
+        collected.add(node.source.value)
+      }
+    }
+  })
+  if (candidates.size) {
+    traverse(ast, {
+      CallExpression(nodePath) {
+        const value = candidates.get(nodePath.node)
+        if (value !== undefined && !nodePath.scope.hasBinding('require')) {
+          collected.add(value)
+        }
+      },
+    })
+  }
+  return [...collected].sort()
+}
+
+const READ_BATCH_SIZE = 16
+
 /** 只分析真正保留的运行时文件；局部 require、注释和字符串不构成外部依赖。 */
 export async function collectCopiedPackageRequests(root: string, npmDirectories: string[]) {
   const requests: { specifier: string, relativeFile: string }[] = []
   const files = new Set((await collectFiles(root)).sort())
-  for (const file of files) {
-    if (!/\.[cm]?js$/.test(file)) {
-      continue
-    }
-    const source = await fs.readFile(file, 'utf8')
-    const ast = parseCopiedScript(source, file)
-    const collected = new Set<string>()
-    const collect = (value: string) => {
-      if (!isBuiltin(value) && parseNpmPackageSpecifier(value) && !resolvesWithinCopiedPackage(root, file, value, files, npmDirectories)) {
-        collected.add(value)
+  const scripts = [...files].filter(file => /\.[cm]?js$/.test(file))
+  for (let offset = 0; offset < scripts.length; offset += READ_BATCH_SIZE) {
+    const batch = scripts.slice(offset, offset + READ_BATCH_SIZE)
+    // 批量读取，仍按文件顺序检查读取和语法错误，不在失败后留下悬空请求。
+    const sources = await Promise.allSettled(batch.map(file => fs.readFile(file, 'utf8')))
+    for (const [index, result] of sources.entries()) {
+      if (result.status === 'rejected') {
+        throw result.reason
       }
+      const file = batch[index]!
+      const ast = parseCopiedScript(result.value, file)
+      const specifiers = collectScriptRequests(ast, value => !isBuiltin(value)
+        && Boolean(parseNpmPackageSpecifier(value)) && !resolvesWithinCopiedPackage(root, file, value, files, npmDirectories))
+      const relativeFile = path.relative(root, file).replace(/\\/g, '/')
+      requests.push(...specifiers.map(specifier => ({ specifier, relativeFile })))
     }
-    traverse(ast, {
-      CallExpression(nodePath) {
-        const { callee, arguments: args } = nodePath.node
-        if (t.isIdentifier(callee, { name: 'require' }) && !nodePath.scope.hasBinding('require') && t.isStringLiteral(args[0])) {
-          collect(args[0].value)
-        }
-      },
-      ImportDeclaration(nodePath) { collect(nodePath.node.source.value) },
-      ExportNamedDeclaration(nodePath) {
-        if (nodePath.node.source) {
-          collect(nodePath.node.source.value)
-        }
-      },
-      ExportAllDeclaration(nodePath) { collect(nodePath.node.source.value) },
-      ImportExpression(nodePath) {
-        if (t.isStringLiteral(nodePath.node.source)) {
-          collect(nodePath.node.source.value)
-        }
-      },
-    })
-    const relativeFile = path.relative(root, file).replace(/\\/g, '/')
-    requests.push(...[...collected].sort().map(specifier => ({ specifier, relativeFile })))
   }
   return requests
 }
