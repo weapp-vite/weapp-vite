@@ -59,7 +59,7 @@ export const TEMPLATE_CATALOG = {
   'class-variance-authority': '^0.7.1',
   'comment-json': '^5.0.0',
   'estree-walker': '^3.0.3',
-  'eventsource-parser': '4.1.4',
+  'eventsource-parser': '4.1.5',
   'fast-glob': '^3.3.3',
   'get-tsconfig': '^4.14.8',
   'get-value': '^4.1.0',
@@ -81,7 +81,7 @@ export const TEMPLATE_CATALOG = {
   'socket.io-client': '^4.8.4',
   'tailwind-merge': '^3.7.3',
   'tailwind-variants': '^4.2.2',
-  'tdesign-miniprogram': '^1.18.1',
+  'tdesign-miniprogram': '^1.18.2',
   'ts-morph': '^29.1.1',
   'unplugin-auto-import': '^21.1.0',
   'uview-plus': '3.8.138',
@@ -90,7 +90,7 @@ export const TEMPLATE_CATALOG = {
   'vue-eslint-parser': '^10.5.1',
   'vue-router': '5.7.7',
   'vue-tsc': '~3.4.5',
-  'weapp-tailwindcss': '5.9.0',
+  'weapp-tailwindcss': '5.9.1',
   ai: '7.1.23',
   autoprefixer: '^10.7.1',
   axios: '^1.23.0',
@@ -139,10 +139,10 @@ export const TEMPLATE_CATALOG = {
 
 export const TEMPLATE_NAMED_CATALOG = {
   'tdesign-miniprogram-fixed': {
-    'tdesign-miniprogram': '1.18.1'
+    'tdesign-miniprogram': '1.18.2'
   },
   'weapp-tailwindcss-fixed': {
-    'weapp-tailwindcss': '5.9.0'
+    'weapp-tailwindcss': '5.9.1'
   },
   fixed: {
     execa: '10.2.1',

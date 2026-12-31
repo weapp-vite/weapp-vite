@@ -93,9 +93,21 @@ export interface App {
    * 网络超时时间。
    */
   networkTimeout?: {
+    /**
+     * @default 60000
+     */
     connectSocket?: number;
+    /**
+     * @default 60000
+     */
     downloadFile?: number;
+    /**
+     * @default 60000
+     */
     request?: number;
+    /**
+     * @default 60000
+     */
     uploadFile?: number;
     [k: string]: unknown;
   };
@@ -123,6 +135,8 @@ export interface App {
   };
   /**
    * 全局默认的渲染后端。
+   *
+   * @default "webview"
    */
   renderer?: "webview" | "skyline";
   /**
@@ -130,8 +144,17 @@ export interface App {
    */
   rendererOptions?: {
     skyline?: {
+      /**
+       * @default false
+       */
       defaultContentBox?: boolean;
+      /**
+       * @default false
+       */
       defaultDisplayBlock?: boolean;
+      /**
+       * @default false
+       */
       disableABTest?: boolean;
       [k: string]: unknown;
     };
@@ -212,120 +235,20 @@ export interface App {
    */
   tabBar?: {
     backgroundColor: string;
+    /**
+     * @default "black"
+     */
     borderStyle?: "black" | "white";
     color: string;
     custom?: boolean;
-    /**
-     * @minItems 2
-     * @maxItems 5
-     */
     list:
-      | [
-          {
-            iconPath?: string;
-            pagePath: string;
-            selectedIconPath?: string;
-            text: string;
-            [k: string]: unknown;
-          },
-          {
-            iconPath?: string;
-            pagePath: string;
-            selectedIconPath?: string;
-            text: string;
-            [k: string]: unknown;
-          }
-        ]
-      | [
-          {
-            iconPath?: string;
-            pagePath: string;
-            selectedIconPath?: string;
-            text: string;
-            [k: string]: unknown;
-          },
-          {
-            iconPath?: string;
-            pagePath: string;
-            selectedIconPath?: string;
-            text: string;
-            [k: string]: unknown;
-          },
-          {
-            iconPath?: string;
-            pagePath: string;
-            selectedIconPath?: string;
-            text: string;
-            [k: string]: unknown;
-          }
-        ]
-      | [
-          {
-            iconPath?: string;
-            pagePath: string;
-            selectedIconPath?: string;
-            text: string;
-            [k: string]: unknown;
-          },
-          {
-            iconPath?: string;
-            pagePath: string;
-            selectedIconPath?: string;
-            text: string;
-            [k: string]: unknown;
-          },
-          {
-            iconPath?: string;
-            pagePath: string;
-            selectedIconPath?: string;
-            text: string;
-            [k: string]: unknown;
-          },
-          {
-            iconPath?: string;
-            pagePath: string;
-            selectedIconPath?: string;
-            text: string;
-            [k: string]: unknown;
-          }
-        ]
-      | [
-          {
-            iconPath?: string;
-            pagePath: string;
-            selectedIconPath?: string;
-            text: string;
-            [k: string]: unknown;
-          },
-          {
-            iconPath?: string;
-            pagePath: string;
-            selectedIconPath?: string;
-            text: string;
-            [k: string]: unknown;
-          },
-          {
-            iconPath?: string;
-            pagePath: string;
-            selectedIconPath?: string;
-            text: string;
-            [k: string]: unknown;
-          },
-          {
-            iconPath?: string;
-            pagePath: string;
-            selectedIconPath?: string;
-            text: string;
-            [k: string]: unknown;
-          },
-          {
-            iconPath?: string;
-            pagePath: string;
-            selectedIconPath?: string;
-            text: string;
-            [k: string]: unknown;
-          }
-        ];
+      | [AppTabBarListItem, AppTabBarListItem]
+      | [AppTabBarListItem, AppTabBarListItem, AppTabBarListItem]
+      | [AppTabBarListItem, AppTabBarListItem, AppTabBarListItem, AppTabBarListItem]
+      | [AppTabBarListItem, AppTabBarListItem, AppTabBarListItem, AppTabBarListItem, AppTabBarListItem];
+    /**
+     * @default "bottom"
+     */
     position?: "bottom" | "top";
     selectedColor: string;
     [k: string]: unknown;
@@ -350,21 +273,63 @@ export interface App {
    * 全局的默认窗口表现。
    */
   window?: {
+    /**
+     * @default "#ffffff"
+     */
     backgroundColor?: string;
+    /**
+     * @default "#ffffff"
+     */
     backgroundColorBottom?: string;
+    /**
+     * @default "#ffffff"
+     */
     backgroundColorTop?: string;
+    /**
+     * @default "dark"
+     */
     backgroundTextStyle?: "dark" | "light";
+    /**
+     * @default false
+     */
     enablePullDownRefresh?: boolean;
+    /**
+     * @default "static"
+     */
     handleWebviewPreload?: "static" | "manual" | "auto";
+    /**
+     * @default false
+     */
     homeButton?: boolean;
     initialRenderingCache?: "static" | "dynamic" | "capture";
+    /**
+     * @default "#000000"
+     */
     navigationBarBackgroundColor?: string;
+    /**
+     * @default "white"
+     */
     navigationBarTextStyle?: string;
     navigationBarTitleText?: string;
+    /**
+     * @default "default"
+     */
     navigationStyle?: "default" | "custom";
+    /**
+     * @default 50
+     */
     onReachBottomDistance?: number;
+    /**
+     * @default "portrait"
+     */
     pageOrientation?: "portrait" | "auto" | "landscape";
+    /**
+     * @default "homePage"
+     */
     restartStrategy?: "homePage" | "homePageAndLatestPage";
+    /**
+     * @default "none"
+     */
     visualEffectInBackground?: "none" | "hidden";
     [k: string]: unknown;
   };
@@ -381,6 +346,14 @@ export interface App {
   [k: string]: unknown;
 }
 
+export type AppTabBarListItem = {
+  iconPath?: string;
+  pagePath: string;
+  selectedIconPath?: string;
+  text: string;
+  [k: string]: unknown;
+};
+
 /* eslint-disable */
 /**
  * This file was automatically generated by json-schema-to-typescript.
@@ -394,6 +367,8 @@ export interface App {
 export interface Component {
   /**
    * 声明当前配置对应自定义组件。
+   *
+   * @default true
    */
   component?: boolean;
   /**
@@ -414,6 +389,8 @@ export interface Component {
   };
   /**
    * 组件样式隔离策略。
+   *
+   * @default "isolated"
    */
   styleIsolation?: "isolated" | "apply-shared" | "shared";
   /**
@@ -438,22 +415,32 @@ export interface Component {
 export interface Page {
   /**
    * 窗口的背景色
+   *
+   * @default "#ffffff"
    */
   backgroundColor?: string;
   /**
    * 底部窗口的背景色，仅 iOS 支持
+   *
+   * @default "#ffffff"
    */
   backgroundColorBottom?: string;
   /**
    * 页面容器背景色。
+   *
+   * @default "#RRGGBBAA"
    */
   backgroundColorContent?: string;
   /**
    * 顶部窗口的背景色，仅 iOS 支持
+   *
+   * @default "#ffffff"
    */
   backgroundColorTop?: string;
   /**
    * 下拉 loading 的样式，仅支持 dark / light
+   *
+   * @default "dark"
    */
   backgroundTextStyle?: "dark" | "light";
   /**
@@ -465,10 +452,14 @@ export interface Page {
   };
   /**
    * 设置为 true 时页面整体不能上下滚动。
+   *
+   * @default false
    */
   disableScroll?: boolean;
   /**
    * 事件监听是否为 passive，若对页面单独设置则会覆盖全局的配置，详见 全局配置
+   *
+   * @default "否"
    */
   enablePassiveEvent?:
     | {
@@ -477,6 +468,8 @@ export interface Page {
     | boolean;
   /**
    * 是否开启当前页面下拉刷新。详见 Page.onPullDownRefresh
+   *
+   * @default false
    */
   enablePullDownRefresh?: boolean;
   /**
@@ -485,10 +478,14 @@ export interface Page {
   glassEaselWebview?: boolean;
   /**
    * 控制预加载下个页面的时机。支持 static / manual / auto
+   *
+   * @default "static"
    */
   handleWebviewPreload?: "static" | "manual" | "auto";
   /**
    * 在非首页、非页面栈最底层页面或非tabbar内页面中的导航栏展示home键
+   *
+   * @default false
    */
   homeButton?: boolean;
   /**
@@ -497,10 +494,14 @@ export interface Page {
   initialRenderingCache?: "static" | "dynamic" | "capture";
   /**
    * 导航栏背景颜色，如 #000000
+   *
+   * @default "#000000"
    */
   navigationBarBackgroundColor?: string;
   /**
    * 导航栏标题、状态栏颜色，仅支持 black / white
+   *
+   * @default "white"
    */
   navigationBarTextStyle?: string;
   /**
@@ -509,27 +510,46 @@ export interface Page {
   navigationBarTitleText?: string;
   /**
    * 导航栏样式，仅支持以下值：default 默认样式 custom 自定义导航栏，只保留右上角胶囊按钮。
+   *
+   * @default "default"
    */
   navigationStyle?: "default" | "custom";
   /**
    * 页面上拉触底事件触发时距页面底部距离，单位为px。详见 Page.onReachBottom
+   *
+   * @default 50
    */
   onReachBottomDistance?: number;
   /**
    * 屏幕旋转设置，支持 auto / portrait / landscape 详见 响应显示区域变化
+   *
+   * @default "portrait"
    */
   pageOrientation?: "portrait" | "auto" | "landscape";
   /**
    * 页面渲染后端。
+   *
+   * @default "webview"
    */
   renderer?: "webview" | "skyline";
   /**
    * 渲染后端选项，详情相关文档
+   *
+   * @default "否"
    */
-  rendererOptions?: string & {
+  rendererOptions?: {
     skyline?: {
+      /**
+       * @default false
+       */
       defaultContentBox?: boolean;
+      /**
+       * @default false
+       */
       defaultDisplayBlock?: boolean;
+      /**
+       * @default false
+       */
       disableABTest?: boolean;
       [k: string]: unknown;
     };
@@ -537,16 +557,22 @@ export interface Page {
   };
   /**
    * 重新启动策略配置
+   *
+   * @default "homePage"
    */
   restartStrategy?: "homePage" | "homePageAndLatestPage";
   /**
    * 单页模式相关配置
+   *
+   * @default "否"
    */
-  singlePage?: string & {
+  singlePage?: {
     [k: string]: unknown;
   };
   /**
    * 启用新版的组件样式
+   *
+   * @default "default"
    */
   style?: string;
   /**
@@ -561,6 +587,8 @@ export interface Page {
   };
   /**
    * 切入系统后台时，隐藏页面内容，保护用户隐私。支持 hidden / none，若对页面单独设置则会覆盖全局的配置，详见 全局配置
+   *
+   * @default "none"
    */
   visualEffectInBackground?: "none" | "hidden";
   [k: string]: unknown;
@@ -581,7 +609,13 @@ export interface Sitemap {
    * sitemap 匹配规则列表。
    */
   rules: {
+    /**
+     * @default "allow"
+     */
     action?: "allow" | "disallow";
+    /**
+     * @default "inclusive"
+     */
     matching?: "exact" | "inclusive" | "exclusive" | "partial";
     page: string;
     params?: string[];
