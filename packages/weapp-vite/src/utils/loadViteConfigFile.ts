@@ -71,17 +71,18 @@ export function isDefaultViteConfigBasename(filePath: string) {
 }
 
 async function resolveImplicitConfigFile(configRoot: string) {
-  for (const fileName of DEFAULT_VITE_CONFIG_FILES) {
-    const filePath = path.resolve(configRoot, fileName)
+  const candidates = DEFAULT_VITE_CONFIG_FILES.map(fileName => path.resolve(configRoot, fileName))
+  const found = await Promise.all(candidates.map(async (file) => {
     try {
-      await fs.access(filePath)
-      return filePath
+      await fs.access(file)
+      return true
     }
     catch {
-      continue
+      return false
     }
-  }
-  return undefined
+  }))
+  // 按配置文件优先级选择，不依赖文件系统的返回顺序。
+  return candidates.find((_, index) => found[index])
 }
 
 async function pathExists(target: string) {
@@ -537,7 +538,7 @@ export async function loadViteConfigFile(
     // 无 `type` 的项目先按 Vite 原始语义加载；只有 ESM-only 外部依赖导致失败时才改用 ESM 临时入口。
     const typelessConfig = resolvedConfigLoader === 'bundle'
       && resolvedConfigFile !== undefined
-      && await pathExists(resolvedConfigFile)
+      && (configFile === undefined || await pathExists(resolvedConfigFile))
       && (await resolveConfigModuleType(resolvedConfigFile)) === undefined
     return await withSuppressedWarningCodes(
       suppressedWarningCodes,
