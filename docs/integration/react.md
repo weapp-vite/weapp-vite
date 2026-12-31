@@ -18,6 +18,59 @@ export default defineConfig({
 
 React 项目中的 `.jsx` 和 `.tsx` 会由 React 编译链统一处理，不能与同一构建中的 Wevu JSX 混用。当前工作区验证组合为 React 19.3.x 和 `react-reconciler` 0.34.x，不依赖 `react-dom`。
 
+## 页面与 App 入口
+
+`app.json` 中的页面可以直接使用 `index.tsx` 作为入口。默认导出的组件由编译器注册为原生页面，不需要手写 `Page()`、创建 root 或转发事件：
+
+```tsx
+import { Button, Text, useLoad, usePullDownRefresh, useRouter, useShow, View } from '@weapp-vite/react'
+import { useState } from 'react'
+
+export default function OrderPage() {
+  const { params } = useRouter()
+  const [count, setCount] = useState(0)
+
+  useLoad(query => console.log('load', query.id))
+  useShow(() => console.log('show'))
+  usePullDownRefresh(() => wx.stopPullDownRefresh())
+
+  return (
+    <View>
+      <Text>{`订单 ${params.id}`}</Text>
+      <Button onTap={() => setCount(value => value + 1)}>{`点击 ${count} 次`}</Button>
+    </View>
+  )
+}
+```
+
+页面配置仍写在同目录的 `index.json` 或 `index.json.ts`，例如 `usingComponents` 和 `enablePullDownRefresh`。
+
+`app.tsx` 的默认导出会注册为原生 App，只用于运行应用级 hooks。组件的渲染结果不会显示，也不会包裹页面，因此其中的 Context Provider 对页面无效：
+
+```tsx
+import { useLaunch, useShow } from '@weapp-vite/react'
+
+export default function App() {
+  useLaunch(options => console.log('launch', options.path))
+  useShow(() => console.log('app show'))
+  return null
+}
+```
+
+| Hook | App | 页面 | 触发时机 |
+| --- | --- | --- | --- |
+| `useLaunch` | 支持 | 不支持 | 应用启动，只执行一次 |
+| `useShow`、`useHide` | 支持 | 支持 | 应用切换前后台，或页面显示、隐藏 |
+| `useLoad`、`useReady`、`useUnload` | 不支持 | 支持 | 页面加载、首次渲染完成、卸载 |
+| `usePullDownRefresh`、`useReachBottom` | 不支持 | 支持 | 下拉刷新、滚动触底 |
+| `useRouter` | 不支持 | 支持 | 返回当前页面的 `{ path, params }` |
+
+- 页面的子组件也可以使用页面 hooks，触发时子组件先于父组件执行。事件触发后才挂载的组件不会收到已经发生的事件。
+- 同一路由多次入栈时，每个页面实例持有独立的状态、参数和 hooks。
+- 入口已经在顶层调用 `Page()`、`App()` 或 `Component()` 时，编译器保留手写注册。现有的 `index.ts` 加 `view.tsx` 写法不需要修改。
+- 自动注册只处理 App 和页面，自定义组件仍使用手写的 `Component()` 入口。
+- 编译器生成的代码依赖 `@weapp-vite/react` 导出的注册函数，两个包需要一起升级；版本不匹配时构建会提示缺少 `registerReactPage` 或 `registerReactApp`。
+
 ## 原生 DOM renderer
 
 `weapp.react.renderer` 控制 React runtime 的宿主后端：`legacy`（默认）继续使用现有 host tree 和 `setData`；`auto` 仅在抖音 Render Mode V2 且 `tt.appDocument`、当前页面文档和 `__webviewId__` 均可用时选择原生 DOM，其他情况回退到 `legacy`；`native-dom` 在抖音以外或能力缺失时直接报告错误。该选项不改变 `renderMode` 的模板语义，也不提供逐 root 覆盖。

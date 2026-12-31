@@ -29,6 +29,7 @@ import { createPublicAssetSourcePlan } from '../../plugins/asset/publicSources'
 import { CompilerHmrResyncError, compilerSourceId, getCompilerHmrHost } from '../../plugins/compilerPlugin/hmr'
 import { ENTRY_GRAPH_CHANGE_REASON } from '../../plugins/hooks/useLoadEntry/entryChunkLifecycle'
 import { prepareOutputOwnership } from '../../plugins/outputFinalizer/ownership'
+import { resolveReactEntryType } from '../../plugins/react/entry'
 import { isReactHmrTemplateSource, resolveReactTemplateHmrCapability } from '../../plugins/react/hmr'
 import { setTailwindStyleOwners } from '../../plugins/tailwindcss/styleOwners'
 import { readCompilerInputSync } from '../../plugins/utils/sourceSnapshot'
@@ -777,7 +778,9 @@ class StatefulHmrSession {
       }
       let fallback: HmrRuntimeFallbackReason
       try {
-        fallback = resolveReactTemplateHmrCapability(react, normalizedFile, readCompilerInputSync(this.ctx.configService!, normalizedFile))!.fallback
+        const source = readCompilerInputSync(this.ctx.configService!, normalizedFile)
+        const entryType = resolveReactEntryType(this.ctx, source, normalizedFile)
+        fallback = resolveReactTemplateHmrCapability(react, normalizedFile, source, entryType)!.fallback
       }
       catch (error) {
         // 来源还包括 Tailwind 的同步 watcher；真实编译错误必须进入构建诊断，不能逃逸或伪装成回退成功。

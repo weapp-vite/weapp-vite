@@ -89,7 +89,7 @@ async function assertInteropAppOutput() {
   expect(nativeLeafWxml).toContain('<slot />')
   expect(wevuLeafWxml).toContain('<slot />')
   expect(reactLeafWxml).toContain('<slot />')
-  expect(reactLeafJs).toContain('../../renderer.js')
+  expect(reactLeafJs).toContain('../../common.js')
   expect(wevuLeafJs).toContain('../../weapp-vendors/wevu-runtime.js')
   await assertNoRestrictedRuntimeBuiltins(APP_ROOT)
 }

@@ -93,6 +93,7 @@ export function hasNativeComponentBridge(source: string) {
 
 function resolveViewComponent(ast: File, filename: string, componentName?: string) {
   const unsupported = () => new ReactStaticTemplateUnsupportedError(`[react] ${filename} 无法确定静态模板根组件；视图模块的值导出必须指向同一个本地函数声明`)
+  const defaultOnly = componentName === 'default'
   let component: FunctionDeclaration | undefined
   let view: NodePath<FunctionDeclaration> | undefined
   traverse(ast, {
@@ -112,7 +113,7 @@ function resolveViewComponent(ast: File, filename: string, componentName?: strin
         component = node
       }
 
-      if (componentName !== undefined) {
+      if (componentName !== undefined && !defaultOnly) {
         const binding = path.scope.getOwnBinding(componentName)
         if (!binding?.constant || !t.isFunctionDeclaration(binding.path.node)) {
           throw unsupported()
@@ -126,11 +127,14 @@ function resolveViewComponent(ast: File, filename: string, componentName?: strin
           select(statement.declaration)
         }
         else if (t.isExportNamedDeclaration(statement) && statement.exportKind !== 'type') {
-          if (statement.declaration && !t.isTSDeclareFunction(statement.declaration)) {
+          if (!defaultOnly && statement.declaration && !t.isTSDeclareFunction(statement.declaration)) {
             select(statement.declaration)
           }
           for (const specifier of statement.specifiers) {
             if (t.isExportSpecifier(specifier) && specifier.exportKind === 'type') {
+              continue
+            }
+            if (defaultOnly && !(t.isExportSpecifier(specifier) && t.isIdentifier(specifier.exported, { name: 'default' }))) {
               continue
             }
             if (statement.source || !t.isExportSpecifier(specifier)) {
@@ -139,7 +143,7 @@ function resolveViewComponent(ast: File, filename: string, componentName?: strin
             select(specifier.local)
           }
         }
-        else if ((t.isExportAllDeclaration(statement) && statement.exportKind !== 'type') || t.isTSExportAssignment(statement)) {
+        else if (!defaultOnly && ((t.isExportAllDeclaration(statement) && statement.exportKind !== 'type') || t.isTSExportAssignment(statement))) {
           throw unsupported()
         }
       }
@@ -171,6 +175,7 @@ function findReturnedTemplate(component: FunctionDeclaration): StaticTemplateRoo
   return undefined
 }
 
+/** `componentName` 指定模块内的组件；`default` 只看默认导出，不受其他值导出影响。 */
 export function compileStaticReactPage(
   source: string,
   filename: string,

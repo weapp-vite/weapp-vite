@@ -4,6 +4,8 @@ export const REACT_FIXTURE = 'e2e-apps/react-runtime-spike'
 export const GENERIC_ROUTE = '/pages/index/index'
 export const STATIC_ROUTE = '/pages/static/index'
 export const INTEROP_ROUTE = '/pages/interop/index'
+export const ENTRY_ROUTE = '/pages/entry/index'
+export const ENTRY_DYNAMIC_ROUTE = '/pages/entry-dynamic/index'
 
 export function counterCheckpoint(options: {
   id: string
@@ -30,6 +32,20 @@ export function counterCheckpoint(options: {
     )
   }
   return { id, action, route: mode === 'generic' ? GENERIC_ROUTE : STATIC_ROUTE, nodes }
+}
+
+export function entryCheckpoint(options: { id: string, action: string, page: number, count: number, log: string }): DomCheckpoint {
+  const { id, action, page, count, log } = options
+  return {
+    id,
+    action,
+    route: ENTRY_ROUTE,
+    nodes: [
+      { selector: '#route', text: `${ENTRY_ROUTE}?id=${page}` },
+      { selector: '#log', text: log },
+      { selector: '#increment', text: `count:${count}` },
+    ],
+  }
 }
 
 export const INTEROP_EDGES = [
