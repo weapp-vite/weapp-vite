@@ -48,7 +48,8 @@
 - Keep `weapp.react` as the project-level owner for all `.jsx` and `.tsx` modules; do not mix Wevu JSX in the same build.
 - Use the current workspace baseline of React 19.3.x, `react-reconciler` 0.34.x, and `@weapp-vite/react` without `react-dom`.
 - Start with `renderMode: 'auto'`; use `dynamic` only for reconciler-tree diagnostics and `static` for strict static-shape validation.
-- Create and unmount `createReactMiniProgramRoot` in the native page/component lifecycle, and forward host events through the root.
+- Default-export a component from a page `index.tsx` or `app.tsx` and let the compiler register it; use `useLoad`, `useShow`, `useRouter`, and the other lifecycle hooks from `@weapp-vite/react`.
+- For custom components and handwritten entries, create and unmount `createReactMiniProgramRoot` in the native lifecycle, and forward host events through the root.
 - Register native or Wevu custom components in `usingComponents` before declaring a top-level `createNativeComponent()` bridge in the current TSX file.
 - Treat the current React runtime as WeChat-only; Web, Alipay, and Douyin builds are not runtime compatibility evidence.
 

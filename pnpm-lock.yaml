@@ -382,8 +382,8 @@ catalogs:
       specifier: ^3.0.3
       version: 3.0.3
     eventsource-parser:
-      specifier: 4.1.4
-      version: 4.1.4
+      specifier: 4.1.5
+      version: 4.1.5
     execa:
       specifier: ^10.2.1
       version: 10.2.1
@@ -502,8 +502,8 @@ catalogs:
       specifier: ^4.3.5
       version: 4.3.5
     tdesign-miniprogram:
-      specifier: ^1.18.1
-      version: 1.18.1
+      specifier: ^1.18.2
+      version: 1.18.2
     tinyexec:
       specifier: ^1.6.0
       version: 1.6.0
@@ -556,8 +556,8 @@ catalogs:
       specifier: ~3.4.5
       version: 3.4.5
     weapp-tailwindcss:
-      specifier: 5.9.0
-      version: 5.9.0
+      specifier: 5.9.1
+      version: 5.9.1
     yaml:
       specifier: ^2.9.1
       version: 2.9.1
@@ -584,16 +584,16 @@ catalogs:
       version: 4.3.5
   tdesign-miniprogram-fixed:
     tdesign-miniprogram:
-      specifier: 1.18.1
-      version: 1.18.1
+      specifier: 1.18.2
+      version: 1.18.2
   tilde:
     vitest:
       specifier: 5.1.2
       version: 5.1.2
   weapp-tailwindcss-fixed:
     weapp-tailwindcss:
-      specifier: 5.9.0
-      version: 5.9.0
+      specifier: 5.9.1
+      version: 5.9.1
 
 overrides:
   '@devframes/agentic': 1.6.0
@@ -601,6 +601,8 @@ overrides:
   '@devframes/hub-ui': 1.6.0
   '@devframes/json-render': 1.6.0
   devframe: 1.6.0
+  glob@14.0.9: 15.0.20
+  miniflare@5.20261217.1>ws: 8.23.4
   socket.io>engine.io: 6.6.13
   engine.io>ws: 8.23.4
   engine.io-client>ws: 8.23.4
@@ -815,8 +817,8 @@ importers:
         specifier: ^2.7.0
         version: 2.7.0
       json-schema-to-typescript:
-        specifier: ^16.0.0
-        version: 16.0.0
+        specifier: ^18.3.0
+        version: 18.3.0
       just-diff:
         specifier: ^6.0.2
         version: 6.0.2
@@ -1191,7 +1193,7 @@ importers:
     dependencies:
       tdesign-miniprogram:
         specifier: 'catalog:'
-        version: 1.18.1
+        version: 1.18.2
     devDependencies:
       miniprogram-api-typings:
         specifier: catalog:latest
@@ -1252,7 +1254,7 @@ importers:
         version: 3.4.3
       tdesign-miniprogram:
         specifier: 'catalog:'
-        version: 1.18.1
+        version: 1.18.2
     devDependencies:
       '@douyin-microapp/typings':
         specifier: 'catalog:'
@@ -1292,7 +1294,7 @@ importers:
         version: 3.4.5(typescript@6.0.3)
       weapp-tailwindcss:
         specifier: 'catalog:'
-        version: 5.9.0(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
+        version: 5.9.1(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
       weapp-vite:
         specifier: workspace:*
         version: link:../../packages/weapp-vite
@@ -1341,7 +1343,7 @@ importers:
     dependencies:
       tdesign-miniprogram:
         specifier: 'catalog:'
-        version: 1.18.1
+        version: 1.18.2
     devDependencies:
       miniprogram-api-typings:
         specifier: 'catalog:'
@@ -1521,7 +1523,7 @@ importers:
         version: 6.0.3
       weapp-tailwindcss:
         specifier: 'catalog:'
-        version: 5.9.0(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
+        version: 5.9.1(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
       weapp-vite:
         specifier: workspace:*
         version: link:../../packages/weapp-vite
@@ -1533,7 +1535,7 @@ importers:
         version: 1.11.23
       tdesign-miniprogram:
         specifier: catalog:tdesign-miniprogram-fixed
-        version: 1.18.1
+        version: 1.18.2
       tslib:
         specifier: 'catalog:'
         version: 2.9.1
@@ -1573,7 +1575,7 @@ importers:
         version: 9.0.0(miniprogram-api-typings@5.3.2)
       tdesign-miniprogram:
         specifier: 'catalog:'
-        version: 1.18.1
+        version: 1.18.2
     devDependencies:
       '@vue/language-plugin-pug':
         specifier: ^3.4.5
@@ -1634,7 +1636,7 @@ importers:
         version: 12.1.0(@devframes/agentic@1.6.0)(cac@7.1.1)(crossws@0.4.17(srvx@1.0.11))(srvx@1.0.11)(vite@8.4.6)
       weapp-tailwindcss:
         specifier: 'catalog:'
-        version: 5.9.0(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
+        version: 5.9.1(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
       weapp-vite:
         specifier: workspace:*
         version: link:../../packages/weapp-vite
@@ -1658,7 +1660,7 @@ importers:
         version: 4.3.5
       weapp-tailwindcss:
         specifier: 'catalog:'
-        version: 5.9.0(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
+        version: 5.9.1(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
       weapp-vite:
         specifier: workspace:*
         version: link:../../packages/weapp-vite
@@ -1683,7 +1685,7 @@ importers:
     dependencies:
       tdesign-miniprogram:
         specifier: 'catalog:'
-        version: 1.18.1
+        version: 1.18.2
     devDependencies:
       '@weapp-vite/dashboard':
         specifier: workspace:*
@@ -1702,7 +1704,7 @@ importers:
         version: 4.3.5
       weapp-tailwindcss:
         specifier: 'catalog:'
-        version: 5.9.0(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
+        version: 5.9.1(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
       weapp-vite:
         specifier: workspace:*
         version: link:../../packages/weapp-vite
@@ -1732,7 +1734,7 @@ importers:
     dependencies:
       tdesign-miniprogram:
         specifier: 'catalog:'
-        version: 1.18.1
+        version: 1.18.2
     devDependencies:
       '@weapp-vite/dashboard':
         specifier: workspace:*
@@ -1754,7 +1756,7 @@ importers:
         version: link:../../packages/weapp-ide-cli
       weapp-tailwindcss:
         specifier: 'catalog:'
-        version: 5.9.0(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
+        version: 5.9.1(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
       weapp-vite:
         specifier: workspace:*
         version: link:../../packages/weapp-vite
@@ -1772,7 +1774,7 @@ importers:
         version: 6.0.3
       weapp-tailwindcss:
         specifier: 'catalog:'
-        version: 5.9.0(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
+        version: 5.9.1(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
       weapp-vite:
         specifier: workspace:*
         version: link:../../packages/weapp-vite
@@ -1850,7 +1852,7 @@ importers:
         version: 3.4.5(typescript@6.0.3)
       weapp-tailwindcss:
         specifier: 'catalog:'
-        version: 5.9.0(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
+        version: 5.9.1(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
       weapp-vite:
         specifier: workspace:*
         version: link:../../packages/weapp-vite
@@ -1983,7 +1985,7 @@ importers:
         version: link:../../@weapp-core/constants
       tdesign-miniprogram:
         specifier: 'catalog:'
-        version: 1.18.1
+        version: 1.18.2
       weapp-vite:
         specifier: workspace:*
         version: link:../../packages/weapp-vite
@@ -2001,7 +2003,7 @@ importers:
         version: 5.3.2
       tdesign-miniprogram:
         specifier: 'catalog:'
-        version: 1.18.1
+        version: 1.18.2
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
@@ -2040,7 +2042,7 @@ importers:
         version: 9.0.0(miniprogram-api-typings@5.3.2)
       tdesign-miniprogram:
         specifier: 'catalog:'
-        version: 1.18.1
+        version: 1.18.2
     devDependencies:
       '@vitejs/devtools':
         specifier: 0.9.3
@@ -2099,7 +2101,7 @@ importers:
         version: 4.3.5
       weapp-tailwindcss:
         specifier: catalog:weapp-tailwindcss-fixed
-        version: 5.9.0(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
+        version: 5.9.1(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
       weapp-vite:
         specifier: workspace:*
         version: link:../../packages/weapp-vite
@@ -2295,7 +2297,7 @@ importers:
         version: link:../../packages-runtime/web-apis
       eventsource-parser:
         specifier: 'catalog:'
-        version: 4.1.4
+        version: 4.1.5
       weapp-vite:
         specifier: workspace:*
         version: link:../../packages/weapp-vite
@@ -2346,7 +2348,7 @@ importers:
     dependencies:
       tdesign-miniprogram:
         specifier: 'catalog:'
-        version: 1.18.1
+        version: 1.18.2
     devDependencies:
       '@weapp-vite/dashboard':
         specifier: workspace:*
@@ -2395,7 +2397,7 @@ importers:
     dependencies:
       tdesign-miniprogram:
         specifier: 'catalog:'
-        version: 1.18.1
+        version: 1.18.2
     devDependencies:
       '@egoist/tailwindcss-icons':
         specifier: 'catalog:'
@@ -3029,7 +3031,7 @@ importers:
     devDependencies:
       eventsource-parser:
         specifier: 'catalog:'
-        version: 4.1.4
+        version: 4.1.5
 
   packages-runtime/wevu:
     dependencies:
@@ -3525,7 +3527,7 @@ importers:
         version: 3.4.5(typescript@6.0.3)
       weapp-tailwindcss:
         specifier: 'catalog:'
-        version: 5.9.0(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
+        version: 5.9.1(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
       weapp-vite:
         specifier: workspace:*
         version: link:../weapp-vite
@@ -3744,7 +3746,7 @@ importers:
         version: 2.0.3
       weapp-tailwindcss:
         specifier: 'catalog:'
-        version: 5.9.0(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
+        version: 5.9.1(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
     devDependencies:
       '@types/micromatch':
         specifier: 4.0.10
@@ -4052,7 +4054,7 @@ importers:
         version: link:../weapp-ide-cli
       weapp-tailwindcss:
         specifier: 'catalog:'
-        version: 5.9.0(@oxc-project/types@0.163.0)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
+        version: 5.9.1(@oxc-project/types@0.163.0)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
       wevu:
         specifier: workspace:*
         version: link:../../packages-runtime/wevu
@@ -4357,7 +4359,7 @@ importers:
     dependencies:
       tdesign-miniprogram:
         specifier: 'catalog:'
-        version: 1.18.1
+        version: 1.18.2
     devDependencies:
       '@icebreakers/eslint-config':
         specifier: 'catalog:'
@@ -4560,7 +4562,7 @@ importers:
         version: 1.11.23
       tdesign-miniprogram:
         specifier: catalog:tdesign-miniprogram-fixed
-        version: 1.18.1
+        version: 1.18.2
       tslib:
         specifier: 'catalog:'
         version: 2.9.1
@@ -4609,7 +4611,7 @@ importers:
     dependencies:
       tdesign-miniprogram:
         specifier: 'catalog:'
-        version: 1.18.1
+        version: 1.18.2
     devDependencies:
       '@icebreakers/eslint-config':
         specifier: 'catalog:'
@@ -4752,7 +4754,7 @@ importers:
         version: 3.4.5(typescript@6.0.3)
       weapp-tailwindcss:
         specifier: 'catalog:'
-        version: 5.9.0(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
+        version: 5.9.1(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
       weapp-vite:
         specifier: workspace:*
         version: link:../../packages/weapp-vite
@@ -4837,7 +4839,7 @@ importers:
         version: 0.1.12
       tdesign-miniprogram:
         specifier: 'catalog:'
-        version: 1.18.1
+        version: 1.18.2
     devDependencies:
       autoprefixer:
         specifier: 'catalog:'
@@ -4850,7 +4852,7 @@ importers:
         version: 4.3.5
       weapp-tailwindcss:
         specifier: 'catalog:'
-        version: 5.9.0(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
+        version: 5.9.1(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6)
       weapp-vite:
         specifier: workspace:*
         version: link:../../../../packages/weapp-vite
@@ -4896,7 +4898,7 @@ importers:
     dependencies:
       tdesign-miniprogram:
         specifier: 'catalog:'
-        version: 1.18.1
+        version: 1.18.2
     devDependencies:
       weapp-vite:
         specifier: workspace:*
@@ -5072,7 +5074,7 @@ importers:
         version: 1.11.23
       tdesign-miniprogram:
         specifier: 'catalog:'
-        version: 1.18.1
+        version: 1.18.2
     devDependencies:
       typescript:
         specifier: 'catalog:'
@@ -5220,8 +5222,8 @@ importers:
         specifier: ^14.2.0
         version: 14.2.0
       theme-transition:
-        specifier: ^2.1.3
-        version: 2.1.3(tailwindcss@4.3.5)
+        specifier: ^3.0.0
+        version: 3.0.0(tailwindcss@4.3.5)
       vue:
         specifier: 'catalog:'
         version: 3.5.48(typescript@6.0.3)
@@ -5242,8 +5244,8 @@ importers:
         specifier: 'catalog:'
         version: 1.2.3
       '@iconify-json/vscode-icons':
-        specifier: ^1.2.111
-        version: 1.2.111
+        specifier: ^1.2.112
+        version: 1.2.112
       '@shikijs/vitepress-twoslash':
         specifier: ^4.8.3
         version: 4.8.3(supports-color@10.2.2)(typescript@6.0.3)
@@ -5403,10 +5405,6 @@ packages:
 
   '@antfu/install-pkg@2.1.0':
     resolution: {integrity: sha512-sdg9NxU3zR4Mnawfbc/x6GB5Wf17WYud5qOuEuxXjaKpYpMkISSJEjItGebXJ2bQ4DIcly4NYH23mtkGJjvKUw==}
-
-  '@apidevtools/json-schema-ref-parser@11.9.3':
-    resolution: {integrity: sha512-60vepv88RwcJtSHrD6MjIL6Ta3SOYbgfnkHb+ppAVK+o9mXprRtulx7VlRl3lN3bbvysAfCS7WMVfhUYemB0IQ==}
-    engines: {node: '>= 16'}
 
   '@arethetypeswrong/core@0.18.5':
     resolution: {integrity: sha512-9ytjzGwxjm9Uz7I9avfbt5vlQt6uk9uRRESzJjqrznl6WKvI6dwYTo+vJ3U02Wrq/mR3iql/PzhvHhKdJIAjDQ==}
@@ -7326,8 +7324,8 @@ packages:
   '@iconify-json/simple-icons@1.2.101':
     resolution: {integrity: sha512-MXJkMZDancJ/9I+Bgdthi9kXvn3AwWStxoTHwEPwAFQ9kMLBASO1BSstg52fNtjXeizm1Wi91R+QnWxNGkWHPQ==}
 
-  '@iconify-json/vscode-icons@1.2.111':
-    resolution: {integrity: sha512-deAizf04tiZumbeGo+9agKGR8QmbS+RpjthETZnH2hJhDRctrs9EiixuaR/+tGbELkMCTpt1m32IodcjEx8TQQ==}
+  '@iconify-json/vscode-icons@1.2.112':
+    resolution: {integrity: sha512-7TKY6ye7fvILpJTZDtl8kRYsFSr7LlIBOsBPaYCUhqcPYrgedZ96tGgx1gcvC6SVKa7m/nfFZ6VQ7VZBBf4jbA==}
 
   '@iconify/tailwind4@1.2.3':
     resolution: {integrity: sha512-z8SKiMHRASJKF/IY//87MF88lcB7ulxh8vlhQXXLWsBkNtOh6ese9R41MyGpQeqXdRvQVt+/fX2glQtHFjQ+MA==}
@@ -7838,9 +7836,6 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.9':
     resolution: {integrity: sha512-3Belt6tdc8bPgAtbcmdtNJlirVoTmEb5e2gC94PnkwEW9jI6CAHUeoG85tjWP5WquqfavoMtMwiG4P926ZKKuQ==}
-
-  '@jsdevtools/ono@7.1.3':
-    resolution: {integrity: sha512-4JQNk+3mVzK3xh2rqd6RB4J46qUR19azEHBneZyTZM+c456qOrbbM/5xcR8huNCCcbVt7+UmizG6GuUvPvKUYg==}
 
   '@json-render/core@0.23.2':
     resolution: {integrity: sha512-2BRXjS2uWLLmlPnlw9kvtCYJFSmnYqBhUyqf6dx7MheKhedGoz80rf4s0XTdGDVue2MLwnFqpcamcEnHi1HLeQ==}
@@ -11566,54 +11561,54 @@ packages:
     resolution: {integrity: sha512-SHyZk4kFcQrmBvsZk5/5IEqLaYXFuBU2yQi4lRbb/r5rQmLtsAAxNPKpKqE2tFqPcfx69w6MTkEgOdzJVnMgSg==}
     engines: {node: ^20.19.0 || >=22.12.0}
 
-  '@weapp-tailwindcss/native-darwin-arm64@5.9.0':
-    resolution: {integrity: sha512-t2N8FAkh7wBiND8pQLWVDtp1gPvLMXqjYosL9NpSV74SSKjhgn1njrcj5ipHB+bQUKTy3H0aO80F2NYEL+EFWA==}
+  '@weapp-tailwindcss/native-darwin-arm64@5.9.1':
+    resolution: {integrity: sha512-ve+AHc8tdLBgp2UHa38ALW4a9AKByVmzbs4DnDQ1OUkLXZnr1yQvUPGCQY5NI1UiiOUppP/B0XyuY8yPqN+LTw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [darwin]
 
-  '@weapp-tailwindcss/native-darwin-x64@5.9.0':
-    resolution: {integrity: sha512-H1/UOEmFppEZub5yYfhZ6OtxgZTLSl6zcvT3UJXlaDwCS3kuHm8GwBnWf/kvPrkrVCH5y6s3qVahivjhNAL4jQ==}
+  '@weapp-tailwindcss/native-darwin-x64@5.9.1':
+    resolution: {integrity: sha512-t7KS1Pow5xL5XQ2KU8TYsykQUiXwHYYh3zWstuQ2WYW50ausA3pGlACOBT8nuAXqmeq3uRfFetM0sHP9jaSC8w==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [darwin]
 
-  '@weapp-tailwindcss/native-linux-arm64-gnu@5.9.0':
-    resolution: {integrity: sha512-b5gMTJMX1D1MzKoRnsK60Y1twHDc/vkmpodzezgD4ly8aOcbG7rVg1eEvb20MQDOcB3EZ7iOGEEveFlFdzbIbg==}
+  '@weapp-tailwindcss/native-linux-arm64-gnu@5.9.1':
+    resolution: {integrity: sha512-cAgCrn8TKv7aZZ2nihD2CFOXk+H8Pi6CbLByXqTb6AhhV4OuulSJQdq8yG4hVYr39aTYHkiQORxEQFObMOKZtw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@weapp-tailwindcss/native-linux-arm64-musl@5.9.0':
-    resolution: {integrity: sha512-i+vY31IUxY8l+RNxt8NDfgoNQfXzq4eBrxPmHF4ejfkB2f8rCosyhywpL8JSCR4FjRgHX/IPgsGaRPwwMsKCZw==}
+  '@weapp-tailwindcss/native-linux-arm64-musl@5.9.1':
+    resolution: {integrity: sha512-TvktBFFFBgQACHS5aGhS5PJzdfYuiBHjt8mLrkHPxu0uSlwD2S90/LEz7D19UOWJl9AfHHt38fqTMR194z70Vw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@weapp-tailwindcss/native-linux-x64-gnu@5.9.0':
-    resolution: {integrity: sha512-FoSftJ7muR6bMl8aG6E9ez0YQQ01kqbCxXeg0Nqo1oVnkUFkabRZYld02f1Nd8/y3KGQjZB6Q2RRrAn99uQ0mA==}
+  '@weapp-tailwindcss/native-linux-x64-gnu@5.9.1':
+    resolution: {integrity: sha512-qS7sUVak+oBr3hrncinr/TpuLxydwDPBKYb8V7QYJUw1vmHO14/gOI/apMTPKFS9NajzrkzI2m9Owf/P25lCyQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@weapp-tailwindcss/native-linux-x64-musl@5.9.0':
-    resolution: {integrity: sha512-aEOSceL/GOTL6pmg7i189DpJga1sok/7eNexzJ2eJwDk+GhDmQDvTGLUMSlMjrUusrv70MY8YXtojPLBhoBjuA==}
+  '@weapp-tailwindcss/native-linux-x64-musl@5.9.1':
+    resolution: {integrity: sha512-G39FKumX9Bgi7ehw/U31b+VZpsaaOdjhKTxaX64oawXVV1eELL7Kri+wt4yN4J+YnHIhlU0aBdYzQoTbgSqDoA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@weapp-tailwindcss/native-win32-arm64-msvc@5.9.0':
-    resolution: {integrity: sha512-nX6jrgdRWyJxzQeYRgEVEJm9mYnSiu+Ywns0x9a/O8OQylUUod0+19LWodWrXPcxYzX9/K1b3hmBHX3sCKMisA==}
+  '@weapp-tailwindcss/native-win32-arm64-msvc@5.9.1':
+    resolution: {integrity: sha512-EQW+2AiEngWfWUS/nOj0iVuBun+HqGSO0paI86tAvZuVCb29C9063+dIGXU+Q2OeXmYVx3cwfRXuOB0wvCt9JA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [win32]
 
-  '@weapp-tailwindcss/native-win32-x64-msvc@5.9.0':
-    resolution: {integrity: sha512-cre6ZK/1ayYRJ3sd59gVPX74uCx9ZQuZxz10zC2pQocfeitLeF9cSKHCtpW6SV0zsNvZrGJ4fBzgQvcY/FOQRA==}
+  '@weapp-tailwindcss/native-win32-x64-msvc@5.9.1':
+    resolution: {integrity: sha512-nNnqPBPVqurthb8S0SrPuk+ipXD3JyKMPbQWboB6AjerS6SPzaRSnS8SdmALjFzNSWDKrZkX1HW0wacsShYh4Q==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [win32]
@@ -11624,8 +11619,8 @@ packages:
     peerDependencies:
       postcss: ^8.4.38
 
-  '@weapp-tailwindcss/postcss@4.1.4':
-    resolution: {integrity: sha512-7M8+AEfx/ZVLy0MgoO22SztZf7RUnXpiJRzjAcT++KmkbDCReFiVXIZJa6cH03NjVlcmcuuhwB4CAvrIfv016A==}
+  '@weapp-tailwindcss/postcss@4.1.5':
+    resolution: {integrity: sha512-zso7oB00LFprxlcVjqFUJMO/3pBKLDYZDq4UGLKOoTWzF+uDXRYD7f6TqbCOv0R34ELIJtL5R7psRzJ96/wKpg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       lightningcss: ^1.33.0
@@ -13443,8 +13438,8 @@ packages:
     resolution: {integrity: sha512-/5t4SYyW9BKNYLq0xUpyZlEILwcKHo60oz4fQWIUuLiWuP1rCOfEj+yKX2Yby2dgwFW+Uz3mGPN+VUKIXq+FYA==}
     engines: {node: '>=18.0.0'}
 
-  eventsource-parser@4.1.4:
-    resolution: {integrity: sha512-oBat9MkUJyVGLgg5EKCanCi0biP4cLLVkTHJz5hkvbjNeaYsGrg7avIlq1s0HzK8CvQgmWIjUzD5rG6JvleTIQ==}
+  eventsource-parser@4.1.5:
+    resolution: {integrity: sha512-W8eS0vvOGqLnx/n2a5FSwmKeoktn5WXooTRAm4jH6pgEupDyWTR+ganTV4PeKVexNP5WSLyNDmDycvbyYUM4vg==}
     engines: {node: '>=22.12'}
 
   eventsource@3.0.7:
@@ -13858,9 +13853,9 @@ packages:
     peerDependencies:
       tslib: '2'
 
-  glob@14.0.9:
-    resolution: {integrity: sha512-b/6Wnp44YaDWEjgsUduPeOq2X/1/ZvhRpSOwKI5+QpCtLKGpCydMXuQDcmiqFOVosTOoI+g7vXwZrmpz9bU9Lw==}
-    engines: {node: 18 || 20 || >=22}
+  glob@15.0.20:
+    resolution: {integrity: sha512-zbhDoU5polLwHCs+HMtGxj9JmcOtIu/hZu1nJ2l5HPpG/63m5/RN+hxbbrkQ482YYTgcOLiU0XL8tTuHACVrzQ==}
+    engines: {node: 20 || >=22}
 
   glob@7.2.3:
     resolution: {integrity: sha512-nFR0zLpU2YCaRxwoCJvL6UvCH2JFyFVIvwTLsIf21AuHlMskA1hhTdk+LlYJtOlYt9v6dvszD2BGRqBL+iQK9Q==}
@@ -14467,9 +14462,9 @@ packages:
     resolution: {integrity: sha512-2/8adwnK1/+Fdjyts4r6wSpfANWw8zdNhU9U/Llk59c6O+DjSisPWPykwoL8gZmocP9Dy64S7oie2g+Mia123A==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
-  json-schema-to-typescript@16.0.0:
-    resolution: {integrity: sha512-Ah6kK4q6SjlMzWBH1eNOQkdRh5Qhr5T/RCFwfjQqWZA7UDW+N47A8wfyoiN0L884s4L4bAEI54IjIuN3/u0B/A==}
-    engines: {node: '>=16.0.0'}
+  json-schema-to-typescript@18.3.0:
+    resolution: {integrity: sha512-5w1yTAW5ewz/246mxjNFZZ6Y+xxvI3eT4pGH5uEjTZ8xeGZMGZqcD2I7TN4yNEnR+0j8aN9ZhkhcfjYFkAkjOw==}
+    engines: {node: '>=22.19.0'}
     hasBin: true
 
   json-schema-traverse@0.4.1:
@@ -15752,9 +15747,9 @@ packages:
   path-parse@1.0.7:
     resolution: {integrity: sha512-LDJzPVEEEPR+y48z93A0Ed0yXb8pAByGWo/k5YYdYgpY2/2EsOsksJrq7lOHxryrVOn1ejG6oAp8ahvOIQD8sw==}
 
-  path-scurry@3.0.3:
-    resolution: {integrity: sha512-Ie3c3F+7WJOUCr0r8V8uEunY5Sj4PGFDoBZvFw7JmHJs/+H5GZK+GsIM8tHMcZy7c27Zj+U1NOcVzqlC7tBJpg==}
-    engines: {node: 18 || 20 || >=22}
+  path-scurry@4.1.8:
+    resolution: {integrity: sha512-Mv6fY5Eyc8PaF4BzBYbAWaTzpcF8nEzFF9O6hRVuiPI7TdJg5HYVtqgkilP8HbGAHpfHzI5jtlaB8GDKFMAr3Q==}
+    engines: {node: 20 || >=22}
 
   path-to-regexp@0.1.13:
     resolution: {integrity: sha512-A/AGNMFN3c8bOlvV9RreMdrv7jsmF9XIfDeCd87+I8RNg6s78BhJxMu69NEMHBSJFxKidViTEdruRwEk/WIKqA==}
@@ -17257,8 +17252,8 @@ packages:
     resolution: {integrity: sha512-4XjYPYgLAbjmPxcXv/3CNUO3aNJ17yVhYGbGLlI7ZUnT9BU8Jy24Vs1+6IhLzx3DGPdTom1SNkuvvXblX4CH2w==}
     engines: {node: '>=22'}
 
-  tdesign-miniprogram@1.18.1:
-    resolution: {integrity: sha512-rwIkDtZne0oiGnYBpZkhUG9xm5pkgkRLC7W1GNVVZ1ru1aAHhv2lTKuvPVO0HOdAfBR2IUsWESyqI3Fo+J07UA==}
+  tdesign-miniprogram@1.18.2:
+    resolution: {integrity: sha512-kQ3HUvCRYEdvRo+DzQ80T2WhDK7vUXqPMOean+y/wRlMMAwOO7HB/BivOfUf9xOvSmAh0ePCXADfce4ENYdBcw==}
 
   terminal-size@4.0.1:
     resolution: {integrity: sha512-avMLDQpUI9I5XFrklECw1ZEUPJhqzcwSWsyyI8blhRLT+8N1jLJWLWWYQpB2q2xthq8xDvjZPISVh53T/+CLYQ==}
@@ -17267,11 +17262,11 @@ packages:
   text-hex@1.0.0:
     resolution: {integrity: sha512-uuVGNWzgJ4yhRaNSiubPY7OjISw4sw4E5Uv0wbjp+OzcbmVU/rsT8ujgcXJhn9ypzsgr5vlzpPqP+MBBKcGvbg==}
 
-  theme-transition@2.1.3:
-    resolution: {integrity: sha512-sf3/MNHzcDKB5qYtZD1ySAHUmbLyOMIfXXP0dl6KxqH7BVcWKjFa1VuwgDrU8a8a7QZDUPROrrtMXGt9VxUUtQ==}
+  theme-transition@3.0.0:
+    resolution: {integrity: sha512-8pSanhVSY7NkqWxWOaK+Qoi0eC5ypqe142DfGXgzNLoLPzUb650ZjHy3qGbt6nds8XXKwNyOxDoMp4zGQYZovQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
-      tailwindcss: '>=3 <5'
+      tailwindcss: ^4.0.0
     peerDependenciesMeta:
       tailwindcss:
         optional: true
@@ -18080,8 +18075,8 @@ packages:
       webpack:
         optional: true
 
-  weapp-tailwindcss@5.9.0:
-    resolution: {integrity: sha512-+dRPD/TBFu6Oi8XITerTZGlnbKFovWJjExqtnuF2rePIw7DLuuRV5zT3i28DxJLru7iiLxoYaVQFterWqlT4ww==}
+  weapp-tailwindcss@5.9.1:
+    resolution: {integrity: sha512-bO7rPXXfxxXKeWH85ewlRpesByskUYVrguM7krX4JrkQHvy8+J8/XPxus480ivsuOfeetcO2uDP8yo9EgliLaA==}
     engines: {node: ^22.18.0 || >=24.11.0}
     peerDependencies:
       '@mpxjs/webpack-plugin': '>=2.0.0 <3.0.0'
@@ -18203,18 +18198,6 @@ packages:
   write-yaml-file@5.0.0:
     resolution: {integrity: sha512-FdNA4RyH1L43TlvGG8qOMIfcEczwA5ij+zLXUy3Z83CjxhLvcV7/Q/8pk22wnCgYw7PJhtK+7lhO+qqyT4NdvQ==}
     engines: {node: '>=16.14'}
-
-  ws@8.23.1:
-    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
 
   ws@8.23.4:
     resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
@@ -18497,12 +18480,6 @@ snapshots:
     dependencies:
       package-manager-detector: 1.11.0
       tinyexec: 1.6.0
-
-  '@apidevtools/json-schema-ref-parser@11.9.3':
-    dependencies:
-      '@jsdevtools/ono': 7.1.3
-      '@types/json-schema': 7.0.15
-      js-yaml: 4.3.3
 
   '@arethetypeswrong/core@0.18.5':
     dependencies:
@@ -20647,7 +20624,7 @@ snapshots:
     dependencies:
       '@iconify/types': 2.0.0
 
-  '@iconify-json/vscode-icons@1.2.111':
+  '@iconify-json/vscode-icons@1.2.112':
     dependencies:
       '@iconify/types': 2.0.0
 
@@ -21054,8 +21031,6 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
-
-  '@jsdevtools/ono@7.1.3': {}
 
   '@json-render/core@0.23.2(zod@4.6.7)':
     dependencies:
@@ -21679,7 +21654,7 @@ snapshots:
     dependencies:
       '@npmcli/name-from-folder': 5.0.0
       '@npmcli/package-json': 8.0.1
-      glob: 14.0.9
+      glob: 15.0.20
       minimatch: 11.0.31
 
   '@npmcli/name-from-folder@5.0.0': {}
@@ -21689,7 +21664,7 @@ snapshots:
   '@npmcli/package-json@8.0.1':
     dependencies:
       '@npmcli/git': 8.0.0
-      glob: 14.0.9
+      glob: 15.0.20
       hosted-git-info: 10.1.1
       json-parse-even-better-errors: 6.0.0
       proc-log: 7.0.0
@@ -24525,28 +24500,28 @@ snapshots:
       '@weapp-tailwindcss/runtime': 0.1.11
       tailwind-merge: 3.7.3
 
-  '@weapp-tailwindcss/native-darwin-arm64@5.9.0':
+  '@weapp-tailwindcss/native-darwin-arm64@5.9.1':
     optional: true
 
-  '@weapp-tailwindcss/native-darwin-x64@5.9.0':
+  '@weapp-tailwindcss/native-darwin-x64@5.9.1':
     optional: true
 
-  '@weapp-tailwindcss/native-linux-arm64-gnu@5.9.0':
+  '@weapp-tailwindcss/native-linux-arm64-gnu@5.9.1':
     optional: true
 
-  '@weapp-tailwindcss/native-linux-arm64-musl@5.9.0':
+  '@weapp-tailwindcss/native-linux-arm64-musl@5.9.1':
     optional: true
 
-  '@weapp-tailwindcss/native-linux-x64-gnu@5.9.0':
+  '@weapp-tailwindcss/native-linux-x64-gnu@5.9.1':
     optional: true
 
-  '@weapp-tailwindcss/native-linux-x64-musl@5.9.0':
+  '@weapp-tailwindcss/native-linux-x64-musl@5.9.1':
     optional: true
 
-  '@weapp-tailwindcss/native-win32-arm64-msvc@5.9.0':
+  '@weapp-tailwindcss/native-win32-arm64-msvc@5.9.1':
     optional: true
 
-  '@weapp-tailwindcss/native-win32-x64-msvc@5.9.0':
+  '@weapp-tailwindcss/native-win32-x64-msvc@5.9.1':
     optional: true
 
   '@weapp-tailwindcss/postcss-calc@1.0.18(postcss@8.5.35)':
@@ -24555,7 +24530,7 @@ snapshots:
       postcss-selector-parser: 7.2.1
       postcss-value-parser: 4.2.0
 
-  '@weapp-tailwindcss/postcss@4.1.4(jiti@2.7.0)(lightningcss@1.33.0)(tailwindcss@4.3.5)(tsx@4.23.18)(yaml@2.9.1)':
+  '@weapp-tailwindcss/postcss@4.1.5(jiti@2.7.0)(lightningcss@1.33.0)(tailwindcss@4.3.5)(tsx@4.23.18)(yaml@2.9.1)':
     dependencies:
       '@csstools/css-color-parser': 4.2.8(@csstools/css-parser-algorithms@4.0.3(@csstools/css-tokenizer@4.0.3))(@csstools/css-tokenizer@4.0.3)
       '@csstools/css-parser-algorithms': 4.0.3(@csstools/css-tokenizer@4.0.3)
@@ -24579,14 +24554,14 @@ snapshots:
       postcss-value-parser: 4.2.0
       tailwindcss-config: 3.0.0(tailwindcss@4.3.5)
     optionalDependencies:
-      '@weapp-tailwindcss/native-darwin-arm64': 5.9.0
-      '@weapp-tailwindcss/native-darwin-x64': 5.9.0
-      '@weapp-tailwindcss/native-linux-arm64-gnu': 5.9.0
-      '@weapp-tailwindcss/native-linux-arm64-musl': 5.9.0
-      '@weapp-tailwindcss/native-linux-x64-gnu': 5.9.0
-      '@weapp-tailwindcss/native-linux-x64-musl': 5.9.0
-      '@weapp-tailwindcss/native-win32-arm64-msvc': 5.9.0
-      '@weapp-tailwindcss/native-win32-x64-msvc': 5.9.0
+      '@weapp-tailwindcss/native-darwin-arm64': 5.9.1
+      '@weapp-tailwindcss/native-darwin-x64': 5.9.1
+      '@weapp-tailwindcss/native-linux-arm64-gnu': 5.9.1
+      '@weapp-tailwindcss/native-linux-arm64-musl': 5.9.1
+      '@weapp-tailwindcss/native-linux-x64-gnu': 5.9.1
+      '@weapp-tailwindcss/native-linux-x64-musl': 5.9.1
+      '@weapp-tailwindcss/native-win32-arm64-msvc': 5.9.1
+      '@weapp-tailwindcss/native-win32-x64-msvc': 5.9.1
       lightningcss: 1.33.0
     transitivePeerDependencies:
       - jiti
@@ -25050,7 +25025,7 @@ snapshots:
     dependencies:
       '@npmcli/fs': 6.0.0
       fs-minipass: 3.0.3
-      glob: 14.0.9
+      glob: 15.0.20
       lru-cache: 11.6.8
       minipass: 7.1.3
       minipass-collect: 2.0.1
@@ -26658,7 +26633,7 @@ snapshots:
 
   eventsource-parser@3.1.2: {}
 
-  eventsource-parser@4.1.4: {}
+  eventsource-parser@4.1.5: {}
 
   eventsource@3.0.7:
     dependencies:
@@ -27144,11 +27119,10 @@ snapshots:
     dependencies:
       tslib: 2.9.1
 
-  glob@14.0.9:
+  glob@15.0.20:
     dependencies:
       minimatch: 11.0.31
-      minipass: 7.1.3
-      path-scurry: 3.0.3
+      path-scurry: 4.1.8
 
   glob@7.2.3:
     dependencies:
@@ -27721,15 +27695,11 @@ snapshots:
 
   json-parse-even-better-errors@6.0.0: {}
 
-  json-schema-to-typescript@16.0.0:
+  json-schema-to-typescript@18.3.0:
     dependencies:
-      '@apidevtools/json-schema-ref-parser': 11.9.3
       '@types/json-schema': 7.0.15
-      '@types/lodash': 4.17.28
       js-yaml: 5.6.2
-      lodash: 4.18.1
       minimist: 1.2.8
-      prettier: 3.10.3
       tinyglobby: 0.2.17
 
   json-schema-traverse@0.4.1: {}
@@ -28664,7 +28634,7 @@ snapshots:
       sharp: 0.35.5(@types/node@26.6.12)
       undici: 8.13.1
       workerd: 1.20261217.1
-      ws: 8.23.1(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)
       youch: 4.1.0-beta.10
       zod: 4.6.6
     transitivePeerDependencies:
@@ -28914,7 +28884,7 @@ snapshots:
 
   npm-packlist@11.3.2:
     dependencies:
-      glob: 14.0.9
+      glob: 15.0.20
       ignore-walk: 9.0.1
       proc-log: 7.0.0
 
@@ -29437,10 +29407,7 @@ snapshots:
 
   path-parse@1.0.7: {}
 
-  path-scurry@3.0.3:
-    dependencies:
-      lru-cache: 11.6.8
-      minipass: 7.1.3
+  path-scurry@4.1.8: {}
 
   path-to-regexp@0.1.13: {}
 
@@ -31218,13 +31185,13 @@ snapshots:
 
   tar@8.1.12: {}
 
-  tdesign-miniprogram@1.18.1: {}
+  tdesign-miniprogram@1.18.2: {}
 
   terminal-size@4.0.1: {}
 
   text-hex@1.0.0: {}
 
-  theme-transition@2.1.3(tailwindcss@4.3.5):
+  theme-transition@3.0.0(tailwindcss@4.3.5):
     dependencies:
       defu: 6.1.7
     optionalDependencies:
@@ -31958,7 +31925,7 @@ snapshots:
   vitepress-plugin-group-icons@1.8.2(vite@8.4.6):
     dependencies:
       '@iconify-json/logos': 1.2.21
-      '@iconify-json/vscode-icons': 1.2.111
+      '@iconify-json/vscode-icons': 1.2.112
       '@iconify/utils': 3.1.8
     optionalDependencies:
       vite: 8.4.6(patch_hash=e5bf05baba28e37b09a501c7368945bdc57ea6533dd959d8888153206605330c)(@types/node@26.6.12)(@vitejs/devtools@0.9.3)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.109.0)(sass@1.109.0)(tsx@4.23.18)(yaml@2.9.1)
@@ -32198,7 +32165,7 @@ snapshots:
     optionalDependencies:
       vite: 8.4.6(patch_hash=e5bf05baba28e37b09a501c7368945bdc57ea6533dd959d8888153206605330c)(@types/node@26.6.12)(@vitejs/devtools@0.9.3)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.109.0)(sass@1.109.0)(tsx@4.23.18)(yaml@2.9.1)
 
-  weapp-tailwindcss@5.9.0(@oxc-project/types@0.163.0)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6):
+  weapp-tailwindcss@5.9.1(@oxc-project/types@0.163.0)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6):
     dependencies:
       '@babel/parser': 8.1.9
       '@babel/traverse': 8.1.8
@@ -32208,7 +32175,7 @@ snapshots:
       '@weapp-tailwindcss/env': 0.2.1
       '@weapp-tailwindcss/escape': 0.0.2
       '@weapp-tailwindcss/logger': 2.0.5
-      '@weapp-tailwindcss/postcss': 4.1.4(jiti@2.7.0)(lightningcss@1.33.0)(tailwindcss@4.3.5)(tsx@4.23.18)(yaml@2.9.1)
+      '@weapp-tailwindcss/postcss': 4.1.5(jiti@2.7.0)(lightningcss@1.33.0)(tailwindcss@4.3.5)(tsx@4.23.18)(yaml@2.9.1)
       '@weapp-tailwindcss/reset': 1.0.0(tailwindcss@4.3.5)
       '@weapp-tailwindcss/shared': 2.0.5
       '@weapp-tailwindcss/source-scan': 0.1.2
@@ -32229,14 +32196,14 @@ snapshots:
       weapp-style-injector: 1.0.11(vite@8.4.6)
       yaml: 2.9.1
     optionalDependencies:
-      '@weapp-tailwindcss/native-darwin-arm64': 5.9.0
-      '@weapp-tailwindcss/native-darwin-x64': 5.9.0
-      '@weapp-tailwindcss/native-linux-arm64-gnu': 5.9.0
-      '@weapp-tailwindcss/native-linux-arm64-musl': 5.9.0
-      '@weapp-tailwindcss/native-linux-x64-gnu': 5.9.0
-      '@weapp-tailwindcss/native-linux-x64-musl': 5.9.0
-      '@weapp-tailwindcss/native-win32-arm64-msvc': 5.9.0
-      '@weapp-tailwindcss/native-win32-x64-msvc': 5.9.0
+      '@weapp-tailwindcss/native-darwin-arm64': 5.9.1
+      '@weapp-tailwindcss/native-darwin-x64': 5.9.1
+      '@weapp-tailwindcss/native-linux-arm64-gnu': 5.9.1
+      '@weapp-tailwindcss/native-linux-arm64-musl': 5.9.1
+      '@weapp-tailwindcss/native-linux-x64-gnu': 5.9.1
+      '@weapp-tailwindcss/native-linux-x64-musl': 5.9.1
+      '@weapp-tailwindcss/native-win32-arm64-msvc': 5.9.1
+      '@weapp-tailwindcss/native-win32-x64-msvc': 5.9.1
       tailwindcss: 4.3.5
       vite: 8.4.6(patch_hash=e5bf05baba28e37b09a501c7368945bdc57ea6533dd959d8888153206605330c)(@types/node@26.6.12)(@vitejs/devtools@0.9.3)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.109.0)(sass@1.109.0)(tsx@4.23.18)(yaml@2.9.1)
     transitivePeerDependencies:
@@ -32248,7 +32215,7 @@ snapshots:
       - tsx
       - webpack
 
-  weapp-tailwindcss@5.9.0(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6):
+  weapp-tailwindcss@5.9.1(@oxc-project/types@0.165.1)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.6.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(tsx@4.23.18)(vite@8.4.6):
     dependencies:
       '@babel/parser': 8.1.9
       '@babel/traverse': 8.1.8
@@ -32258,7 +32225,7 @@ snapshots:
       '@weapp-tailwindcss/env': 0.2.1
       '@weapp-tailwindcss/escape': 0.0.2
       '@weapp-tailwindcss/logger': 2.0.5
-      '@weapp-tailwindcss/postcss': 4.1.4(jiti@2.7.0)(lightningcss@1.33.0)(tailwindcss@4.3.5)(tsx@4.23.18)(yaml@2.9.1)
+      '@weapp-tailwindcss/postcss': 4.1.5(jiti@2.7.0)(lightningcss@1.33.0)(tailwindcss@4.3.5)(tsx@4.23.18)(yaml@2.9.1)
       '@weapp-tailwindcss/reset': 1.0.0(tailwindcss@4.3.5)
       '@weapp-tailwindcss/shared': 2.0.5
       '@weapp-tailwindcss/source-scan': 0.1.2
@@ -32279,14 +32246,14 @@ snapshots:
       weapp-style-injector: 1.0.11(vite@8.4.6)
       yaml: 2.9.1
     optionalDependencies:
-      '@weapp-tailwindcss/native-darwin-arm64': 5.9.0
-      '@weapp-tailwindcss/native-darwin-x64': 5.9.0
-      '@weapp-tailwindcss/native-linux-arm64-gnu': 5.9.0
-      '@weapp-tailwindcss/native-linux-arm64-musl': 5.9.0
-      '@weapp-tailwindcss/native-linux-x64-gnu': 5.9.0
-      '@weapp-tailwindcss/native-linux-x64-musl': 5.9.0
-      '@weapp-tailwindcss/native-win32-arm64-msvc': 5.9.0
-      '@weapp-tailwindcss/native-win32-x64-msvc': 5.9.0
+      '@weapp-tailwindcss/native-darwin-arm64': 5.9.1
+      '@weapp-tailwindcss/native-darwin-x64': 5.9.1
+      '@weapp-tailwindcss/native-linux-arm64-gnu': 5.9.1
+      '@weapp-tailwindcss/native-linux-arm64-musl': 5.9.1
+      '@weapp-tailwindcss/native-linux-x64-gnu': 5.9.1
+      '@weapp-tailwindcss/native-linux-x64-musl': 5.9.1
+      '@weapp-tailwindcss/native-win32-arm64-msvc': 5.9.1
+      '@weapp-tailwindcss/native-win32-x64-msvc': 5.9.1
       tailwindcss: 4.3.5
       vite: 8.4.6(patch_hash=e5bf05baba28e37b09a501c7368945bdc57ea6533dd959d8888153206605330c)(@types/node@26.6.12)(@vitejs/devtools@0.9.3)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.109.0)(sass@1.109.0)(tsx@4.23.18)(yaml@2.9.1)
     transitivePeerDependencies:
@@ -32434,10 +32401,6 @@ snapshots:
     dependencies:
       js-yaml: 4.3.3
       write-file-atomic: 5.0.1
-
-  ws@8.23.1(bufferutil@4.1.0):
-    optionalDependencies:
-      bufferutil: 4.1.0
 
   ws@8.23.4(bufferutil@4.1.0):
     optionalDependencies:

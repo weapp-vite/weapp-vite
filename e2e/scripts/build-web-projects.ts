@@ -3,7 +3,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { execa } from 'execa'
 import { withMachineE2ELease } from '../../packages/devtools-runtime/src/lease/machine'
-import { discoverWebProjects } from '../../scripts/web-project-matrix'
+import { discoverWebProjects, parseChangedProjects, selectWebProjectsForChangeScope } from '../../scripts/web-project-matrix'
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const CLI_PATH = fileURLToPath(new URL('../../packages/weapp-vite/dist/cli.mjs', import.meta.url))
@@ -48,7 +48,11 @@ async function buildProject(project: Awaited<ReturnType<typeof discoverWebProjec
 }
 
 async function main() {
-  const projects = await discoverWebProjects(ROOT)
+  const discovered = await discoverWebProjects(ROOT)
+  const projects = selectWebProjectsForChangeScope(discovered, parseChangedProjects())
+  if (projects.length !== discovered.length) {
+    console.log(`Web project build scope: ${projects.length}/${discovered.length} projects (${projects.map(project => project.relativeRoot).join(', ') || 'none matched'}).`)
+  }
   const failures: BuildFailure[] = []
   for (const project of projects) {
     const failure = await buildProject(project)

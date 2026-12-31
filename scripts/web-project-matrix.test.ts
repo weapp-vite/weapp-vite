@@ -1,7 +1,7 @@
 import { access, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { discoverWebProjects, webProjectExpectationOverrides } from './web-project-matrix'
+import { discoverWebProjects, parseChangedProjects, selectWebProjectsForChangeScope, webProjectExpectationOverrides } from './web-project-matrix'
 
 interface PackageManifest {
   scripts?: Record<string, string>
@@ -60,5 +60,29 @@ describe('Web project matrix', () => {
     expect(relativeRoots.has('e2e-apps/react-runtime-spike')).toBe(false)
     expect(relativeRoots.has('e2e-apps/stateful-hmr-root-tailwind')).toBe(false)
     expect(relativeRoots.has('templates/weapp-vite-react-template')).toBe(false)
+  })
+
+  it('parses frozen changed projects conservatively', () => {
+    vi.stubEnv('PR_CHANGED_PROJECTS', undefined)
+    expect(parseChangedProjects(undefined)).toBeNull()
+    expect(parseChangedProjects('')).toBeNull()
+    expect(parseChangedProjects('null')).toBeNull()
+    expect(parseChangedProjects('[]')).toBeNull()
+    expect(parseChangedProjects('["e2e-apps/base", 1]')).toBeNull()
+    expect(parseChangedProjects('not-json')).toBeNull()
+    expect(parseChangedProjects('["templates/demo","e2e-apps/base","templates/demo"]'))
+      .toEqual(['e2e-apps/base', 'templates/demo'])
+    vi.stubEnv('PR_CHANGED_PROJECTS', '["e2e-apps/base"]')
+    expect(parseChangedProjects()).toEqual(['e2e-apps/base'])
+  })
+
+  it('selects only changed web projects and keeps the full matrix without a scope', async () => {
+    const projects = await discoverWebProjects(ROOT)
+    expect(selectWebProjectsForChangeScope(projects, null)).toEqual(projects)
+    expect(selectWebProjectsForChangeScope(projects, undefined)).toEqual(projects)
+    expect(selectWebProjectsForChangeScope(projects, [])).toEqual(projects)
+    expect(selectWebProjectsForChangeScope(projects, ['e2e-apps/base', 'templates/missing']).map(project => project.relativeRoot))
+      .toEqual(['e2e-apps/base'])
+    expect(selectWebProjectsForChangeScope(projects, ['templates/missing'])).toEqual([])
   })
 })

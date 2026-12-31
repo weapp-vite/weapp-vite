@@ -1,4 +1,7 @@
 /* eslint-disable e18e/ban-dependencies -- e2e 测试需要 execa 驱动 CLI 构建。 */
+import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
+import { get, set } from '@weapp-core/shared'
 import { fs } from '@weapp-core/shared/node'
 import { execa } from 'execa'
 import path from 'pathe'
@@ -42,6 +45,51 @@ async function assertNoRestrictedRuntimeBuiltins(root: string) {
   }
 }
 
+/** 按产物中的相对引用加载组件并返回注册选项，不依赖共享分块的名称。 */
+function loadComponent(name: string) {
+  const registered: Record<string, any>[] = []
+  const modules = new Map<string, { exports: unknown }>()
+  const context = vm.createContext({
+    Component: (options: Record<string, any>) => registered.push(options),
+    clearTimeout,
+    console,
+    setTimeout,
+  })
+  function load(file: string) {
+    const cached = modules.get(file)
+    if (cached) {
+      return cached.exports
+    }
+    const module = { exports: {} }
+    modules.set(file, module)
+    const run = vm.compileFunction(readFileSync(file, 'utf8'), ['require', 'module', 'exports'], { filename: file, parsingContext: context })
+    run((id: string) => load(path.resolve(path.dirname(file), id)), module, module.exports)
+    return module.exports
+  }
+  load(path.join(APP_ROOT, 'dist', `${name}.js`))
+  expect(registered, name).toHaveLength(1)
+  return registered[0]!
+}
+
+function expectReactLeafRendersProps(wxml: string) {
+  const { lifetimes, methods } = loadComponent('components/react-leaf/index')
+  const payloads: Record<string, unknown>[] = []
+  const instance = {
+    ...methods,
+    data: { label: 'react-in-page', value: 7 },
+    setData: (payload: Record<string, unknown>) => payloads.push(payload),
+    triggerEvent() {},
+  }
+  lifetimes.attached.call(instance)
+  const data = {}
+  for (const [key, value] of Object.entries(payloads[0]!)) {
+    set(data, key, value)
+  }
+  const binding = wxml.match(/<text class="leaf-label">\{\{([\w.]+)\}\}<\/text>/)![1]!
+  expect(get(data, binding)).toBe('react-in-page:7')
+  lifetimes.detached.call(instance)
+}
+
 async function assertInteropAppOutput() {
   for (const route of ['pages/index/index', 'pages/static/index', 'pages/interop/index']) {
     for (const extension of ['js', 'wxml', 'json']) {
@@ -60,8 +108,6 @@ async function assertInteropAppOutput() {
   const nativeLeafWxml = await readText(APP_ROOT, 'components/native-leaf/index.wxml')
   const wevuLeafWxml = await readText(APP_ROOT, 'components/wevu-leaf/index.wxml')
   const reactLeafWxml = await readText(APP_ROOT, 'components/react-leaf/index.wxml')
-  const reactLeafJs = await readText(APP_ROOT, 'components/react-leaf/index.js')
-  const wevuLeafJs = await readText(APP_ROOT, 'components/wevu-leaf/index.js')
 
   expect(pageJson.usingComponents).toEqual({
     'native-leaf': '/components/native-leaf/index',
@@ -89,8 +135,8 @@ async function assertInteropAppOutput() {
   expect(nativeLeafWxml).toContain('<slot />')
   expect(wevuLeafWxml).toContain('<slot />')
   expect(reactLeafWxml).toContain('<slot />')
-  expect(reactLeafJs).toContain('../../renderer.js')
-  expect(wevuLeafJs).toContain('../../weapp-vendors/wevu-runtime.js')
+  expectReactLeafRendersProps(reactLeafWxml)
+  expect(loadComponent('components/wevu-leaf/index').properties).toMatchObject({ label: {}, value: {} })
   await assertNoRestrictedRuntimeBuiltins(APP_ROOT)
 }
 

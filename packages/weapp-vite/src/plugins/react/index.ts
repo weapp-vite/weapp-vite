@@ -1,10 +1,12 @@
 import type { Plugin, ResolvedConfig } from 'vite'
 import type { CompilerContext } from '../../context'
 import type { WeappReactConfig } from '../../types'
+import type { ReactRootRenderMode } from './entry'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { transformWithOxc } from 'vite'
 import { baseTemplate } from './baseTemplate'
+import { injectReactEntryRegistration, resolveReactEntryType } from './entry'
 import { validateNativeBridgeConfiguration } from './nativeBridge'
 import { isReactTransformSource, observeReactSourceInput } from './sourceInput'
 import { compileStaticReactPage, hasNativeComponentBridge } from './staticTemplate/index'
@@ -14,22 +16,33 @@ export const REACT_PLUGIN_NAME = 'weapp-vite:react'
 
 interface ReactTemplateAsset {
   entryName: string
+  /** 入口模块自身默认导出组件，由编译器生成注册代码。 */
+  autoEntry: boolean
+  fileName: string
   nativeComponents: string[]
   source: string
 }
 
-/** 视图模块 `view.tsx` 的模板归属同目录的 `index` 入口。 */
-function resolveTemplateOwnerName(relativePath: string) {
-  return relativePath
-    .replace(/\.(?:jsx|tsx)$/, '')
-    .replace(/\/view$/, '/index')
+interface CompiledReactSource {
+  code: string
+  template?: ReactTemplateAsset
+  warning?: string
 }
 
-function resolveTemplateOwner(ctx: CompilerContext, id: string) {
-  const cleanId = id.split('?', 1)[0] ?? id
+function removeSourceExtension(relativePath: string) {
+  return relativePath.replace(/\.(?:jsx|tsx)$/, '')
+}
+
+/** 视图模块 `view.tsx` 的模板归属同目录的 `index` 入口。 */
+function resolveTemplateOwnerName(relativePath: string) {
+  return removeSourceExtension(relativePath).replace(/\/view$/, '/index')
+}
+
+function resolveTemplateOwner(ctx: CompilerContext, id: string, autoEntry: boolean) {
+  const resolveName = autoEntry ? removeSourceExtension : resolveTemplateOwnerName
   return {
-    entryName: resolveTemplateOwnerName(ctx.configService.relativeAbsoluteSrcRoot(cleanId)),
-    fileName: `${resolveTemplateOwnerName(ctx.configService.relativeOutputPath(cleanId))}.wxml`,
+    entryName: resolveName(ctx.configService.relativeAbsoluteSrcRoot(id)),
+    fileName: `${resolveName(ctx.configService.relativeOutputPath(id))}.wxml`,
   }
 }
 
@@ -42,6 +55,52 @@ function createDynamicTemplate(fileName: string) {
   const relative = path.posix.relative(path.posix.dirname(fileName), 'runtime/base.wxml')
   const importPath = relative.startsWith('.') ? relative : `./${relative}`
   return `<import src="${importPath}" />\n<template is="react_root" data="{{root:root}}" />`
+}
+
+/** 模板与注册代码来自同一次编译，页面 root 的渲染模式始终匹配输出的 WXML。 */
+function compileReactSource(
+  ctx: CompilerContext,
+  config: { devWarnings: boolean, renderMode: 'auto' | 'dynamic' | 'static' },
+  source: string,
+  id: string,
+): CompiledReactSource {
+  const cleanId = id.split('?', 1)[0]!
+  const entryType = resolveReactEntryType(ctx, source, id)
+  if (entryType === 'app') {
+    return { code: injectReactEntryRegistration(source, { type: 'app' }) }
+  }
+  const autoEntry = entryType === 'page'
+  const register = (code: string, renderMode: ReactRootRenderMode) => autoEntry
+    ? injectReactEntryRegistration(code, { type: 'page', renderMode })
+    : code
+  const template = { ...resolveTemplateOwner(ctx, cleanId, autoEntry), autoEntry, nativeComponents: [] }
+  const createDynamic = (warning?: string): CompiledReactSource => ({
+    code: register(source, 'tree'),
+    template: { ...template, source: createDynamicTemplate(template.fileName) },
+    warning,
+  })
+
+  if (config.renderMode === 'dynamic') {
+    if (hasNativeComponentBridge(source)) {
+      throw new Error(`[react] ${id} 使用了原生组件 bridge，renderMode: 'dynamic' 不支持自定义组件`)
+    }
+    return createDynamic()
+  }
+  try {
+    const compiled = compileStaticReactPage(source, id, autoEntry ? 'default' : undefined)
+    return {
+      code: register(compiled.code, 'static-bindings'),
+      template: { ...template, nativeComponents: compiled.nativeComponents, source: compiled.template },
+    }
+  }
+  catch (error) {
+    if (config.renderMode === 'static' || !(error instanceof ReactStaticTemplateUnsupportedError)) {
+      throw error
+    }
+    return createDynamic(config.devWarnings
+      ? `[react] dynamic island fallback for ${id}: ${error.message}`
+      : undefined)
+  }
 }
 
 function resolveReactConfig(value: boolean | WeappReactConfig | undefined): WeappReactConfig | undefined {
@@ -111,46 +170,37 @@ export function createReactPlugin(ctx: CompilerContext): Plugin[] {
   if (!resolved) {
     return []
   }
-  const reactConfig = resolved
-
   let config: ResolvedConfig | undefined
+  // 以源码为键：入口和同目录视图可以同时声明 `index.wxml`，在产物阶段再选择归属。
   const templates = new Map<string, ReactTemplateAsset>()
+  function compileSource(source: string, id: string, warn: (message: string) => void) {
+    const { code, template, warning } = compileReactSource(ctx, resolved!, source, id)
+    const sourceName = ctx.configService.relativeAbsoluteSrcRoot(id.split('?', 1)[0]!)
+    if (template) {
+      templates.set(sourceName, template)
+    }
+    else {
+      templates.delete(sourceName)
+    }
+    if (warning) {
+      warn(warning)
+    }
+    return code
+  }
   async function refreshStaticTemplate(
     id: string,
     event: 'create' | 'delete' | 'update',
     warn: (message: string) => void,
   ) {
-    if (!isReactStaticTemplateSource(reactConfig, id)) {
+    if (!isReactStaticTemplateSource(resolved, id)) {
       return
     }
-    const cleanId = id.split('?', 1)[0] ?? id
-    const { entryName, fileName } = resolveTemplateOwner(ctx, cleanId)
+    const cleanId = id.split('?', 1)[0]!
     if (event === 'delete') {
-      templates.delete(fileName)
+      templates.delete(ctx.configService.relativeAbsoluteSrcRoot(cleanId))
       return
     }
-    try {
-      const source = await readFile(cleanId, 'utf8')
-      const compiled = compileStaticReactPage(source, cleanId)
-      templates.set(fileName, {
-        entryName,
-        nativeComponents: compiled.nativeComponents,
-        source: compiled.template,
-      })
-    }
-    catch (error) {
-      if (reactConfig.renderMode === 'static' || !(error instanceof ReactStaticTemplateUnsupportedError)) {
-        throw error
-      }
-      templates.set(fileName, {
-        entryName,
-        nativeComponents: [],
-        source: createDynamicTemplate(fileName),
-      })
-      if (reactConfig.devWarnings && error instanceof Error) {
-        warn(`[react] dynamic island fallback for ${cleanId}: ${error.message}`)
-      }
-    }
+    compileSource(await readFile(cleanId, 'utf8'), cleanId, warn)
   }
   return [{
     name: REACT_PLUGIN_NAME,
@@ -170,43 +220,7 @@ export function createReactPlugin(ctx: CompilerContext): Plugin[] {
       }
       observeReactSourceInput(ctx, source, id)
 
-      let transformedSource = source
-      const { entryName, fileName } = resolveTemplateOwner(ctx, id)
-      if (resolved.renderMode === 'dynamic' && hasNativeComponentBridge(source)) {
-        throw new Error(`[react] ${id} 使用了原生组件 bridge，renderMode: 'dynamic' 不支持自定义组件`)
-      }
-      if (resolved.renderMode !== 'dynamic') {
-        try {
-          const compiled = compileStaticReactPage(source, id)
-          templates.set(fileName, {
-            entryName,
-            nativeComponents: compiled.nativeComponents,
-            source: compiled.template,
-          })
-          transformedSource = compiled.code
-        }
-        catch (error) {
-          if (resolved.renderMode === 'static' || !(error instanceof ReactStaticTemplateUnsupportedError)) {
-            throw error
-          }
-          templates.set(fileName, {
-            entryName,
-            nativeComponents: [],
-            source: createDynamicTemplate(fileName),
-          })
-          if (resolved.devWarnings && error instanceof Error) {
-            this.warn(`[react] dynamic island fallback for ${id}: ${error.message}`)
-          }
-        }
-      }
-      else {
-        templates.set(fileName, {
-          entryName,
-          nativeComponents: [],
-          source: createDynamicTemplate(fileName),
-        })
-      }
-
+      const transformedSource = compileSource(source, id, message => this.warn(message))
       const useCompiler = resolved.compiler !== false
       if (useCompiler) {
         const compilerConfig = typeof resolved.compiler === 'object' ? resolved.compiler : {}
@@ -233,7 +247,13 @@ export function createReactPlugin(ctx: CompilerContext): Plugin[] {
       })
     },
     generateBundle(_options, bundle) {
-      for (const [fileName, template] of templates) {
+      const outputs = new Map<string, ReactTemplateAsset>()
+      for (const template of templates.values()) {
+        if (template.autoEntry || !outputs.get(template.fileName)?.autoEntry) {
+          outputs.set(template.fileName, template)
+        }
+      }
+      for (const [fileName, template] of outputs) {
         if (template.nativeComponents.length > 0) {
           validateNativeBridgeConfiguration(ctx, bundle, fileName, template.nativeComponents)
         }

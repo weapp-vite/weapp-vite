@@ -195,6 +195,18 @@
       "e2e/vitest.e2e.web.config.ts",
       "scripts/web-project-matrix.ts"
     ],
+    "webComponentBehavior": [
+      "$weapp-vite-deps",
+      "$github-actions",
+      "$scope-build",
+      "$scope-e2e-harness",
+      "e2e-apps/uview-plus-compat/**",
+      "e2e-apps/wot-ui-compat/**",
+      "e2e/component-library/**",
+      "e2e/web-runtime/uview-plus-compat.test.ts",
+      "e2e/web-runtime/wot-ui-compat.test.ts",
+      "e2e/vitest.e2e.web.config.ts"
+    ],
     "sharedCompilerHosts": [
       "$weapp-vite-deps",
       "$github-actions",
@@ -355,6 +367,7 @@
         "webProjectBuilds",
         "webBrowserSmoke",
         "webE2eBaseline",
+        "webComponentBehavior",
         "sharedCompilerHosts",
         "miniappPlatform",
         "workspaceHmr"

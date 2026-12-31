@@ -5,6 +5,8 @@ import { getPathExistsTtlMs } from '../../../../utils/cachePolicy'
 import { recordHmrProfileOperation } from '../../../../utils/hmrProfile'
 import { withRealpathScope } from '../../../../utils/realpathScope'
 import { normalizeFsResolvedId } from '../../../../utils/resolvedId'
+import { isReactEnabled } from '../../../react'
+import { isReactTransformSource } from '../../../react/sourceInput'
 import { UniAppCompatibilityTransformError } from '../../../uniApp'
 import { pathExists as pathExistsCached } from '../../../utils/cache'
 import { collectFallbackPageEntryIds } from '../fallbackEntries'
@@ -144,6 +146,10 @@ export async function emitFallbackPageAssets(
       continue
     }
     const { relativeBase, entryFilePath } = emitState
+    // React 页面的模板和注册代码由 React 插件生成，不能再按 Vue JSX 编译。
+    if (isReactEnabled(ctx) && isReactTransformSource(entryFilePath)) {
+      continue
+    }
 
     try {
       await emitResolvedFallbackPageEntryAssets({

@@ -33,7 +33,7 @@ async function createFixture(renderMode: 'auto' | 'dynamic' | 'static') {
       relativeAbsoluteSrcRoot: (id: string) => path.relative(root, id),
       relativeOutputPath: (id: string) => path.relative(root, id),
     },
-    runtimeState: { build: { hmr: { loadedEntrySet, resolvedEntryMap } } },
+    runtimeState: { build: { hmr: { entriesMap: new Map(), loadedEntrySet, resolvedEntryMap } } },
     scanService: { appEntry: { path: path.join(root, 'app.ts') } },
   } as unknown as CompilerContext
   const state = { ctx, loadedEntrySet, resolvedEntryMap } as unknown as CorePluginState
