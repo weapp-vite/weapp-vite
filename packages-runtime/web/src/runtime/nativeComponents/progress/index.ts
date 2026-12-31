@@ -1,4 +1,5 @@
 import { getNativeComponentDescriptor } from '../../../shared/nativeComponents'
+import { createHostElement, ensureOpenShadowRoot, readHostAttribute, resolveHostElementBase } from '../../hostElement'
 import { dispatchMiniProgramEvent, readBooleanAttribute, resolveContainingShadowRoot } from '../helpers'
 import { ensureNativeComponentStyle } from '../style'
 import {
@@ -8,7 +9,7 @@ import {
 } from './helpers'
 import { PROGRESS_SHADOW_STYLE } from './style'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 export class WeappProgress extends BaseElement {
   static observedAttributes = [...getNativeComponentDescriptor('progress')!.attributes]
@@ -39,15 +40,12 @@ export class WeappProgress extends BaseElement {
     if (this.#value || typeof document === 'undefined') {
       return
     }
-    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
+    const root = ensureOpenShadowRoot(this)
+    const style = createHostElement('style')
     style.textContent = PROGRESS_SHADOW_STYLE
-    const track = document.createElement('div')
-    track.className = 'track'
-    const value = document.createElement('div')
-    value.className = 'value'
-    const info = document.createElement('span')
-    info.className = 'info'
+    const track = createHostElement('div', 'track')
+    const value = createHostElement('div', 'value')
+    const info = createHostElement('span', 'info')
     track.append(value)
     root.append(style, track, info)
     this.#value = value
@@ -69,8 +67,8 @@ export class WeappProgress extends BaseElement {
     this.style.setProperty('--weapp-progress-stroke-width', `${config.strokeWidth}px`)
     this.style.setProperty('--weapp-progress-border-radius', `${config.borderRadius}px`)
     this.style.setProperty('--weapp-progress-font-size', `${config.fontSize}px`)
-    this.style.setProperty('--weapp-progress-active-color', this.getAttribute('active-color') ?? this.getAttribute('color') ?? '#09bb07')
-    this.style.setProperty('--weapp-progress-background-color', this.getAttribute('background-color') ?? '#ebebeb')
+    this.style.setProperty('--weapp-progress-active-color', this.getAttribute('active-color') ?? readHostAttribute(this, 'color', '#09bb07'))
+    this.style.setProperty('--weapp-progress-background-color', readHostAttribute(this, 'background-color', '#ebebeb'))
     this.#info.hidden = !readBooleanAttribute(this, 'show-info')
 
     if (!readBooleanAttribute(this, 'active')) {

@@ -1,9 +1,10 @@
 import { getNativeComponentDescriptor } from '../../shared/nativeComponents'
+import { createHostElement, ensureOpenShadowRoot, readHostAttribute, resolveHostElementBase } from '../hostElement'
 import { connectFormControl, disconnectFormControl } from './formControl'
 import { dispatchMiniProgramEvent, readBooleanAttribute, resolveContainingShadowRoot } from './helpers'
 import { ensureNativeComponentStyle } from './style'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 export function createSwitchEventDetail(checked: boolean) {
   return { value: checked }
@@ -29,7 +30,7 @@ export class WeappSwitch extends BaseElement {
   }
 
   get formControlName() {
-    return this.getAttribute('name') ?? ''
+    return readHostAttribute(this, 'name', '')
   }
 
   get formControlValue() {
@@ -75,8 +76,8 @@ export class WeappSwitch extends BaseElement {
     if (this.#input || typeof document === 'undefined') {
       return
     }
-    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
+    const root = ensureOpenShadowRoot(this)
+    const style = createHostElement('style')
     style.textContent = `
       :host { padding: 0 5px; --weapp-control-color: #07c160; }
       label { display: inline-flex; align-items: center; cursor: pointer; }
@@ -126,15 +127,14 @@ export class WeappSwitch extends BaseElement {
         transform: rotate(45deg);
       }
     `
-    const label = document.createElement('label')
-    const input = document.createElement('input')
+    const label = createHostElement('label')
+    const input = createHostElement('input')
     input.type = 'checkbox'
     input.addEventListener('change', (event) => {
       event.stopPropagation()
       dispatchMiniProgramEvent(this, 'change', createSwitchEventDetail(input.checked))
     })
-    const control = document.createElement('span')
-    control.className = 'control'
+    const control = createHostElement('span', 'control')
     label.append(input, control)
     root.append(style, label)
     this.#input = input

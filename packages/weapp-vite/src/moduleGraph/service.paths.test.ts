@@ -156,6 +156,7 @@ it.each(operations)('%s shares dev graph reads while preserving every invalidate
   nodes.set(logical.id!, logical)
   const direct = nodes.get(file)!
   direct.file = file
+  const scans = vi.spyOn(nodes, Symbol.iterator)
   const invalidateModule = vi.fn()
   const host: DevServerGraphHost = {
     moduleGraph: {
@@ -172,6 +173,7 @@ it.each(operations)('%s shares dev graph reads while preserving every invalidate
   expect(service[operation](`${file}?changed=1`)).toEqual(new Set([file]))
   expect(native.mock.calls.map(([source]) => source)).toEqual([file])
   expect(invalidateModule.mock.calls.map(([node]) => node)).toEqual(operation === 'invalidate' ? [...nodes.values()] : [])
+  expect(scans).toHaveBeenCalledOnce()
   expect(service[operation](file)).toEqual(new Set([file]))
   expect(native.mock.calls.map(([source]) => source)).toEqual([file, file])
 })

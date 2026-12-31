@@ -1,3 +1,4 @@
+import type { IslandSources } from './moduleResolver'
 import type { JsxCompileContext } from './types'
 import { camelize, capitalize } from '@vue/shared'
 import { WEVU_JSX_ISLAND_HANDLER, WEVU_JSX_ISLAND_TEMPLATE_NAME } from '@weapp-core/constants'
@@ -6,6 +7,7 @@ import { isBuiltinComponent } from '../../../auto-import-components/builtin'
 import { hyphenate } from '../../../utils/text'
 import { ALIPAY_JSX_EVENT_NAME_ALIASES, TT_JSX_EVENT_NAME_ALIASES, WEAPP_JSX_EVENT_NAME_ALIASES } from '../../vue/compiler/template/platforms/generatedEventAliases'
 import { toEventBindingName } from './attributes'
+import { addJsxDiagnostic } from './diagnostics'
 import { islandAttributes } from './generatedIslandAttributes'
 
 const DEFAULT_DEPTH = 16
@@ -48,6 +50,7 @@ interface Host {
   events: Map<string, string>
   modes?: BindingModes
   variants?: Map<string, BindingModes>
+  expanded?: boolean
 }
 
 function addProp(host: Host, name: string) {
@@ -71,7 +74,8 @@ function addEvent(host: Host, source: string, context: JsxCompileContext) {
   const name = base!.slice(0, base!.length - suffix.length)
   const event = name.charAt(0).toLowerCase() + name.slice(1)
   const mapped = host.custom ? event : context.platform.mapEventName(event)
-  const key = event.startsWith('update:') ? event : mapped.toLowerCase().replaceAll(':', '-')
+  // 模式表按运行时事件名查找，支付宝等平台只改写宿主属性名（如 longpress → longTap）。
+  const key = event.startsWith('update:') ? event : mapped === 'tap' ? 'tap' : event.toLowerCase().replaceAll(':', '-')
   const binding = toEventBindingName(`on${name}`, context, host.custom, host.name)
   host.events.set(key, binding)
   if (capture || stop || prefix === 'mutBind') {
@@ -94,25 +98,40 @@ function addModel(host: Host, name: string, context: JsxCompileContext) {
   }
 }
 
-function collectHost(element: t.JSXOpeningElement, host: Host, context: JsxCompileContext) {
+function isClosedSpread(value: t.Expression) {
+  return t.isObjectExpression(value) && value.properties.every(property => (
+    !t.isSpreadElement(property) && !property.computed
+    && (t.isIdentifier(property.key) ? property.key.name !== 'textContent' : t.isStringLiteral(property.key) && property.key.value !== 'textContent')
+  ))
+}
+
+/** 同一宿主的所有展开共用一份属性目录。字面量若已给出完整键集，则不引入目录。 */
+function expandCatalog(host: Host, context: JsxCompileContext) {
+  const platform = context.platform.name
+  const catalog = platform === 'alipay' ? 'alipay' : platform === 'tt' ? 'tt' : 'weapp'
+  const events = catalog === 'alipay' ? ALIPAY_JSX_EVENT_NAME_ALIASES : catalog === 'tt' ? TT_JSX_EVENT_NAME_ALIASES : WEAPP_JSX_EVENT_NAME_ALIASES
+  for (const key of islandAttributes[catalog]?.[host.name]?.split(' ') ?? []) {
+    addProp(host, key)
+  }
+  for (const key of Object.keys(events[host.name] ?? {})) {
+    addEvent(host, `on${capitalize(key)}`, context)
+  }
+  for (const name of ['onTap', 'onLongPress', 'onTouchStart', 'onTouchMove', 'onTouchEnd', 'onTouchCancel']) {
+    addEvent(host, name, context)
+  }
+  host.expanded = true
+}
+
+function collectHost(element: t.JSXOpeningElement, host: Host, context: JsxCompileContext, sources?: IslandSources) {
   for (const attr of element.attributes) {
     if (t.isJSXSpreadAttribute(attr)) {
-      // 目录只在遇到动态展开时使用，普通节点不生成整个平台的属性和事件。
-      const platform = context.platform.name
-      const catalog = platform === 'alipay' ? 'alipay' : platform === 'tt' ? 'tt' : 'weapp'
-      const events = catalog === 'alipay' ? ALIPAY_JSX_EVENT_NAME_ALIASES : catalog === 'tt' ? TT_JSX_EVENT_NAME_ALIASES : WEAPP_JSX_EVENT_NAME_ALIASES
-      for (const key of islandAttributes[catalog]?.[host.name]?.split(' ') ?? []) {
-        addProp(host, key)
+      if (!host.expanded && !isClosedSpread(attr.argument)) {
+        expandCatalog(host, context)
       }
-      for (const key of Object.keys(events[host.name] ?? {})) {
-        addEvent(host, `on${capitalize(key)}`, context)
-      }
-      for (const name of ['onTap', 'onLongPress', 'onTouchStart', 'onTouchMove', 'onTouchEnd', 'onTouchCancel']) {
-        addEvent(host, name, context)
-      }
-      if (t.isObjectExpression(attr.argument)) {
-        for (const prop of attr.argument.properties) {
-          if (!t.isObjectProperty(prop) || prop.computed) {
+      const object = t.isObjectExpression(attr.argument) ? attr.argument : sources?.objects.get(attr.argument)
+      if (object) {
+        for (const prop of object.properties) {
+          if (t.isSpreadElement(prop) || (prop.computed && !t.isStringLiteral(prop.key))) {
             continue
           }
           const key = t.isIdentifier(prop.key) ? prop.key.name : t.isStringLiteral(prop.key) ? prop.key.value : ''
@@ -156,12 +175,17 @@ function collectHost(element: t.JSXOpeningElement, host: Host, context: JsxCompi
   }
 }
 
-function collectSlotNames(slots: Set<string>, value: t.Node | undefined | null) {
-  if (!t.isJSXExpressionContainer(value) || !t.isObjectExpression(value.expression)) {
+function collectSlotNames(slots: Set<string>, value: t.Node | undefined | null, context: JsxCompileContext, sources?: IslandSources) {
+  if (!t.isJSXExpressionContainer(value) || !t.isExpression(value.expression)) {
     return
   }
-  for (const property of value.expression.properties) {
-    if (t.isSpreadElement(property) || property.computed) {
+  const object = t.isObjectExpression(value.expression) ? value.expression : sources?.objects.get(value.expression)
+  if (!object) {
+    return false
+  }
+  for (const property of object.properties) {
+    if (t.isSpreadElement(property) || (property.computed && !t.isStringLiteral(property.key))) {
+      addJsxDiagnostic(context, property, 'WV1003', '无法确定动态 JSX 插槽名称，请显式列出需要投影的具名插槽。')
       continue
     }
     const name = t.isIdentifier(property.key) ? property.key.name : t.isStringLiteral(property.key) ? property.key.value : ''
@@ -169,9 +193,42 @@ function collectSlotNames(slots: Set<string>, value: t.Node | undefined | null) 
       slots.add(name)
     }
   }
+  return true
 }
 
-function collectHosts(context: JsxCompileContext) {
+/** 仅在所有岛均为闭合的原生子树时裁剪层级。任意工厂、插槽或动态子节点仍保留完整深度。 */
+function nativeLevels(context: JsxCompileContext) {
+  if (!context.islandPlans?.length) {
+    return
+  }
+  const levels: Set<string>[] = []
+  function visit(node: t.Node, level: number): boolean {
+    if (t.isJSXExpressionContainer(node)) {
+      return visit(node.expression, level)
+    }
+    if (t.isJSXText(node) || t.isStringLiteral(node) || t.isNumericLiteral(node)) {
+      levels[level] ??= new Set()
+      return true
+    }
+    if (!t.isJSXElement(node) || !t.isJSXIdentifier(node.openingElement.name)) {
+      return false
+    }
+    const tag = hostTag(node.openingElement.name.name)
+    if (!isBuiltinComponent(tag) || STRUCTURAL.has(tag) || node.openingElement.attributes.some(attr => (
+      t.isJSXSpreadAttribute(attr)
+        ? !isClosedSpread(attr.argument)
+        : t.isJSXIdentifier(attr.name) && /^(?:v-for|vFor|v-text|vText|v-slots|vSlots|v-bind|textContent)$/.test(attr.name.name)
+    ))) {
+      return false
+    }
+    ;(levels[level] ??= new Set()).add(tag)
+    return node.children.every(child => visit(child, level + 1))
+  }
+  return context.islandPlans.every(plan => visit(plan.root, 0)) ? levels : undefined
+}
+
+function collectHosts(context: JsxCompileContext, sources?: IslandSources) {
+  const levels = nativeLevels(context)
   const hosts = new Map<string, Host>()
   function ensure(name: string) {
     let host = hosts.get(name)
@@ -184,23 +241,32 @@ function collectHosts(context: JsxCompileContext) {
     }
     return host
   }
-  for (const tag of ['view', 'text', 'button', 'image']) {
-    addEvent(ensure(tag), 'onTap', context)
+  if (!levels) {
+    for (const tag of ['view', 'text', 'button', 'image']) {
+      addEvent(ensure(tag), 'onTap', context)
+    }
+    addProp(ensure('image'), 'src')
+    addModel(ensure('input'), 'value', context)
   }
-  addProp(ensure('image'), 'src')
-  addModel(ensure('input'), 'value', context)
-  let depth = DEFAULT_DEPTH
+  let depth = levels?.length ?? DEFAULT_DEPTH
   const slots = new Set<string>()
-  function scan(root: t.Node, island: boolean) {
+  const scanned = new Set<t.JSXOpeningElement>()
+  function scan(root: t.Node, island: boolean, external = false) {
     t.traverse(root, {
       enter(node, ancestors) {
         if (island && t.isJSXElement(node) && t.isJSXIdentifier(node.openingElement.name)
           && !isBuiltinComponent(node.openingElement.name.name)) {
           for (const child of node.children) {
-            collectSlotNames(slots, child)
+            collectSlotNames(slots, child, context, sources)
           }
         }
-        if (!t.isJSXOpeningElement(node) || !t.isJSXIdentifier(node.name)) {
+        if (!t.isJSXOpeningElement(node) || scanned.has(node) || sources?.localTags.has(node)) {
+          return
+        }
+        if (!t.isJSXIdentifier(node.name)) {
+          if (island && external) {
+            addJsxDiagnostic(context, node.name, 'WV1003', '无法确定跨文件 JSX 成员标签的宿主，请改用静态标签或直接导入组件。')
+          }
           return
         }
         let raw = node.name.name
@@ -210,24 +276,36 @@ function collectHosts(context: JsxCompileContext) {
           if (t.isStringLiteral(value)) {
             raw = value.value
           }
+          else if (island) {
+            addJsxDiagnostic(context, node.name, 'WV1003', '无法确定 <component> 的宿主，请使用静态 is 字符串或显式编写各个条件分支的标签。')
+          }
         }
         const tag = hyphenate(hostTag(raw))
-        if (!TAG.test(tag) || STRUCTURAL.has(raw) || isLocalComponent(raw, context) || (!island && !isBuiltinComponent(tag))) {
+        if (!TAG.test(tag) || STRUCTURAL.has(raw) || (!external && isLocalComponent(raw, context)) || (!island && !isBuiltinComponent(tag))) {
           return
         }
+        scanned.add(node)
         const host = ensure(tag)
         for (const attr of node.attributes) {
           if (!t.isJSXAttribute(attr) || !t.isJSXIdentifier(attr.name)) {
             continue
           }
-          if (attr.name.name === 'slot' && t.isStringLiteral(attr.value) && PROP.test(attr.value.value)) {
-            slots.add(attr.value.value)
+          if (attr.name.name === 'slot') {
+            const value = t.isJSXExpressionContainer(attr.value) ? attr.value.expression : attr.value
+            if (t.isStringLiteral(value) && PROP.test(value.value)) {
+              slots.add(value.value)
+            }
+            else if (island) {
+              addJsxDiagnostic(context, attr.name, 'WV1003', '无法确定动态 slot 名称，请使用静态插槽名。')
+            }
           }
           if (host.custom && (attr.name.name === 'v-slots' || attr.name.name === 'vSlots')) {
-            collectSlotNames(slots, attr.value)
+            if (!collectSlotNames(slots, attr.value, context, sources)) {
+              addJsxDiagnostic(context, attr.name, 'WV1003', '无法确定 v-slots 的插槽名称，请使用具有静态键的对象声明具名插槽。')
+            }
           }
         }
-        collectHost(node, host, context)
+        collectHost(node, host, context, sources)
         if (host.modes) {
           // 只枚举源节点真实出现的组合，避免为 N 个事件生成 2^N 个模板。
           const key = [...host.modes].map(([event, { mode }]) => `${event}=${mode}`).sort().join(',')
@@ -236,23 +314,28 @@ function collectHosts(context: JsxCompileContext) {
           host.modes = undefined
         }
         // 文本和 Fragment 也占一层。用可见的嵌套结构扩展模板，而不是在第八层丢掉子树。
-        if (ancestors.length >= depth - 1) {
-          const levels = ancestors.filter(({ node: parent }) => t.isJSXElement(parent) || t.isJSXFragment(parent)).length
-          depth = Math.max(depth, levels + 2)
+        if (!levels && ancestors.length >= depth - 1) {
+          const nesting = ancestors.filter(({ node: parent }) => t.isJSXElement(parent) || t.isJSXFragment(parent)).length
+          depth = Math.max(depth, nesting + 2)
         }
       },
     })
   }
-  if (context.jsxModule) {
-    scan(context.jsxModule, false)
-  }
   for (const plan of context.islandPlans ?? []) {
     scan(plan.root, true)
+  }
+  if (!levels) {
+    for (const root of sources?.roots ?? []) {
+      scan(root, true, root.loc?.filename !== context.filename)
+    }
+    if (context.jsxModule) {
+      scan(context.jsxModule, false)
+    }
   }
   for (const island of context.dynamicIslands ?? []) {
     island.maxDepth = depth
   }
-  return { hosts, depth, slots }
+  return { hosts, depth, slots, levels }
 }
 
 function renderHost(host: Host, context: JsxCompileContext) {
@@ -284,11 +367,11 @@ function renderHost(host: Host, context: JsxCompileContext) {
 }
 
 /** 生成当前模块实际用到的宿主分支；每个节点共享一份按事件名索引的 handler 表。 */
-export function renderIslandTemplates(context: JsxCompileContext) {
-  const { hosts, depth, slots } = collectHosts(context)
+export function renderIslandTemplates(context: JsxCompileContext, sources?: IslandSources) {
+  const { hosts, depth, slots, levels } = collectHosts(context, sources)
   const { directives } = context.platform
   const template = WEVU_JSX_ISLAND_TEMPLATE_NAME
-  const branches: ReturnType<typeof renderHost>[] = []
+  const branches = new Map<string, (children: string, slotted: string) => string>()
   // 入口使用公开模板名。后续层名在每个容器分支都会重复，限于编译器的私有命名空间。
   const layerName = (i: number) => i ? `__wv_j${i}` : template
   const terminal = [`<block ${directives.ifAttr}="{{!tag}}">{{text}}</block>`]
@@ -303,10 +386,12 @@ export function renderIslandTemplates(context: JsxCompileContext) {
       terminalTests.push(`tag=='${host.name}'`)
     }
     else {
-      branches.push(render)
+      branches.set(host.name, render)
     }
   }
-  const leaf = `<template ${directives.ifAttr}="{{${terminalTests.join('||')}}}" is="__wv_leaf" data="{{tag,text,props,events${terminalModes ? ',eventModes' : ''}}}"/>`
+  const leaf = terminal.length === 1
+    ? `<block ${directives.ifAttr}="{{kind=='text'}}">{{text}}</block>`
+    : `<template ${directives.ifAttr}="{{${terminalTests.join('||')}}}" is="__wv_leaf" data="{{tag,text,props,events${terminalModes ? ',eventModes' : ''}}}"/>`
   const loop = `${directives.forAttr}="{{children}}" ${directives.keyAttr}="key"`
   const names = [...slots]
   const layers = Array.from({ length: depth }, (_, i) => {
@@ -320,7 +405,17 @@ export function renderIslandTemplates(context: JsxCompileContext) {
       const projections = names.map((slot, index) => `<view slot="${slot}" ${index ? directives.elifAttr : directives.ifAttr}="{{item.props.slot=='${slot}'}}">${invoke}</view>`)
       slotted = `<block ${loop}>${projections.join('')}<block ${directives.elseAttr}>${invoke}</block></block>`
     }
-    return `<template name="${name}">${leaf}${branches.map(branch => branch(child, slotted)).join('')}<block ${directives.elseAttr}>${child}</block></template>`
+    let body = leaf
+    for (const [tag, branch] of branches) {
+      if (!levels || levels[i]!.has(tag)) {
+        body += branch(child, slotted)
+      }
+    }
+    if (!levels && child) {
+      body += `<block ${directives.elseAttr}>${child}</block>`
+    }
+    return `<template name="${name}">${body}</template>`
   })
-  return `<template name="__wv_leaf">${terminal.join('')}</template>${layers.join('')}`
+  const leaves = terminal.length > 1 ? `<template name="__wv_leaf">${terminal.join('')}</template>` : ''
+  return leaves + layers.join('')
 }

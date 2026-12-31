@@ -106,6 +106,7 @@ export {
   normalizeJsxIsland,
   normalizeSlots,
   normalizeVNode,
+  renderJsxIslands,
   renderList,
   renderSlot,
   resolveComponent,

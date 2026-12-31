@@ -119,7 +119,7 @@ export function applySnapshotUpdate(
 ) {
   const cloneValue = options?.cloneValue ?? true
   const clonedParents = options?.clonedParents
-  const segments = path.split('.').filter(Boolean)
+  const segments = path.split(/[.[\]]+/).filter(Boolean)
   if (!segments.length) {
     return
   }

@@ -1,8 +1,9 @@
 import type { Ref as VueRef, ShallowRef as VueShallowRef } from '../types/reactivity'
 import type { ComputedRef, WritableComputedRef } from './computed'
 import type { Dep } from './core'
-import { trackEffects, triggerEffects } from './core'
-import { convertToReactive, markRaw } from './reactive'
+import { captureSetupBinding, trackEffects, triggerEffects } from './core'
+import { convertToReactive, isObject, markRaw, toRaw } from './reactive'
+import { attachRoot, detachRoot } from './reactive/patchState'
 
 // 类型对齐 @vue/reactivity.Ref：
 // - 用于 Volar 模板自动解包（UnwrapRef 依赖 RefSymbol 品牌标记）。
@@ -32,11 +33,15 @@ export function isRef(value: unknown): value is Ref<any> {
 }
 
 class RefImpl<T> {
-  private _value: T
-  private _rawValue: T
-  public dep: Dep | undefined
+  declare private _value: T
+  declare private _rawValue: T
+  declare public dep: Dep | undefined
   constructor(value: T) {
+    this.dep = undefined
     markAsRef(this)
+    if (isObject(value)) {
+      attachRoot(toRaw(value))
+    }
     this._rawValue = value
     this._value = convertToReactive(value)
   }
@@ -51,6 +56,12 @@ class RefImpl<T> {
 
   set value(newValue: T) {
     if (!Object.is(newValue, this._rawValue)) {
+      if (isObject(this._rawValue)) {
+        detachRoot(toRaw(this._rawValue))
+      }
+      if (isObject(newValue)) {
+        attachRoot(toRaw(newValue))
+      }
       this._rawValue = newValue
       this._value = convertToReactive(newValue)
       if (this.dep) {
@@ -66,7 +77,7 @@ export function ref<T>(value?: T): Ref<T | undefined> {
   if (isRef(value)) {
     return value
   }
-  return markRaw(new RefImpl(value as T | undefined)) as any
+  return captureSetupBinding(markRaw(new RefImpl(value as T | undefined))) as any
 }
 
 export function unref<T>(value: MaybeRef<T> | ComputedRef<T>): T {

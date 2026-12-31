@@ -1,8 +1,11 @@
 import type { ComputedRef } from '../../reactivity'
+import type { RenderPort } from './renderFrame'
+import { WEVU_JSX_ISLAND_DATA_KEY } from '@weapp-core/constants'
 import { createComputedEffect, track, trigger } from '../../reactivity/core'
 import { markAsRef } from '../../reactivity/ref'
 
 interface ComputedOptions {
+  renderHost?: RenderPort
   includeComputed: boolean
   setDataStrategy: 'diff' | 'patch'
 }
@@ -20,13 +23,22 @@ export function createComputedAccessors(options: ComputedOptions) {
     let value: T
     let dirty = true
     let runner!: () => T
+    const port = key === WEVU_JSX_ISLAND_DATA_KEY ? options.renderHost : undefined
+    if (port) {
+      port.invalidate = () => {
+        dirty = true
+        if (options.setDataStrategy === 'patch') {
+          dirtyComputedKeys.add(key)
+        }
+      }
+    }
     const obj: any = {
       get value() {
-        if (dirty) {
+        track(obj, 'value')
+        if (dirty && !port?.frame?.waiting) {
           value = runner()
           dirty = false
         }
-        track(obj, 'value')
         return value
       },
       set value(nextValue: T) {
@@ -40,6 +52,15 @@ export function createComputedAccessors(options: ComputedOptions) {
     runner = createComputedEffect(getter, {
       lazy: true,
       scheduler: () => {
+        if (port) {
+          if (port.frame?.restoring) {
+            return
+          }
+          // 在宿主 flush 时统一求值；列表 splice 中间态不应挂载组件或提交监听器。
+          port.invalidate!()
+          trigger(obj, 'value')
+          return
+        }
         if (!dirty) {
           const previousValue = value
           const nextValue = runner()

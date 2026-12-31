@@ -1,11 +1,12 @@
 import { getNativeComponentDescriptor } from '../../../shared/nativeComponents'
+import { createHostElement, ensureOpenShadowRoot, readHostAttribute, resolveHostElementBase } from '../../hostElement'
 import { connectFormControl, disconnectFormControl } from '../formControl'
 import { dispatchMiniProgramEvent, readBooleanAttribute, resolveContainingShadowRoot } from '../helpers'
 import { ensureNativeComponentStyle } from '../style'
 import { createSliderEventDetail, resolveSliderConfig } from './helpers'
 import { SLIDER_SHADOW_STYLE } from './style'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 export class WeappSlider extends BaseElement {
   static observedAttributes = [...getNativeComponentDescriptor('slider')!.attributes]
@@ -28,7 +29,7 @@ export class WeappSlider extends BaseElement {
   }
 
   get formControlName() {
-    return this.getAttribute('name') ?? ''
+    return readHostAttribute(this, 'name', '')
   }
 
   get formControlValue() {
@@ -84,14 +85,13 @@ export class WeappSlider extends BaseElement {
     if (this.#input || typeof document === 'undefined') {
       return
     }
-    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
+    const root = ensureOpenShadowRoot(this)
+    const style = createHostElement('style')
     style.textContent = SLIDER_SHADOW_STYLE
-    const wrapper = document.createElement('div')
-    wrapper.className = 'slider'
-    const input = document.createElement('input')
+    const wrapper = createHostElement('div', 'slider')
+    const input = createHostElement('input')
     input.type = 'range'
-    const output = document.createElement('output')
+    const output = createHostElement('output')
     input.addEventListener('input', (event) => {
       event.stopPropagation()
       this.#syncVisual()
@@ -119,9 +119,9 @@ export class WeappSlider extends BaseElement {
     this.#input.valueAsNumber = config.value
     this.#input.disabled = this.disabled
     this.#output.hidden = !readBooleanAttribute(this, 'show-value')
-    this.style.setProperty('--weapp-slider-active-color', this.getAttribute('active-color') ?? this.getAttribute('selected-color') ?? '#1aad19')
-    this.style.setProperty('--weapp-slider-background-color', this.getAttribute('background-color') ?? this.getAttribute('color') ?? '#e9e9e9')
-    this.style.setProperty('--weapp-slider-block-color', this.getAttribute('block-color') ?? '#ffffff')
+    this.style.setProperty('--weapp-slider-active-color', this.getAttribute('active-color') ?? readHostAttribute(this, 'selected-color', '#1aad19'))
+    this.style.setProperty('--weapp-slider-background-color', this.getAttribute('background-color') ?? readHostAttribute(this, 'color', '#e9e9e9'))
+    this.style.setProperty('--weapp-slider-block-color', readHostAttribute(this, 'block-color', '#ffffff'))
     this.style.setProperty('--weapp-slider-block-size', `${config.blockSize}px`)
     this.#syncVisual()
   }

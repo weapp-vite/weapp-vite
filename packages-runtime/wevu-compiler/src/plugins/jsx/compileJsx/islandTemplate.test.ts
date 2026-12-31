@@ -1,4 +1,8 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { getMiniProgramTemplatePlatform } from '../../vue/compiler/template/platforms'
 import { compileVueFile } from '../../vue/transform/compileVueFile'
 import { compileJsxFile } from '../compileJsxFile'
 
@@ -47,6 +51,99 @@ describe('dynamic JSX host projection', () => {
       expect(page.template).toContain('catch:custom-tap=')
       expect(page.template).toContain(`eventModes['customtap']`)
     }
+  })
+
+  it('projects only reachable hosts from a conditional TSX factory and its imported slot on all six platforms', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'wevu-island-host-'))
+    const entry = path.join(root, 'page.tsx')
+    const barrel = path.join(root, 'barrel.ts')
+    const helper = path.join(root, 'helper.tsx')
+    const body = path.join(root, 'body.tsx')
+    const panel = path.join(root, 'Panel.vue')
+    try {
+      await Promise.all([
+        writeFile(entry, `import { build } from './barrel'; ${render('build(this.open, this.pick)')}`),
+        writeFile(barrel, `export { make as build } from './helper'`),
+        writeFile(helper, `import HeaderPanel from './Panel.vue'
+          import { picker } from './body'
+          import { unused } from './unused'
+          const label = 'Select'
+          export const make = (open, pick) => {
+            const slots = { heading: () => picker(pick), default: () => <text>body</text> }
+            const attrs = { ...open, dataRecordId: 123, onTapCaptureOnce: pick }
+            return open
+              ? <HeaderPanel title={label} v-slots={slots} />
+              : <scroll-view {...attrs} onLongPress={pick}>{label}</scroll-view>
+          }
+          export const other = () => <camera>{unused()}</camera>`),
+        writeFile(body, `export function picker(pick) { return <picker mode="time" onChange={pick} onTap_stop={pick}>pick</picker> }`),
+        writeFile(path.join(root, 'unused.tsx'), 'export const unused = () => <video />'),
+        writeFile(panel, '<template><slot name="heading" /><slot /></template>'),
+      ])
+      const source = await readFile(entry, 'utf8')
+      const options = {
+        autoUsingComponents: {
+          resolveUsingComponentPath: async (source: string, importer: string) => (
+            source === './Panel.vue' && importer === helper ? { from: '/ui/panel', resolvedId: panel } : undefined
+          ),
+        },
+      }
+      for (const [platform, prefix] of [
+        ['weapp', 'wx:'],
+        ['alipay', 'a:'],
+        ['swan', 's-'],
+        ['tt', 'tt:'],
+        ['jd', 'wx:'],
+        ['xhs', 'wx:'],
+      ] as const) {
+        const page = await compileJsxFile(source, entry, { ...options, template: { platform: getMiniProgramTemplatePlatform(platform) } })
+        expect(page.meta?.jsxDependencies).toEqual([barrel, helper, body])
+        expect(page.script).toMatch(/build\(this\.open,\s*this\.pick\)/)
+        expect(JSON.parse(page.config!).usingComponents['header-panel']).toBe('/ui/panel')
+        const template = page.template!
+        const scroll = template.match(/<scroll-view [^>]*>/)?.[0]
+        expect(scroll).toContain('scroll-y="{{props.scrollY}}"')
+        expect(scroll).toContain('data-record-id="{{props.dataRecordId}}"')
+        expect(scroll).toContain(platform === 'alipay' ? 'captureTap=' : 'capture-bind:tap=')
+        expect(scroll).toContain(platform === 'alipay' ? 'onLongTap=' : 'bindlongpress=')
+        const picker = template.match(/<picker [^>]*>/)?.[0]
+        expect(picker).toContain('mode="{{props.mode}}"')
+        expect(picker).toContain(platform === 'alipay' ? 'onChange=' : 'bindchange=')
+        expect(picker).toContain(platform === 'alipay' ? 'catchTap=' : 'catchtap=')
+        const content = template.match(/<header-panel [^>]*>(.*?)<\/header-panel>/)?.[1]
+        expect(content).toContain(`<block ${prefix}for="{{children}}" ${prefix}key="key">`)
+        expect(content).toContain(`<view slot="heading" ${prefix}if="{{item.props.slot=='heading'}}"><template is=`)
+        expect(content).toContain(`</view><block ${prefix}else><template is=`)
+        expect(template).not.toContain('<camera ')
+      }
+      const utility = await compileJsxFile(await readFile(helper, 'utf8'), helper, { jsx: { componentEntry: false } })
+      expect(utility.script).toMatch(/["']header-panel["']/)
+      expect(utility.script).not.toContain('createVNode(HeaderPanel,')
+    }
+    finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps a shadowed host parameter callable in the utility module', async () => {
+    const utility = await compileJsxFile(`import ScopePanel from './ScopePanel.vue'
+      export const first = (ScopePanel) => <ScopePanel />
+      export const second = () => <ScopePanel />`, filename, { jsx: { componentEntry: false } })
+    expect(utility.script).toMatch(/["']scope-panel["']/)
+    expect(utility.script?.match(/createVNode\(ScopePanel\b/g)).toHaveLength(1)
+  })
+
+  it('limits a closed native tree to reachable branches without shortening opaque islands', async () => {
+    const page = await compileJsxFile(render('<button onTapCaptureOnce={this.open}>open</button>'), filename)
+    expect(page.template).toContain('capture-bind:tap=')
+    expect(page.template).not.toContain('<input ')
+    expect(page.template?.match(/<button /g)).toHaveLength(2)
+    expect(page.script).toContain('onTapCaptureOnce')
+    const spread = await compileJsxFile(render('<scroll-view {...{ scrollY: true }} onTapCaptureOnce={this.open}>open</scroll-view>'), filename)
+    expect(spread.template).toContain('scroll-y="{{props.scrollY}}"')
+    expect(spread.template).not.toContain('bindtouchmove=')
+    const other = await compileJsxFile(render('call(this.a)'), filename)
+    expect(other.meta?.jsxDynamicIslands?.[0]?.maxDepth).toBeGreaterThanOrEqual(16)
   })
 
   it('keeps custom directives in slots from resolving against the child scope (#638)', async () => {

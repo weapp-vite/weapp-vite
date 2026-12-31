@@ -1,9 +1,10 @@
 import { getNativeComponentDescriptor } from '../../shared/nativeComponents'
+import { createHostElement, ensureOpenShadowRoot, readHostAttribute, resolveHostElementBase } from '../hostElement'
 import { connectFormControl, disconnectFormControl, findClosestComposedElement } from './formControl'
 import { dispatchMiniProgramEvent, readBooleanAttribute, resolveContainingShadowRoot } from './helpers'
 import { ensureNativeComponentStyle } from './style'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 export function collectRadioGroupValue(radios: ArrayLike<WeappRadio>) {
   return Array.from(radios).find(radio => radio.checked && !radio.disabled)?.value ?? ''
@@ -13,7 +14,7 @@ export class WeappRadioGroup extends BaseElement {
   static observedAttributes = [...getNativeComponentDescriptor('radio-group')!.attributes]
 
   get formControlName() {
-    return this.getAttribute('name') ?? ''
+    return readHostAttribute(this, 'name', '')
   }
 
   get formControlValue() {
@@ -72,7 +73,7 @@ export class WeappRadio extends BaseElement {
   #initialCheckedCaptured = false
 
   get value() {
-    return this.getAttribute('value') ?? ''
+    return readHostAttribute(this, 'value', '')
   }
 
   set value(value: string) {
@@ -125,8 +126,8 @@ export class WeappRadio extends BaseElement {
     if (this.#input || typeof document === 'undefined') {
       return
     }
-    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
+    const root = ensureOpenShadowRoot(this)
+    const style = createHostElement('style')
     style.textContent = `
       :host { --weapp-control-color: #07c160; }
       label { display: inline-flex; align-items: center; cursor: pointer; }
@@ -155,14 +156,12 @@ export class WeappRadio extends BaseElement {
       input:disabled + .control { border-color: #d8d8d8; background: #eeeeee; opacity: 0.7; }
       .content { margin-left: 8px; }
     `
-    const label = document.createElement('label')
-    const input = document.createElement('input')
+    const label = createHostElement('label')
+    const input = createHostElement('input')
     input.type = 'radio'
-    const control = document.createElement('span')
-    control.className = 'control'
-    const content = document.createElement('span')
-    content.className = 'content'
-    content.append(document.createElement('slot'))
+    const control = createHostElement('span', 'control')
+    const content = createHostElement('span', 'content')
+    content.append(createHostElement('slot'))
     input.addEventListener('change', (event) => {
       event.stopPropagation()
       const group = findClosestComposedElement(this, 'weapp-radio-group') as WeappRadioGroup | null

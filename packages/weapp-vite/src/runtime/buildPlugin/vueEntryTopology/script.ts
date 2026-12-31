@@ -120,7 +120,7 @@ export function collectVueScriptTopology(scripts: readonly string[], componentNa
   for (const ast of programs) {
     walk(ast, (node) => {
       if (jsx && t.isJSXOpeningElement(node)) {
-        const tag = compact(node.name)
+        const tag = t.isJSXIdentifier(node.name) ? node.name.name : compact(node.name)
         if (imports.has(tag) || isAutoImportCandidateTag(tag) || t.isJSXMemberExpression(node.name)) {
           componentNames.add(tag)
           roots.add(tag.split('.')[0]!)

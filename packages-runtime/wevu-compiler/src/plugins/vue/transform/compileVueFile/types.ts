@@ -8,6 +8,7 @@ import type { JsonConfig, JsonMergeContext, JsonMergeStrategy } from '../../../.
 import type { CompilerAppShell, CompilerPageLayoutPlan } from '../../../../types/pageLayout'
 import type { WevuDefaults } from '../../../../types/wevu'
 import type { EncodedSourceMapLike } from '../../../../utils/sourcemap'
+import type { JsxDynamicIslandMetadata } from '../../../jsx/compileJsx/types'
 import type { ResolveSfcBlockSrcOptions } from '../../../utils/vueSfc'
 import type { TemplateCompileOptions, TemplateCompileResult } from '../../compiler/template'
 import type { NativeSlotContextAnalysisCache } from './nativeSlotContext/index'
@@ -70,12 +71,7 @@ export interface VueTransformResult {
       autoImportTagsMap?: Record<string, string>
       autoUsingComponentsMap: Record<string, string>
     }
-    jsxDynamicIslands?: Array<{
-      id: string
-      expression: string
-      reason: 'closure' | 'dynamic-component' | 'dynamic-spread' | 'spread-child' | 'unsupported-import' | 'unsupported-call'
-      captures: string[]
-    }>
+    jsxDynamicIslands?: JsxDynamicIslandMetadata[]
     /**
      * JSX 模板静态展开时读取的源码依赖。
      *

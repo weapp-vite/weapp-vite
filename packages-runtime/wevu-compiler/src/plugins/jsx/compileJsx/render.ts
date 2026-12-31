@@ -7,7 +7,7 @@ import type {
   JSXSpreadChild,
   JSXText,
 } from '@weapp-vite/ast/babelTypes'
-import type { JsxCompileContext, JsxDynamicIslandReason } from './types'
+import type { JsxCompileContext, JsxDynamicIslandReason, JsxModuleExport } from './types'
 import {
   WEVU_JSX_ISLAND_DATA_KEY,
   WEVU_JSX_ISLAND_TEMPLATE_NAME,
@@ -29,10 +29,10 @@ import {
 import { compileJsxAttributes, extractJsxKeyExpression, isStaticClassStyleExpression, readJsxAttributeExpression } from './attributes'
 import { recordJsxBinding } from './bindingManifest'
 import { addJsxDiagnostic } from './diagnostics'
-import { collectJsxDirectives, recordDynamicJsxDirective } from './directives'
+import { collectJsxDirectives, collectJsxIfChain, recordDynamicJsxDirective, validateJsxElseIf } from './directives'
 import { hostTag, isLocalComponent, needsIslandEvents, renderIslandTemplates } from './islandTemplate'
 import { importedReference } from './moduleResolver'
-import { compileJsxTeleport } from './teleport'
+import { compileJsxTeleport, lowerIslandTeleport } from './teleport'
 
 type JSXChild = JSXText | JSXExpressionContainer | JSXSpreadChild | JSXElement | JSXFragment
 
@@ -50,13 +50,27 @@ function registerDynamicIsland(exp: Expression, context: JsxCompileContext, reas
   let hosts: Map<string, { alias: t.Identifier, elements: JSXElement[] }> | undefined
   const root = t.cloneNode(exp, true)
   const file = t.file(t.program([t.expressionStatement(root)]))
+  let branch = 0
+  let loweredTeleport = false
   traverse(file, {
     JSXElement(path) {
-      const tag = path.node.openingElement.name
+      const { name: tag, attributes } = path.node.openingElement
+      if (t.isConditionalExpression(path.parent) && !attributes.some(attr => t.isJSXAttribute(attr) && t.isJSXIdentifier(attr.name, { name: 'key' }))) {
+        // 只为独立渲染位置生成分支身份。不能给 map 返回值添加固定 key，否则每行会重名。
+        const owner = path.findParent(parent => !parent.isConditionalExpression() && !parent.isLogicalExpression())
+        if (owner?.isExpressionStatement() || (owner?.isJSXExpressionContainer() && !owner.parentPath.isJSXAttribute())) {
+          attributes.unshift(t.jsxAttribute(t.jsxIdentifier('key'), t.stringLiteral(`__wv_if_${branch++}`)))
+        }
+      }
       if (!t.isJSXIdentifier(tag)) {
         return
       }
       const name = tag.name
+      if (name === 'Teleport') {
+        lowerIslandTeleport(path.node, context)
+        loweredTeleport = true
+        return
+      }
       const imported = context.importedBindings?.get(name)
       if (!imported || (!context.hostComponents?.has(name) && !/\.vue(?:\?|$)/.test(imported.source))
         || path.scope.hasBinding(name) || isLocalComponent(name, context)) {
@@ -74,6 +88,9 @@ function registerDynamicIsland(exp: Expression, context: JsxCompileContext, reas
     JSXAttribute(path) {
       const name = path.node.name
       const directive = t.isJSXIdentifier(name) ? name.name : name.namespace.name
+      if (directive === 'v-else-if') {
+        validateJsxElseIf(path.node, context)
+      }
       if (directive.startsWith('v-') && !/^v-(?:if|else-if|else|for|show|text|model|models|slots|on|bind)(?:_|$)/.test(directive)) {
         addJsxDiagnostic(context, name, 'WV1003', `小程序动态节点不支持 JSX 自定义指令 ${directive}，请改用组件属性或事件。`)
         path.remove()
@@ -92,6 +109,8 @@ function registerDynamicIsland(exp: Expression, context: JsxCompileContext, reas
       captures.add('this')
     },
   })
+  // 模板需要实际的 root-portal 标签，但不能把脚本专用的宿主别名当作组件名。
+  const templateRoot = loweredTeleport ? (hosts ? t.cloneNode(root, true) : root) : exp
   let script = root
   if (hosts) {
     const params: t.Identifier[] = []
@@ -111,7 +130,7 @@ function registerDynamicIsland(exp: Expression, context: JsxCompileContext, reas
   const expression = generate(script, { compact: true, comments: false }).code
   const metadata = { id, expression, reason, captures: [...captures] }
   context.dynamicIslands?.push(metadata)
-  ;(context.islandPlans ??= []).push({ root: exp, script, metadata })
+  ;(context.islandPlans ??= []).push({ root: templateRoot, script, metadata })
   return `<template is="${WEVU_JSX_ISLAND_TEMPLATE_NAME}" data-wv-jsx-island="${id}" data="{{...${WEVU_JSX_ISLAND_DATA_KEY}.${id}}}" />`
 }
 
@@ -132,37 +151,9 @@ function resolveImportedExpression(node: Expression, context: JsxCompileContext)
   return { localName, resolved, key }
 }
 
-function compileImportedExpression(node: Expression, context: JsxCompileContext): string | null {
-  const imported = resolveImportedExpression(node, context)
-  if (!imported) {
-    return null
-  }
-  const { resolved, localName, key } = imported
-  if (!resolved || resolved.factory) {
-    context.warnings.push(`[JSX 编译] 无法静态展开跨文件 JSX 导出，已生成 dynamic island：${localName}`)
-    return registerDynamicIsland(node, context, 'unsupported-import')
-  }
-  context.resolvingExports?.add(key)
-  try {
-    return compileRenderableExpression(resolved.expression, context)
-  }
-  finally {
-    context.resolvingExports?.delete(key)
-  }
-}
-
-function compileImportedFactoryCall(node: t.CallExpression, context: JsxCompileContext): string | null {
-  const imported = t.isExpression(node.callee) && resolveImportedExpression(node.callee, context)
-  if (!imported) {
-    return null
-  }
-  const { resolved, localName, key } = imported
-  const fallback = () => {
-    context.warnings.push(`[JSX 编译] 无法静态展开 JSX 工厂 ${localName}，已生成 dynamic island。`)
-    return registerDynamicIsland(node, context, 'unsupported-call')
-  }
-  if (!resolved?.factory || node.arguments.length !== resolved.params.length) {
-    return fallback()
+function expandFactory(node: t.CallExpression, resolved: JsxModuleExport) {
+  if (!resolved.factory || node.arguments.length !== resolved.params.length) {
+    return
   }
   let expanded = resolved.expression
   if (t.isCallExpression(expanded)) {
@@ -170,7 +161,7 @@ function compileImportedFactoryCall(node: t.CallExpression, context: JsxCompileC
     const callback = t.isExpression(argument) && unwrapTsExpression(argument)
     if (!callback || !t.isArrowFunctionExpression(callback) || callback.async || callback.params.length
       || (!t.isJSXElement(callback.body) && !t.isJSXFragment(callback.body))) {
-      return fallback()
+      return
     }
     expanded = callback.body
   }
@@ -179,14 +170,14 @@ function compileImportedFactoryCall(node: t.CallExpression, context: JsxCompileC
     for (const [index, param] of resolved.params.entries()) {
       const argument = node.arguments[index]
       if (!t.isExpression(argument)) {
-        return fallback()
+        return
       }
       const value = unwrapTsExpression(argument)
       // 实参可能被多次引用或完全省略；有副作用的表达式必须在原调用位置执行一次。
       if (!t.isIdentifier(value) && !t.isStringLiteral(value) && !t.isNumericLiteral(value)
         && !t.isBooleanLiteral(value) && !t.isNullLiteral(value)
         && !(t.isMemberExpression(value) && !value.computed && t.isThisExpression(value.object))) {
-        return fallback()
+        return
       }
       replacements.set(param, value)
     }
@@ -202,68 +193,106 @@ function compileImportedFactoryCall(node: t.CallExpression, context: JsxCompileC
       },
     })
   }
+  return expanded
+}
+
+/** 守卫预判和模板输出使用相同的跨文件展开规则，避免把可静态展开的工厂误判为动态调用。 */
+function visitImport<T>(
+  node: Expression,
+  context: JsxCompileContext,
+  visit: (expression: Expression, context: JsxCompileContext) => T,
+  fallback: (expression: Expression, context: JsxCompileContext, reason: JsxDynamicIslandReason) => T,
+): T | null {
+  if (!context.importedBindings?.size) {
+    return null
+  }
+  const call = t.isCallExpression(node)
+  const target = call ? node.callee : node
+  const imported = t.isExpression(target) && resolveImportedExpression(target, context)
+  if (!imported) {
+    return null
+  }
+  const { resolved, localName, key } = imported
+  const expanded = resolved && (call ? expandFactory(node, resolved) : !resolved.factory && resolved.expression)
+  if (!expanded) {
+    context.warnings.push(call
+      ? `[JSX 编译] 无法静态展开 JSX 工厂 ${localName}，已生成 dynamic island。`
+      : `[JSX 编译] 无法静态展开跨文件 JSX 导出，已生成 dynamic island：${localName}`)
+    return fallback(node, context, call ? 'unsupported-call' : 'unsupported-import')
+  }
   context.resolvingExports?.add(key)
   try {
-    return compileRenderableExpression(expanded, context)
+    return visit(expanded, context)
   }
   finally {
     context.resolvingExports?.delete(key)
   }
 }
 
-function compileMapExpression(exp: t.CallExpression, context: JsxCompileContext): string | null {
+function inspectCall(exp: t.CallExpression, context: JsxCompileContext) {
   const callee = exp.callee
-  if (!t.isMemberExpression(callee) || !t.isIdentifier(callee.property, { name: 'map' })) {
-    return null
-  }
-
   const callback = exp.arguments[0]
-  if (!callback || !(t.isArrowFunctionExpression(callback) || t.isFunctionExpression(callback))) {
-    context.warnings.push('仅支持 map(fn) 形式的列表渲染。')
-    return null
+  const map = t.isMemberExpression(callee) && !callee.computed && t.isIdentifier(callee.property, { name: 'map' })
+  if (!map || !(t.isArrowFunctionExpression(callback) || t.isFunctionExpression(callback))) {
+    if (map) {
+      context.warnings.push('仅支持 map(fn) 形式的列表渲染。')
+    }
+    context.warnings.push('无法证明 JSX 子节点函数调用返回静态文本，已生成 dynamic island。')
+    return 'unsupported-call' as const
   }
+  const { body, params } = callback
+  if (t.isBlockStatement(body) && !body.body.length) {
+    return
+  }
+  if (params.some(param => !t.isIdentifier(param)) || params.length > 2 || exp.arguments.length !== 1) {
+    return 'closure' as const
+  }
+  let value: Expression | null | undefined
+  if (t.isBlockStatement(body)) {
+    const [statement] = body.body
+    if (body.body.length !== 1 || !t.isReturnStatement(statement)) {
+      return 'closure' as const
+    }
+    value = statement.argument
+  }
+  else {
+    value = body
+  }
+  if (!value) {
+    return
+  }
+  const bodyExp = unwrapTsExpression(value)
+  const item = t.isIdentifier(params[0]) ? params[0].name : 'item'
+  const index = t.isIdentifier(params[1]) ? params[1].name : undefined
+  const addedScope = index ? [item, index] : [item]
+  // 回调中的动态子树必须在原 map 内求值，不能把行变量捕获到页面级 computed。
+  context.scopeStack.push(...addedScope)
+  const dynamic = findDynamicIsland(bodyExp, context)
+  context.scopeStack.length -= addedScope.length
+  return dynamic ? 'closure' as const : { callee, bodyExp, item, index, addedScope }
+}
 
-  if (t.isBlockStatement(callback.body) && !callback.body.body.length) {
+function compileMapExpression(exp: t.CallExpression, context: JsxCompileContext): string {
+  const list = inspectCall(exp, context)
+  if (!list) {
     return ''
   }
-  // 带局部闭包的循环必须整体执行，否则动态岛的计算属性读不到回调参数。
-  if (callback.params.some(param => !t.isIdentifier(param))
-    || (t.isBlockStatement(callback.body) && (callback.body.body.length !== 1 || !t.isReturnStatement(callback.body.body[0])))
-    || needsRuntimeList(callback.body, context)) {
-    return registerDynamicIsland(exp, context, 'closure')
+  if (typeof list === 'string') {
+    return registerDynamicIsland(exp, context, list)
   }
+  const { callee, bodyExp, item, index, addedScope } = list
   recordJsxBinding(context, callee.object as Expression, 'for')
   const listExp = normalizeInterpolationExpression(callee.object as Expression, context)
   const renderTemplateMustache = (expression: string) => renderMustache(expression, context)
-  const itemParam = callback.params[0]
-  const indexParam = callback.params[1]
-  const item = t.isIdentifier(itemParam) ? itemParam.name : 'item'
-  const index = t.isIdentifier(indexParam) ? indexParam.name : undefined
-
-  const addedScope = [item, index].filter((name): name is string => !!name)
   pushScope(context, addedScope, listExp)
-
-  let bodyExp: Expression | null = null
-  if (t.isBlockStatement(callback.body)) {
-    for (const statement of callback.body.body) {
-      if (t.isReturnStatement(statement) && statement.argument) {
-        bodyExp = unwrapTsExpression(statement.argument as Expression)
-        break
-      }
-    }
-  }
-  else {
-    bodyExp = unwrapTsExpression(callback.body as Expression)
-  }
-
-  const body = bodyExp ? compileRenderableExpression(bodyExp, context) : ''
+  const body = compileRenderableExpression(bodyExp, context)
   if (!body) {
     popScope(context, addedScope.length)
     return ''
   }
 
   let keyValue = context.platform.keyThisValue
-  if (bodyExp && t.isJSXElement(bodyExp)) {
+  if (t.isJSXElement(bodyExp)) {
     const extracted = extractJsxKeyExpression(bodyExp, context)
     if (extracted) {
       keyValue = extracted
@@ -285,28 +314,100 @@ function compileMapExpression(exp: t.CallExpression, context: JsxCompileContext)
   return `<block ${attrs.join(' ')}>${body}</block>`
 }
 
-function needsRuntimeList(body: t.Node, context: JsxCompileContext) {
-  return t.traverseFast(body, (child) => {
-    if (t.isJSXSpreadChild(child) || t.isJSXSpreadAttribute(child) || t.isJSXMemberExpression(child)) {
-      return t.traverseFast.stop
+function findDynamicChildren(children: JSXChild[], context: JsxCompileContext): JsxDynamicIslandReason | undefined {
+  for (const child of children) {
+    if (t.isJSXSpreadChild(child)) {
+      context.warnings.push('JSX spread child 无法映射为静态 WXML，已生成 dynamic island。')
+      return 'spread-child'
     }
-    if (t.isCallExpression(child) && !(t.isMemberExpression(child.callee) && t.isIdentifier(child.callee.property, { name: 'map' }))
-      && (child === body || context.importedBindings?.has(t.isIdentifier(child.callee) ? child.callee.name : ''))) {
-      return t.traverseFast.stop
-    }
-    if (t.isJSXElement(child)) {
-      const name = child.openingElement.name
-      const directives = collectJsxDirectives(child)
-      if ((t.isJSXIdentifier(name) && (name.name === 'component' || isLocalComponent(name.name, context)))
-        || needsIslandEvents(child, context.setupRender) || directives.has('v-model') || directives.has('v-for') || directives.has('v-slots')
-        || child.children.some(isRuntimeSlot) || hasDynamicClassStyle(child)) {
-        return t.traverseFast.stop
+    const value = t.isJSXExpressionContainer(child) ? child.expression : child
+    if (t.isExpression(value)) {
+      const reason = findDynamicIsland(value, context)
+      if (reason) {
+        return reason
       }
+    }
+  }
+}
+
+/** 调用和写操作不能被提取为无条件计算绑定；函数体在真正调用时才执行。 */
+function containsScriptOrJsx(node: t.Node) {
+  return t.traverseFast(node, (child) => {
+    if (t.isFunction(child)) {
+      return t.traverseFast.skip
+    }
+    if (t.isCallExpression(child) || t.isOptionalCallExpression(child) || t.isNewExpression(child)
+      || t.isAssignmentExpression(child) || t.isUpdateExpression(child) || t.isJSXElement(child) || t.isJSXFragment(child)) {
+      return t.traverseFast.stop
     }
   })
 }
 
-function compileConditionalExpression(exp: t.ConditionalExpression, context: JsxCompileContext): string {
+function guardedContent(node: JSXElement, directives: ReadonlyMap<string, Expression>, context: JsxCompileContext): JsxDynamicIslandReason | undefined {
+  if (!directives.has('v-text')) {
+    const reason = findDynamicChildren(node.children, context)
+    if (reason) {
+      return reason
+    }
+  }
+  for (const attr of node.openingElement.attributes) {
+    if (t.isJSXSpreadAttribute(attr)) {
+      if (containsScriptOrJsx(attr.argument)) {
+        return 'closure'
+      }
+    }
+    else if (t.isJSXExpressionContainer(attr.value) && t.isJSXIdentifier(attr.name)
+      && !/^(?:on|catch|captureBind|captureCatch|mutBind)[A-Z]/.test(attr.name.name) && containsScriptOrJsx(attr.value.expression)) {
+      return 'closure'
+    }
+  }
+}
+
+/** 只检查实际渲染的表达式，跳过事件处理器和已被 v-text 覆盖的子树。 */
+function findDynamicIsland(expression: Expression, context: JsxCompileContext): JsxDynamicIslandReason | undefined {
+  const node = unwrapTsExpression(expression)
+  if (t.isJSXElement(node)) {
+    const directives = collectJsxDirectives(node)
+    return elementIslandReason(node, context, directives) ?? guardedContent(node, directives, context)
+  }
+  if (t.isJSXFragment(node)) {
+    return findDynamicChildren(node.children, context)
+  }
+  if (t.isConditionalExpression(node)) {
+    return findDynamicIsland(node.consequent, context) ?? findDynamicIsland(node.alternate, context)
+      ?? (containsScriptOrJsx(node.test) ? 'closure' : undefined)
+  }
+  if (t.isLogicalExpression(node)) {
+    return findDynamicIsland(node.right, context) ?? (containsScriptOrJsx(node.left) ? 'closure' : undefined)
+  }
+  if (t.isArrayExpression(node)) {
+    for (const child of node.elements) {
+      if (t.isSpreadElement(child)) {
+        return 'spread-child'
+      }
+      if (t.isExpression(child)) {
+        const reason = findDynamicIsland(child, context)
+        if (reason) {
+          return reason
+        }
+      }
+    }
+    return
+  }
+  if (t.isCallExpression(node) || t.isIdentifier(node) || t.isMemberExpression(node)) {
+    const imported = visitImport(node, context, findDynamicIsland, (_, __, reason) => reason)
+    if (imported !== null) {
+      return imported
+    }
+    if (t.isCallExpression(node)) {
+      const call = inspectCall(node, context)
+      return typeof call === 'string' ? call : undefined
+    }
+  }
+  return containsScriptOrJsx(node) ? 'closure' : undefined
+}
+
+function renderStaticConditional(exp: t.ConditionalExpression, context: JsxCompileContext): string {
   const renderTemplateMustache = (expression: string) => renderMustache(expression, context)
   recordJsxBinding(context, exp.test, 'if')
   const test = normalizeInterpolationExpression(exp.test, context)
@@ -321,6 +422,15 @@ function compileConditionalExpression(exp: t.ConditionalExpression, context: Jsx
 }
 
 function compileLogicalExpression(exp: t.LogicalExpression, context: JsxCompileContext): string {
+  const reason = findDynamicIsland(exp, context)
+  if (reason) {
+    return registerDynamicIsland(exp, context, reason)
+  }
+  // 动态分支已保留在原生 ?? 中。静态 JSX、内联工厂和导入片段仍要输出模板，普通值继续使用插值。
+  if (exp.operator === '??' && (containsScriptOrJsx(exp.right) || importedReference(exp.right, context))) {
+    const test = t.binaryExpression('!=', exp.left, t.nullLiteral())
+    return renderStaticConditional(t.conditionalExpression(test, exp.left, exp.right), context)
+  }
   const renderTemplateMustache = (expression: string) => renderMustache(expression, context)
   recordJsxBinding(context, exp.left, 'if')
   if (exp.operator === '&&') {
@@ -346,22 +456,20 @@ export function compileRenderableExpression(exp: Expression, context: JsxCompile
     return compileJsxFragment(node, context)
   }
   if (t.isConditionalExpression(node)) {
-    return compileConditionalExpression(node, context)
+    const reason = findDynamicIsland(node, context)
+    return reason ? registerDynamicIsland(node, context, reason) : renderStaticConditional(node, context)
   }
   if (t.isLogicalExpression(node)) {
     return compileLogicalExpression(node, context)
   }
-  if (t.isCallExpression(node)) {
-    const importedFactory = compileImportedFactoryCall(node, context)
-    if (importedFactory != null) {
-      return importedFactory
+  if (t.isCallExpression(node) || t.isIdentifier(node) || t.isMemberExpression(node)) {
+    const imported = visitImport(node, context, compileRenderableExpression, registerDynamicIsland)
+    if (imported != null) {
+      return imported
     }
-    const mapped = compileMapExpression(node, context)
-    if (mapped != null) {
-      return mapped
+    if (t.isCallExpression(node)) {
+      return compileMapExpression(node, context)
     }
-    context.warnings.push('无法证明 JSX 子节点函数调用返回静态文本，已生成 dynamic island。')
-    return registerDynamicIsland(node, context, 'unsupported-call')
   }
   if (t.isArrayExpression(node)) {
     return node.elements
@@ -372,12 +480,6 @@ export function compileRenderableExpression(exp: Expression, context: JsxCompile
         return compileRenderableExpression(element, context)
       })
       .join('')
-  }
-  if (t.isIdentifier(node) || t.isMemberExpression(node)) {
-    const imported = compileImportedExpression(node, context)
-    if (imported != null) {
-      return imported
-    }
   }
   if (t.isNullLiteral(node) || t.isBooleanLiteral(node)) {
     return ''
@@ -443,7 +545,14 @@ function compileJsxChildren(children: JSXChild[], context: JsxCompileContext): s
       continue
     }
     if (t.isJSXElement(child)) {
-      parts.push(compileJsxElement(child, context))
+      const chain = child.openingElement.attributes.length && collectJsxIfChain(child, children, i, context)
+      if (chain) {
+        parts.push(compileRenderableExpression(chain.expression, context))
+        i = chain.end
+      }
+      else {
+        parts.push(compileJsxElement(child, context))
+      }
       continue
     }
     if (t.isJSXFragment(child)) {
@@ -485,17 +594,15 @@ function hasDynamicClassStyle(node: JSXElement) {
   })
 }
 
-function compileJsxElement(node: JSXElement, context: JsxCompileContext): string {
-  if (t.isJSXMemberExpression(node.openingElement.name)) {
+function elementIslandReason(node: JSXElement, context: JsxCompileContext, directives: ReadonlyMap<string, Expression>): JsxDynamicIslandReason | undefined {
+  const name = node.openingElement.name
+  if (t.isJSXMemberExpression(name)) {
     context.warnings.push('JSX 成员标签（如 <Foo.Bar />）无法映射为小程序 WXML 组件标签，已生成 dynamic island。')
-    return registerDynamicIsland(node as unknown as Expression, context, 'dynamic-component')
+    return 'dynamic-component'
   }
-  const rawTag = hostTag(toJsxTagName(node.openingElement.name, context))
-  if (rawTag === 'Teleport') {
-    return compileJsxTeleport(node, context, compileJsxChildren, registerDynamicIsland)
-  }
+  const rawTag = hostTag(toJsxTagName(name, context))
   if (isLocalComponent(rawTag, context) || needsIslandEvents(node, context.setupRender)) {
-    return registerDynamicIsland(node, context, 'closure')
+    return 'closure'
   }
   const dynamicSpread = node.openingElement.attributes.find((attr) => {
     if (!t.isJSXSpreadAttribute(attr)) {
@@ -511,12 +618,50 @@ function compileJsxElement(node: JSXElement, context: JsxCompileContext): string
   })
   if (dynamicSpread && t.isJSXSpreadAttribute(dynamicSpread)) {
     context.warnings.push('动态 JSX spread attributes 无法映射为静态 WXML，已生成 dynamic island。')
-    return registerDynamicIsland(node as unknown as Expression, context, 'dynamic-spread')
+    return 'dynamic-spread'
   }
   if (rawTag === 'component') {
     context.warnings.push('JSX 动态 component 无法映射为静态 WXML，已生成 dynamic island。')
-    return registerDynamicIsland(node as unknown as Expression, context, 'dynamic-component')
+    return 'dynamic-component'
   }
+  if (node.children.some(isRuntimeSlot)) {
+    context.warnings.push('JSX slot 函数或对象 slots 无法映射为静态 WXML，已生成 dynamic island。')
+    return 'closure'
+  }
+  if (hasDynamicClassStyle(node)) {
+    context.warnings.push('动态 JSX class/style 数组或对象需要运行时合并，已生成 dynamic island。')
+    return 'closure'
+  }
+  if (recordDynamicJsxDirective(directives, context)) {
+    return 'closure'
+  }
+}
+
+function compileJsxElement(node: JSXElement, context: JsxCompileContext): string {
+  if (t.isJSXIdentifier(node.openingElement.name, { name: 'Teleport' })) {
+    const disabled = node.openingElement.attributes.find(attr => t.isJSXAttribute(attr) && t.isJSXIdentifier(attr.name, { name: 'disabled' }))
+    if (t.isJSXAttribute(disabled) && t.isJSXExpressionContainer(disabled.value)) {
+      const value = disabled.value.expression
+      if ((t.isExpression(value) && t.isFunction(unwrapTsExpression(value))) || containsScriptOrJsx(value)) {
+        return registerDynamicIsland(node, context, 'closure')
+      }
+    }
+    const directives = collectJsxDirectives(node)
+    if (directives.has('v-if')) {
+      const reason = guardedContent(node, directives, context)
+      if (reason) {
+        return registerDynamicIsland(node, context, reason)
+      }
+    }
+    return compileJsxTeleport(node, context, compileJsxChildren, registerDynamicIsland)
+  }
+  const directives = collectJsxDirectives(node)
+  const reason = elementIslandReason(node, context, directives)
+    ?? (directives.has('v-if') && guardedContent(node, directives, context))
+  if (reason) {
+    return registerDynamicIsland(node, context, reason)
+  }
+  const rawTag = hostTag(toJsxTagName(node.openingElement.name, context))
   if (rawTag === 'Transition') {
     context.warnings.push('JSX <Transition> 需要 Web 动画运行时，当前仅渲染子节点。')
     return compileJsxChildren(node.children, context)
@@ -527,18 +672,6 @@ function compileJsxElement(node: JSXElement, context: JsxCompileContext): string
   }
   const isComponent = !isBuiltinComponent(rawTag)
   const tag = isComponent ? hyphenate(rawTag) : rawTag
-  if (node.children.some(isRuntimeSlot)) {
-    context.warnings.push('JSX slot 函数或对象 slots 无法映射为静态 WXML，已生成 dynamic island。')
-    return registerDynamicIsland(node as unknown as Expression, context, 'closure')
-  }
-  if (hasDynamicClassStyle(node)) {
-    context.warnings.push('动态 JSX class/style 数组或对象需要运行时合并，已生成 dynamic island。')
-    return registerDynamicIsland(node as unknown as Expression, context, 'closure')
-  }
-  const directives = collectJsxDirectives(node)
-  if (recordDynamicJsxDirective(directives, context)) {
-    return registerDynamicIsland(node as unknown as Expression, context, 'closure')
-  }
   const attrs = compileJsxAttributes(node.openingElement.attributes, context, { isComponent, tagName: tag })
   const showExpression = directives.get('v-show')
   if (showExpression) {

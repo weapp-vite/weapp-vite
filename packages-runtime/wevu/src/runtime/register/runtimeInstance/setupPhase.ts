@@ -18,6 +18,7 @@ import { hasOwn } from '../../../utils'
 import { applySetupResult } from '../../define/setupResult'
 import { normalizeEmitEventName } from '../../emit'
 import { getCurrentInstance, getCurrentSetupContext, setCurrentInstance, setCurrentSetupContext } from '../../hooks'
+import { defineRuntimeField } from '../../internal'
 import { runSetupFunction } from '../setup'
 import {
   attachRuntimeSlots,
@@ -174,12 +175,7 @@ export function runRuntimeSetupPhase<D extends object, C extends ComputedDefinit
   syncAttrsFromProperties()
 
   try {
-    Object.defineProperty(target, WEVU_ATTRS_KEY, {
-      value: attrs,
-      configurable: true,
-      enumerable: false,
-      writable: false,
-    })
+    defineRuntimeField(target, WEVU_ATTRS_KEY, attrs)
   }
   catch {
     ;(target as any)[WEVU_ATTRS_KEY] = attrs

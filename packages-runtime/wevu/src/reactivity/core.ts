@@ -24,6 +24,14 @@ let activeEffect: ReactiveEffect | null = null
 let shouldTrack = true
 let activeEffectScope: EffectScopeImpl | undefined
 
+/** 开发态只记录同步 setup 直接创建的局部绑定，内部惰性代理不参与热更新交接。 */
+export function captureSetupBinding<T extends object>(binding: T): T {
+  if ((import.meta as ImportMeta & { env?: { PROD?: boolean } }).env?.PROD !== true) {
+    ;(activeEffectScope as { captureBinding?: (value: object) => void } | undefined)?.captureBinding?.(binding)
+  }
+  return binding
+}
+
 let batchDepth = 0
 let isFlushingBatch = false
 const batchedEffects = new Set<ReactiveEffect>()
@@ -209,6 +217,7 @@ class EffectScopeImpl implements EffectScope {
   active = true
   effects: ReactiveEffect[] = []
   cleanups: (() => void)[] = []
+  pendingMount?: Set<ReactiveEffect>
   private parent: EffectScopeImpl | undefined
   private scopes: EffectScopeImpl[] | undefined
 
@@ -468,8 +477,9 @@ function scheduleEffect(ef: ReactiveEffect) {
     runScheduledEffect(ef)
     return
   }
-  if (stagedEffects) {
-    stagedEffects.add(ef)
+  const pending = stagedEffects ?? (ef as ScopedReactiveEffect)._scope?.pendingMount
+  if (pending) {
+    pending.add(ef)
     return
   }
   if (batchDepth > 0 || isFlushingBatch) {

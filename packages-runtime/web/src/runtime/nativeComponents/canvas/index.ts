@@ -1,10 +1,11 @@
 import { getNativeComponentDescriptor } from '../../../shared/nativeComponents'
+import { createHostElement, ensureOpenShadowRoot, resolveHostElementBase } from '../../hostElement'
 import { readBooleanAttribute, resolveContainingShadowRoot } from '../helpers'
 import { registerNativeMediaElement, unregisterNativeMediaElement } from '../mediaRegistry'
 import { registerNativeComponentNode } from '../nodeRegistry'
 import { ensureNativeComponentStyle } from '../style'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 function resolveCanvasSize(value: string | null, fallback: number) {
   const size = Number(value)
@@ -46,8 +47,8 @@ export class WeappCanvas extends BaseElement {
     if (this.#canvas || typeof document === 'undefined') {
       return
     }
-    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
+    const root = ensureOpenShadowRoot(this)
+    const style = createHostElement('style')
     style.textContent = `
       :host { position: relative; }
       canvas { display: block; }
@@ -56,7 +57,7 @@ export class WeappCanvas extends BaseElement {
         height: 100%;
       }
     `
-    const canvas = document.createElement('canvas')
+    const canvas = createHostElement('canvas')
     root.append(style, canvas)
     this.#canvas = canvas
     registerNativeComponentNode(this, canvas)

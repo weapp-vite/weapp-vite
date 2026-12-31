@@ -59,6 +59,15 @@ export const JSX_OPTION_CHECKPOINTS: DomCheckpoint[] = [
     { selector: '#vue-tsx-juice', text: 'Breakfast 3. juice × 0' },
     { selector: '#vue-tsx-milk', count: 0 },
   ] },
+  { id: 'vue-tsx:reorder-tea', route: '/pages/vue-tsx/index', action: '切回后重新下单，检查早餐的监听器', nodes: [
+    { selector: '#vue-tsx-tea', text: 'Breakfast 1. tea × 3' },
+    { selector: '#vue-tsx-order', text: 'Breakfast: tea' },
+  ] },
+  { id: 'vue-tsx:local-only', route: '/pages/vue-tsx/index', action: '同一饮品连续下单，父页面不变时仍显示局部数量', nodes: [
+    { selector: '#vue-tsx-tea', text: 'Breakfast 1. tea × 4' },
+    { selector: '#vue-tsx-order', text: 'Breakfast: tea' },
+    { selector: '#vue-tsx-juice', text: 'Breakfast 3. juice × 0' },
+  ] },
 ]
 
 export const JSX_ISLAND_CHECKPOINTS: DomCheckpoint[] = [

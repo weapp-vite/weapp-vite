@@ -112,6 +112,62 @@ describe('createJsxModuleResolver', () => {
     expect(result.script?.match(/next\(\)/g)).toHaveLength(1)
   })
 
+  it('watches nested project factories through aliases but never parses dependency packages', async () => {
+    const entry = '/project/src/page.tsx'
+    const files = new Map([
+      ['/project/src/label.tsx', `import * as fields from '@/fields'
+        export const create = value => value ? fields.pick(value) : <scroll-view />`],
+      ['/project/src/fields.ts', `export * from './picker'`],
+      ['/project/src/picker.tsx', `export function pick(value) { return <picker range={value} /> }`],
+    ])
+    const page = await compileJsxFile(`import { create } from '@/label'
+      import { opaque } from 'third-party'
+      export default {render(){return <view>{create(this.value)}{opaque()}</view>}}`, entry, {
+      jsx: {
+        async resolveId(source) {
+          return source === 'third-party'
+            ? '/project/node_modules/third-party/index.js'
+            : [...files.keys()].find(id => id.startsWith(`/project/src/${source.slice(2)}.`))
+        },
+        readFile(id) {
+          if (!files.has(id)) {
+            throw new Error(`Unexpected module read: ${id}`)
+          }
+          return files.get(id)!
+        },
+      },
+    })
+    expect(page.meta?.jsxDependencies).toEqual([...files.keys()])
+    expect(page.template).toContain('<scroll-view ')
+    expect(page.template?.match(/<picker [^>]*>/)?.[0]).toContain('range="{{props.range}}"')
+    expect(page.diagnostics).toContainEqual(expect.objectContaining({
+      filename: entry,
+      message: expect.stringMatching(/third-party.*显式/),
+      loc: expect.objectContaining({ start: expect.objectContaining({ line: 3 }) }),
+    }))
+  })
+
+  it('points unsupported dynamic host names back to the external declaration', async () => {
+    const page = await compileJsxFile(`import { create } from './helper.tsx'
+      export default {render(){return create(this.type)}}`, '/project/page.tsx', {
+      jsx: {
+        readFile: () => `export const create = (name) => name
+          ? <component is={name} />
+          : <Card v-slots={name} />`,
+      },
+    })
+    expect(page.diagnostics).toContainEqual(expect.objectContaining({
+      filename: '/project/helper.tsx',
+      message: expect.stringMatching(/component.*静态/),
+      loc: expect.objectContaining({ start: expect.objectContaining({ line: 2 }) }),
+    }))
+    expect(page.diagnostics).toContainEqual(expect.objectContaining({
+      filename: '/project/helper.tsx',
+      message: expect.stringMatching(/v-slots.*静态/),
+      loc: expect.objectContaining({ start: expect.objectContaining({ line: 3 }) }),
+    }))
+  })
+
   it('warns on cycles and invalid or external imports without throwing', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'wevu-jsx-resolver-'))
     const importer = path.join(root, 'page.tsx')
@@ -152,5 +208,29 @@ describe('createJsxModuleResolver', () => {
     expect((resolver.resolveImport(importer, './shared', 'value')?.expression as any).children[0].value).toBe('before')
     await writeFile(shared, 'export const value = <text>after</text>')
     expect((resolver.resolveImport(importer, './shared', 'value')?.expression as any).children[0].value).toBe('after')
+  })
+
+  it('does not emit WV1003 for vue, wevu, wevu/* or virtual:* imports referenced in local components', async () => {
+    const result = await compileJsxFile(`import { defineComponent, ref } from 'wevu'
+      import { computed } from 'vue'
+      import { helper } from 'wevu/runtime'
+      import meta from 'virtual:meta'
+
+      const LocalCounter = defineComponent({
+        name: 'LocalCounter',
+        setup() {
+          const count = ref(0)
+          const doubled = computed(() => count.value * 2 + helper(meta))
+          return () => <view><text>{doubled.value}</text></view>
+        },
+      })
+
+      export default defineComponent({
+        setup() {
+          return () => <view><LocalCounter /></view>
+        },
+      })`, '/project/src/page.tsx')
+
+    expect(result.diagnostics?.filter(item => item.code === 'WV1003') ?? []).toEqual([])
   })
 })

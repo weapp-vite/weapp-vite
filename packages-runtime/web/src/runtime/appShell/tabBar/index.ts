@@ -1,4 +1,5 @@
 import type { WebTabBarConfig, WebTabBarItem } from '../../../shared/tabBar'
+import { createHostElement, resolveHostElementBase } from '../../hostElement'
 import { ensureAppContainer, getAppContainer, onDocumentReady } from '../container'
 import { TAB_BAR_STYLE } from './style'
 
@@ -11,7 +12,7 @@ type SwitchTabHandler = (url: string) => Promise<unknown>
 
 const TAB_BAR_TAG = 'weapp-tab-bar'
 const TAB_BAR_HEIGHT = '50px'
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 let tabBarConfig: WebTabBarConfig | undefined
 let activeRoute = ''
@@ -115,14 +116,13 @@ class WeappTabBar extends BaseElement {
   }
 
   #createStyle() {
-    const style = document.createElement('style')
+    const style = createHostElement('style')
     style.textContent = TAB_BAR_STYLE
     return style
   }
 
   #createBar(config: WebTabBarConfig) {
-    const bar = document.createElement('nav')
-    bar.className = 'weapp-tab-bar'
+    const bar = createHostElement('nav', 'weapp-tab-bar')
     bar.setAttribute('aria-label', 'Tab bar')
     for (const [index, item] of config.list.entries()) {
       bar.append(this.#createItem(item, index))
@@ -132,7 +132,7 @@ class WeappTabBar extends BaseElement {
 
   #createItem(item: WebTabBarItem, index: number) {
     const selected = item.pagePath === activeRoute
-    const button = document.createElement('button')
+    const button = createHostElement('button')
     button.type = 'button'
     button.className = 'weapp-tab-bar__item'
     button.dataset.index = String(index)
@@ -143,17 +143,15 @@ class WeappTabBar extends BaseElement {
     const iconPath = resolveAssetUrl(selected ? (item.selectedIconPath ?? item.iconPath) : item.iconPath)
     const state = itemStates[index]
     if (iconPath || state?.badge || state?.redDot) {
-      const iconWrap = document.createElement('span')
-      iconWrap.className = 'weapp-tab-bar__icon-wrap'
+      const iconWrap = createHostElement('span', 'weapp-tab-bar__icon-wrap')
       if (iconPath) {
-        const icon = document.createElement('img')
-        icon.className = 'weapp-tab-bar__icon'
+        const icon = createHostElement('img', 'weapp-tab-bar__icon')
         icon.src = iconPath
         icon.alt = ''
         iconWrap.append(icon)
       }
       if (state?.badge || state?.redDot) {
-        const badge = document.createElement('span')
+        const badge = createHostElement('span')
         badge.className = state.redDot
           ? 'weapp-tab-bar__badge weapp-tab-bar__badge--dot'
           : 'weapp-tab-bar__badge'
@@ -162,8 +160,7 @@ class WeappTabBar extends BaseElement {
       }
       button.append(iconWrap)
     }
-    const label = document.createElement('span')
-    label.className = 'weapp-tab-bar__label'
+    const label = createHostElement('span', 'weapp-tab-bar__label')
     label.textContent = item.text
     button.append(label)
     button.addEventListener('click', () => {

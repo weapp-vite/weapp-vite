@@ -10,18 +10,22 @@ import type {
   RuntimeInstance,
   SetDataDebugInfo,
 } from '../types'
+import type { RenderPort } from './renderFrame'
 import type { CommitAwareSetDataAdapter } from './setData/commitTracker'
 import {
   WEVU_ATTRS_KEY,
+  WEVU_JSX_ISLAND_DATA_KEY,
   WEVU_PROPS_DERIVED_KEYS_KEY,
   WEVU_PROPS_KEY,
   WEVU_SETUP_STATE_KEY,
 } from '@weapp-core/constants'
 import { effect, effectScope, isReactive, reactive, shallowReactive, stop, touchReactive, watch } from '../../reactivity'
+import { track } from '../../reactivity/core'
 import { queueJob } from '../../scheduler'
 import { hasOwn } from '../../utils'
 import { createBindModel } from '../bindModel'
 import { requireRuntimeCapability } from '../capabilities'
+import { defineRuntimeField } from '../internal'
 import { hasTrackableSetupBinding, touchSetupBinding } from '../setupTracking'
 import { createRuntimeContext } from './context'
 import { createDiagnosticsLogger } from './diagnostics'
@@ -40,17 +44,6 @@ function createWatchStopHandle(cleanup: () => void, baseHandle?: WatchStopHandle
     baseHandle?.resume?.()
   }
   return stopHandle
-}
-
-type RuntimeInstanceWithSetupMethodsVersion<
-  D extends object,
-  C extends ComputedDefinitions,
-  M extends MethodDefinitions,
-> = RuntimeInstance<D, C, M> & {
-  __wevu_touchSetupMethodsVersion?: () => void
-  __wevu_flushSetupSnapshotSync?: () => void
-  __wevu_cloneDispatchedSnapshot?: () => Record<string, any>
-  __wevu_trackSetupReactiveKey?: (key: string) => void
 }
 
 function resolveDataOption<D extends object>(data: CreateAppOptions<D, any, any>['data']): D {
@@ -87,12 +80,7 @@ export function createRuntimeMount<D extends object, C extends ComputedDefinitio
     // 在 computed 首次求值阶段即可建立响应式依赖。
     if (rawState && typeof rawState === 'object' && !hasOwn(rawState as object, WEVU_PROPS_KEY)) {
       try {
-        Object.defineProperty(rawState as object, WEVU_PROPS_KEY, {
-          value: shallowReactive(Object.create(null)),
-          configurable: true,
-          enumerable: false,
-          writable: false,
-        })
+        defineRuntimeField(rawState, WEVU_PROPS_KEY, shallowReactive(Object.create(null)))
       }
       catch {
         // 若 data 返回对象不可扩展，则跳过预置，后续由 mount 阶段兜底注入。
@@ -119,12 +107,7 @@ export function createRuntimeMount<D extends object, C extends ComputedDefinitio
     )
     if (rawState && typeof rawState === 'object' && !hasOwn(rawState as object, WEVU_SETUP_STATE_KEY)) {
       try {
-        Object.defineProperty(rawState as object, WEVU_SETUP_STATE_KEY, {
-          value: setupState,
-          configurable: true,
-          enumerable: false,
-          writable: false,
-        })
+        defineRuntimeField(rawState, WEVU_SETUP_STATE_KEY, setupState)
       }
       catch {
         // 若 data 返回对象不可扩展，则跳过预置，后续由注册阶段兜底注入。
@@ -204,6 +187,10 @@ export function createRuntimeMount<D extends object, C extends ComputedDefinitio
 
     // 计算属性的执行期资源随本次挂载退出，不应在卸载后继续消费外部响应式输入。
     const renderScope = effectScope(true)
+    const renderHost: RenderPort | undefined = includeComputed && hasOwn(computedDefs, WEVU_JSX_ISLAND_DATA_KEY)
+      && shouldIncludeKey(WEVU_JSX_ISLAND_DATA_KEY) && !snapshotOmitKeys.has(WEVU_JSX_ISLAND_DATA_KEY)
+      ? {}
+      : undefined
     const {
       boundMethods,
       computedRefs,
@@ -213,6 +200,7 @@ export function createRuntimeMount<D extends object, C extends ComputedDefinitio
       publicInstance,
       touchSetupMethodsVersion,
     } = renderScope.run(() => createRuntimeContext({
+      renderHost,
       state,
       setupState: setupState as Record<string, any>,
       computedDefs,
@@ -226,7 +214,9 @@ export function createRuntimeMount<D extends object, C extends ComputedDefinitio
     const currentAdapter: CommitAwareSetDataAdapter = adapter ?? { setData: () => {} }
     const targetLabel = (currentAdapter as any).__wevu_targetLabel as string | undefined
     let tracker: ReturnType<typeof effect> | undefined
+    const islands = renderHost && computedRefs[WEVU_JSX_ISLAND_DATA_KEY]
     const schedulerOptions = {
+      renderHost,
       state: state as any,
       setupState: setupState as any,
       snapshotOmitKeys,
@@ -272,18 +262,40 @@ export function createRuntimeMount<D extends object, C extends ComputedDefinitio
       ? requireRuntimeCapability('patchStrategy', 'createRuntimeMount(setData.strategy="patch")')
           .createScheduler(schedulerOptions)
       : createSetDataScheduler(schedulerOptions)
-    const job = () => scheduler.job()
-    // HMR 延迟快照可能把 setup 状态恢复为与宿主相同的值；此时调度器不会因值变化重新运行
-    // tracker。先主动触达一次新 setup 的响应式依赖，确保后续 ref/computed 更新仍能进入调度器。
-    const flushSetupSnapshotSync = () => {
-      tracker?.()
-      scheduler.job()
+    const job = (): void => {
+      if (!renderHost) {
+        scheduler.job()
+        return
+      }
+      if (renderHost.frame?.defer()) {
+        return
+      }
+      renderHost.collecting = true
+      try {
+        scheduler.job()
+      }
+      catch (error) {
+        // getter 抛错时尚未产生候选帧，patch 也必须保留下次重新求值的信号。
+        renderHost.invalidate?.()
+        renderHost.frame?.dispose()
+        throw error
+      }
+      finally {
+        renderHost.collecting = false
+      }
+      renderHost.frame?.settle(job)
     }
+    // HMR 延迟快照也走 prepareJob 的依赖刷新和同一个提交边界。
+    const flushSetupSnapshotSync = job
 
     tracker = effect(
       () => {
         // 通过根版本信号跟踪任意状态变化
         touchReactive(state as any)
+        // 子组件闭包里的 ref 不属于页面 data，独立订阅渲染结果才能派发纯局部更新。
+        if (islands) {
+          track(islands, 'value')
+        }
         // __wevuProps / __wevuAttrs 是非枚举属性，需显式跟踪，
         // 否则 props/attrs 更新不会触发 setData 调度。
         const runtimeProps = (state as any)[WEVU_PROPS_KEY]
@@ -348,6 +360,7 @@ export function createRuntimeMount<D extends object, C extends ComputedDefinitio
         return
       }
       mounted = false
+      renderHost?.frame?.dispose()
       scheduler.dispose?.()
       try {
         currentAdapter.__wevu_disposeSetData?.()
@@ -391,70 +404,13 @@ export function createRuntimeMount<D extends object, C extends ComputedDefinitio
       unmount,
     }
 
-    try {
-      Object.defineProperty(runtimeInstance, '__wevu_touchSetupMethodsVersion', {
-        value: touchSetupMethodsVersion,
-        configurable: true,
-        enumerable: false,
-        writable: false,
-      })
-    }
-    catch {
-      ;(runtimeInstance as RuntimeInstanceWithSetupMethodsVersion<D, C, M>).__wevu_touchSetupMethodsVersion = touchSetupMethodsVersion
-    }
-
-    try {
-      Object.defineProperty(runtimeInstance, '__wevu_flushSetupSnapshotSync', {
-        value: flushSetupSnapshotSync,
-        configurable: true,
-        enumerable: false,
-        writable: false,
-      })
-    }
-    catch {
-      ;(runtimeInstance as RuntimeInstanceWithSetupMethodsVersion<D, C, M>).__wevu_flushSetupSnapshotSync = flushSetupSnapshotSync
-    }
-
-    try {
-      Object.defineProperty(runtimeInstance, '__wevu_cloneDispatchedSnapshot', {
-        value: scheduler.cloneLatestSnapshot,
-        configurable: true,
-        enumerable: false,
-        writable: false,
-      })
-    }
-    catch {
-      ;(runtimeInstance as RuntimeInstanceWithSetupMethodsVersion<D, C, M>).__wevu_cloneDispatchedSnapshot = scheduler.cloneLatestSnapshot
-    }
-
-    try {
-      Object.defineProperty(runtimeInstance, '__wevu_trackSetupReactiveKey', {
-        value: (key: string) => {
-          trackedSetupReactiveKeys.add(key)
-        },
-        configurable: true,
-        enumerable: false,
-        writable: false,
-      })
-    }
-    catch {
-      ;(runtimeInstance as RuntimeInstanceWithSetupMethodsVersion<D, C, M>).__wevu_trackSetupReactiveKey = (key: string) => {
-        trackedSetupReactiveKeys.add(key)
-      }
-    }
-
-    try {
-      Object.defineProperty(runtimeInstance, WEVU_PROPS_DERIVED_KEYS_KEY, {
-        value: snapshotOmitKeys,
-        configurable: true,
-        enumerable: false,
-        writable: false,
-      })
-    }
-    catch {
-      ;(runtimeInstance as any)[WEVU_PROPS_DERIVED_KEYS_KEY] = snapshotOmitKeys
-    }
-
+    defineRuntimeField(runtimeInstance, '__wevu_touchSetupMethodsVersion', touchSetupMethodsVersion)
+    defineRuntimeField(runtimeInstance, '__wevu_flushSetupSnapshotSync', flushSetupSnapshotSync)
+    defineRuntimeField(runtimeInstance, '__wevu_cloneDispatchedSnapshot', scheduler.cloneLatestSnapshot)
+    defineRuntimeField(runtimeInstance, '__wevu_trackSetupReactiveKey', (key: string) => {
+      trackedSetupReactiveKeys.add(key)
+    })
+    defineRuntimeField(runtimeInstance, WEVU_PROPS_DERIVED_KEYS_KEY, snapshotOmitKeys)
     return runtimeInstance
   }
 }

@@ -5,18 +5,13 @@ import type { AnalyzeDashboardHandle } from '../../analyze/dashboard'
 import type { GlobalCLIOptions } from '../../types'
 import type { BuildUploadCLIOptions } from '../../upload/options'
 import process from 'node:process'
-import { analyzeSubpackages } from '../../../analyze/subpackages'
-import { readLatestAnalyzeHistorySnapshot, writeAnalyzeHistorySnapshot } from '../../../analyze/subpackages/history'
 import { getBackendForCapability } from '../../../backends'
-import { createDashboardArtifactSnapshot } from '../../../dashboard/artifacts'
 import logger, { colors } from '../../../logger'
 import { CompilerSession } from '../../../runtime/compilerSession'
-import { startAnalyzeDashboard } from '../../analyze/dashboard'
 import { formatDuration } from '../../formatDuration'
 import { logBuildAppFinish } from '../../logBuildAppFinish'
 import { logBuildPackageSizeReport } from '../../logBuildPackageSizeReport'
 import { setCommandNodeEnv } from '../../nodeEnv'
-import { openIde, resolveIdeProjectPath } from '../../openIde'
 import { filterDuplicateOptions, isUiEnabled, parseDashboardUiHost, resolveConfigFile } from '../../options'
 import { createInlineConfig, logRuntimeTarget, resolveConfiguredRuntimeTargets, resolveRuntimeTargets } from '../../runtime'
 import { createUploadTarget, executeUploadTarget } from '../../upload/builtProject'
@@ -154,6 +149,18 @@ export async function runBuildCommand(cli: CAC, root: string, options: BuildUplo
         }
         if (enableAnalyze) {
           const analyzeStartedAt = Date.now()
+          // 纯构建不加载分析服务及其面板传输依赖。
+          const [
+            { analyzeSubpackages },
+            { readLatestAnalyzeHistorySnapshot, writeAnalyzeHistorySnapshot },
+            { createDashboardArtifactSnapshot },
+            { startAnalyzeDashboard },
+          ] = await Promise.all([
+            import('../../../analyze/subpackages'),
+            import('../../../analyze/subpackages/history'),
+            import('../../../dashboard/artifacts'),
+            import('../../analyze/dashboard'),
+          ])
           const previousAnalyzeResult = await readLatestAnalyzeHistorySnapshot(configService)
           const artifactSnapshot = createDashboardArtifactSnapshot()
           const analyzeResult = await analyzeSubpackages(ctx, { onArtifact: artifactSnapshot.capture })
@@ -242,6 +249,8 @@ export async function runBuildCommand(cli: CAC, root: string, options: BuildUplo
           tags: ['ide', 'open'],
         },
       ])
+      // IDE 仅由显式 --open 动作加载。
+      const { openIde, resolveIdeProjectPath } = await import('../../openIde')
       const generatedProjectConfig = configService.multiPlatform.projectConfigs !== undefined
       await openIde(configService.platform, resolveIdeProjectPath(
         generatedProjectConfig ? configService.outDir : configService.mpDistRoot,

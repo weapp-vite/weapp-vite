@@ -6,26 +6,27 @@ import { ensureRuntimeImport } from '../../vue/transform/scriptRuntimeImport'
 import { toStaticObjectKey } from './ast'
 
 export function injectIslandComputed(program: t.Program, optionsObject: ObjectExpression, islands: JsxIslandPlan[], setupResult?: ObjectExpression) {
-  const entries = islands.map(({ script, metadata: island }) => {
-    // 只有岛持有该副本。去掉原始偏移，避免宏剥离或跨文件展开污染脚本映射。
+  const multiple = islands.length > 1
+  const helper = multiple ? 'renderJsxIslands' : 'normalizeJsxIsland'
+  const local = multiple ? '__wevuProjectJsxIslands' : '__wevuNormalizeJsxIsland'
+  // 同一入口共用一套宿主模板和深度上限。各表达式在相应响应式作用域内惰性求值。
+  const adapters = t.objectExpression([
+    t.objectProperty(t.identifier('normalizeClass'), t.identifier('__wevuNormalizeClass')),
+    t.objectProperty(t.identifier('normalizeStyle'), t.identifier('__wevuNormalizeStyle')),
+    t.objectProperty(t.identifier('maxDepth'), t.numericLiteral(islands[0]!.metadata.maxDepth ?? 16)),
+  ])
+  const call = (...args: t.Expression[]) => t.callExpression(
+    t.memberExpression(t.identifier(local), t.identifier('call')),
+    [t.thisExpression(), ...args, adapters],
+  )
+  const entries = islands.map(({ script, metadata }) => {
     const expression = t.removePropertiesDeep(script)
-    const normalized = t.callExpression(
-      t.memberExpression(t.identifier('__wevuNormalizeJsxIsland'), t.identifier('call')),
-      [
-        t.thisExpression(),
-        expression,
-        t.stringLiteral(island.id),
-        t.objectExpression([
-          t.objectProperty(t.identifier('normalizeClass'), t.identifier('__wevuNormalizeClass')),
-          t.objectProperty(t.identifier('normalizeStyle'), t.identifier('__wevuNormalizeStyle')),
-          t.objectProperty(t.identifier('maxDepth'), t.numericLiteral(island.maxDepth ?? 16)),
-        ]),
-      ],
-    )
-    return t.objectProperty(t.stringLiteral(island.id), normalized)
+    return t.objectProperty(t.stringLiteral(metadata.id), multiple
+      ? t.arrowFunctionExpression([], expression)
+      : call(expression, t.stringLiteral(metadata.id)))
   })
-
-  let getterBody = t.blockStatement([t.returnStatement(t.objectExpression(entries))])
+  const projected = t.objectExpression(entries)
+  let getterBody = t.blockStatement([t.returnStatement(multiple ? call(projected) : projected)])
   if (setupResult) {
     // 让 ref、事件和 model 写回都处于本实例的 setup 词法作用域。
     // 运行时将返回的方法绑定到实例代理，normalizeJsxIsland 也以该代理登记事件。
@@ -51,7 +52,7 @@ export function injectIslandComputed(program: t.Program, optionsObject: ObjectEx
       t.objectProperty(t.identifier('computed'), t.objectExpression([islandGetter])),
     )
   }
-  ensureRuntimeImport(program, 'normalizeJsxIsland', '__wevuNormalizeJsxIsland')
+  ensureRuntimeImport(program, helper, local)
   ensureRuntimeImport(program, 'normalizeClass', '__wevuNormalizeClass')
   ensureRuntimeImport(program, 'normalizeStyle', '__wevuNormalizeStyle')
   return true

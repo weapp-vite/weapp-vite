@@ -128,8 +128,10 @@ const instances = new Map();
 let instanceSnapshots = new WeakMap();
 const moduleSnapshots = new Map();
 const pendingNativeDefinitions = new Map();
+const unsupportedWevuState = ${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE)};
 const wevuRefreshes = new Map();
 const wevuDisposals = new Map();
+const disposedWevuReceivers = new WeakSet();
 const wevuRefreshGenerations = new Map();
 const wevuInstanceGenerations = new WeakMap();
 const pendingWevuInstanceRefreshes = new WeakSet();
@@ -223,14 +225,17 @@ function rememberRefreshedInstanceState(instance, moduleId) {
   const updateSnapshot = snapshotsByView?.get(viewId);
   if (updateSnapshot?.route === route) snapshotsByView.set(viewId, { route, snapshot });
 }
-function trackInstance(instance, moduleId) {
+function trackInstance(instance, moduleId, deferRestore = false) {
   const values = getInstances(moduleId);
   const viewId = pageViewId(instance);
   const route = pageRoute(instance);
   let inherited = false;
   const handoff = nativePageHandoffs.get(moduleId)?.get(viewId);
-  if (typeof viewId === 'number' && route && handoff?.route === route && !instanceSnapshots.has(instance)) {
+  // 轮询可能先给页面栈包装器写过 data，不能据此判定接收者已经接管局部绑定。
+  if (typeof viewId === 'number' && route && handoff?.route === route
+    && (!instanceSnapshots.has(instance) || (handoff.bindings && !values.has(instance)))) {
     instanceSnapshots.set(instance, handoff.snapshot);
+    if (handoff.bindings) pendingWevuBindings.set(instance, handoff.bindings);
     nativePageHandoffs.get(moduleId)?.delete(viewId);
     if (nativePageHandoffs.get(moduleId)?.size === 0) nativePageHandoffs.delete(moduleId);
     inherited = true;
@@ -238,6 +243,10 @@ function trackInstance(instance, moduleId) {
   if (typeof viewId === 'number' && route) {
     for (const previous of values) {
       if (previous !== instance && pageViewId(previous) === viewId && pageRoute(previous) === route) {
+        // DevTools 写入补丁文件时可能先替换宿主接收者，再调用 beginUpdate。
+        const bindings = wevuRefreshes.has(moduleId) && (pendingWevuBindings.get(previous) || captureWevuBindings(previous));
+        if (bindings) pendingWevuBindings.set(instance, bindings);
+        pendingWevuBindings.delete(previous);
         if (!instanceSnapshots.has(instance)) {
           rememberInstanceState(previous, moduleId);
           const snapshot = instanceSnapshots.get(previous);
@@ -253,19 +262,19 @@ function trackInstance(instance, moduleId) {
   }
   values.add(instance);
   if (inherited) {
-    restoreInstanceState(instance, moduleId);
+    if (!deferRestore) restoreInstanceState(instance, moduleId);
     if (wevuRefreshes.has(moduleId)) pendingWevuInstanceRefreshes.add(instance);
   }
   if (instanceSnapshots.has(instance)) return;
   const snapshot = (suppressLifecycles || preserveNativeInstanceState) && moduleSnapshots.get(moduleId);
   if (snapshot) {
     instanceSnapshots.set(instance, snapshot);
-    restoreInstanceState(instance, moduleId);
+    if (!deferRestore) restoreInstanceState(instance, moduleId);
   } else {
     rememberInstanceState(instance, moduleId);
   }
 }
-function trackWevuPageInstance(instance, moduleId) {
+function trackWevuPageInstance(instance, moduleId, deferRestore) {
   const values = getInstances(moduleId);
   const pageId = pageViewId(instance);
   if (!values.has(instance) && typeof pageId === 'number' && wevuRefreshGenerations.has(moduleId)) {
@@ -279,17 +288,17 @@ function trackWevuPageInstance(instance, moduleId) {
       break;
     }
   }
-  trackInstance(instance, moduleId);
+  trackInstance(instance, moduleId, deferRestore);
 }
-function forgetInstance(instance, moduleId) {
+function forgetInstance(instance, moduleId, bindings) {
   const snapshot = instanceSnapshots.get(instance);
   const viewId = pageViewId(instance);
   const route = pageRoute(instance);
-  if (!suppressLifecycles && !preserveNativeInstanceState && snapshot
+  if ((bindings || (!suppressLifecycles && !preserveNativeInstanceState)) && snapshot
     && typeof viewId === 'number' && route) {
     let handoffs = nativePageHandoffs.get(moduleId);
     if (!handoffs) nativePageHandoffs.set(moduleId, handoffs = new Map());
-    handoffs.set(viewId, { route, snapshot });
+    handoffs.set(viewId, { route, snapshot, bindings });
   }
   getInstances(moduleId).delete(instance);
   instanceSnapshots.delete(instance);
@@ -297,11 +306,16 @@ function forgetInstance(instance, moduleId) {
   pendingNativeDefaults.delete(instance);
   if (!suppressLifecycles && !preserveNativeInstanceState) moduleSnapshots.delete(moduleId);
 }
-function forgetWevuInstance(instance, moduleId) {
+function forgetWevuInstance(instance, moduleId, bindings) {
   try {
-    if (suppressLifecycles) wevuDisposals.get(moduleId)?.(instance);
+    if ((suppressLifecycles || suppressNativeLifecycleReplay) && !disposedWevuReceivers.has(instance)) {
+      disposedWevuReceivers.add(instance);
+      wevuDisposals.get(moduleId)?.(instance);
+    }
   } finally {
-    forgetInstance(instance, moduleId);
+    const pending = pendingWevuBindings.get(instance);
+    pendingWevuBindings.delete(instance);
+    if (getInstances(moduleId).has(instance)) forgetInstance(instance, moduleId, pending || bindings);
   }
 }
 function restoreInstanceState(instance, moduleId) {
@@ -384,7 +398,11 @@ function reconcileCurrentNativePages() {
       // 同步页面栈的可见数据，同时保留持有最新交互状态的接收者。
       if (!previous) values.add(page);
       restoreInstanceState(page, moduleId);
-      if (handoff) {
+      if (handoff?.route === route) {
+        if (handoff.bindings) {
+          pendingWevuBindings.set(page, handoff.bindings);
+          pendingWevuInstanceRefreshes.add(page);
+        }
         nativePageHandoffs.get(moduleId)?.delete(viewId);
         if (nativePageHandoffs.get(moduleId)?.size === 0) nativePageHandoffs.delete(moduleId);
       }
@@ -403,7 +421,7 @@ function refreshWevuInstance(instance, moduleId) {
   if (typeof refresh !== 'function') return;
   restoreInstanceState(instance, moduleId);
   const snapshot = instanceSnapshots.get(instance) || moduleSnapshots.get(moduleId);
-  refresh(instance, cloneInstanceData(snapshot?.data));
+  refreshWevuReceiver(refresh, instance, cloneInstanceData(snapshot?.data));
   pendingWevuInstanceRefreshes.delete(instance);
   rememberRefreshedInstanceState(instance, moduleId);
   if (!generations) wevuInstanceGenerations.set(instance, generations = new Map());
@@ -540,15 +558,19 @@ function decorateWevuComponent(definition, moduleId) {
     const fallback = result[name];
     if (typeof fallback !== 'function') continue;
     result[name] = function (...args) {
-      trackInstance(this, moduleId);
-      refreshWevuInstance(this, moduleId);
+      // 新接收者可能已接管同一视图。迟到的 onUnload 只能清理自身，不可反向接管。
+      if (name !== 'onUnload') {
+        trackInstance(this, moduleId);
+        refreshWevuInstance(this, moduleId);
+      }
+      const bindings = name === 'onUnload' && captureWevuBindings(this);
       try {
         if (suppressLifecycles && /^(?:onLoad|onShow|onHide|onUnload)$/.test(name)) return;
         if (suppressNativeLifecycleReplay && /^(?:onLoad|onUnload)$/.test(name)) return;
         return callLatestWevuFunction(this, name, fallback, args);
       } finally {
-        rememberInstanceState(this, moduleId);
-        if (name === 'onUnload') forgetWevuInstance(this, moduleId);
+        if (getInstances(moduleId).has(this)) rememberInstanceState(this, moduleId);
+        if (name === 'onUnload') forgetWevuInstance(this, moduleId, bindings);
       }
     };
   }
@@ -557,15 +579,18 @@ function decorateWevuComponent(definition, moduleId) {
     const fallback = lifetimes[name];
     if (typeof fallback !== 'function' && name !== 'attached' && name !== 'detached') continue;
     lifetimes[name] = function (...args) {
+      // created 可能先于旧实例 detached。先接收快照，但微信要到 attached 才允许 setData。
       if (name === 'created' || name === 'attached') {
-        track(this, moduleId);
-        refreshWevuInstance(this, moduleId);
+        disposedWevuReceivers.delete(this);
+        track(this, moduleId, name === 'created');
+        if (name === 'attached') refreshWevuInstance(this, moduleId);
       }
+      const bindings = name === 'detached' && captureWevuBindings(this);
       try {
         if (suppressLifecycles || (suppressNativeLifecycleReplay && /^(?:created|attached|detached)$/.test(name))) return;
         return callLatestWevuFunction(this, 'lifetimes.' + name, fallback, args);
       } finally {
-        if (name === 'detached') forgetWevuInstance(this, moduleId);
+        if (name === 'detached') forgetWevuInstance(this, moduleId, bindings);
       }
     };
   }
@@ -975,6 +1000,7 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
     wx.reLaunch({ url: '/' + route + (query ? '?' + query : ''), complete });
   };
   const client = {
+    requestClassicFallback,
     lastApply: undefined,
     payloadDelivered(filename, sourceBuildId) {
       if (sourceBuildId !== buildId || classicFallbackRequested || phase === 'stopped') return;

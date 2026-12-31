@@ -1,15 +1,19 @@
 import type { WevuJsxContext, WevuJsxVNode } from '../jsxTypes'
 import type { IslandEventMode } from './jsxIslandEvents'
+import type { InputOptions } from './jsxIslandProps'
 import type { IslandComponentState } from './jsxIslandTree'
 import { camelize, isPlainObject, toHandlerKey } from '@vue/shared'
-import { WEVU_JSX_ISLAND_HANDLER_MAP_KEY } from '@weapp-core/constants'
+import { WEVU_JSX_ISLAND_HANDLER_MAP_KEY, WEVU_ON_BEFORE_UPDATE_HOOK, WEVU_PARENT_INSTANCE_KEY } from '@weapp-core/constants'
 import { effectScope, isProxy, shallowReactive, unref } from '../reactivity'
 import { runOutsideEffect } from '../reactivity/core'
 import { hasOwn, hyphenate } from '../utils'
 import { inheritStopModifier } from './emit'
-import { getCurrentSetupContext, setCurrentSetupContext } from './hooks/base'
+import { callHookList, getCurrentInstance, getCurrentSetupContext } from './hooks/base'
+import { IslandBatch } from './jsxIslandBatch'
 import { componentEmit, eventHandler, eventMode, eventNameFromProp, handlerBinding, hostHandler, modelValue, nativeValue, resolveHandlerId } from './jsxIslandEvents'
-import { IslandTree } from './jsxIslandTree'
+import { componentInputs, inheritedAttrs } from './jsxIslandProps'
+import { IslandTree, withIslandContext } from './jsxIslandTree'
+import { getInstanceProvides } from './provideContext'
 import { runTeardownSteps } from './teardown'
 
 export { withKeys, withModifiers } from './emit'
@@ -242,29 +246,19 @@ function isSlot(name: string, value: unknown) {
   return !name.startsWith('_') && name !== '$stable' && value != null
 }
 
-function withContext<T>(context: WevuJsxContext | undefined, run: () => T): T {
-  const previous = getCurrentSetupContext()
-  setCurrentSetupContext(context)
-  try {
-    return run()
-  }
-  finally {
-    setCurrentSetupContext(previous)
-  }
-}
-
 function componentSlots(children: unknown): WevuJsxContext['slots'] {
   const slots: WevuJsxContext['slots'] = Object.create(null)
   if (children == null || typeof children === 'boolean') {
     return slots
   }
   const owner = getCurrentSetupContext<WevuJsxContext>()
+  const instance = getCurrentInstance()
   for (const [name, slot] of Object.entries(normalizeSlots(children))) {
     if (isSlot(name, slot)) {
       slots[name] = (...args) => {
         const render = () => typeof slot === 'function' ? slot(...args) : slot
         // 页面根没有局部 setup 上下文，也不能借用消费插槽的子组件。
-        const content = withContext(owner, render)
+        const content = withIslandContext(instance, owner, render)
         return Array.isArray(content) ? content : content == null || typeof content === 'boolean' ? [] : [content]
       }
     }
@@ -273,55 +267,28 @@ function componentSlots(children: unknown): WevuJsxContext['slots'] {
 }
 
 type ComponentProps = Record<string, unknown>
-type ComponentOptions = Record<string, unknown> | string[]
-interface IslandOptions {
-  props?: ComponentOptions
-  emits?: ComponentOptions
+interface IslandOptions extends InputOptions {
   setup?: (props: ComponentProps, context: WevuJsxContext) => unknown
   render?: (instance: ComponentProps) => unknown
 }
 
 type IslandComponent = IslandOptions | (IslandOptions & ((props: ComponentProps, context: WevuJsxContext) => unknown))
 
-function declares(options: ComponentOptions, name: string) {
-  return Array.isArray(options) ? options.includes(name) : hasOwn(options, name)
-}
-
 function renderComponent(component: IslandComponent, raw: ComponentProps, children: unknown, render: IslandRender, depth: number, slot?: string) {
-  const attrs: ComponentProps = {}
-  const props: ComponentProps = component.props ? {} : attrs
-  // 声明和输入都按 Vue 规则归一化；col-1 → col1，不能靠反向加连字符还原。
-  const declared = component.props && (Array.isArray(component.props) ? component.props : Object.keys(component.props))
-  for (const [key, value] of Object.entries(raw)) {
-    if (key === 'key' || key === 'ref') {
-      continue
-    }
-    const name = camelize(key)
-    if (declared?.some(prop => camelize(prop) === name)) {
-      props[name] = value
-      continue
-    }
-    if (component.emits && /^on[A-Z]/.test(key)) {
-      const event = key[2].toLowerCase() + key.slice(3)
-      if (declares(component.emits, event) || declares(component.emits, hyphenate(event))) {
-        continue
-      }
-    }
-    attrs[key] = value
-  }
   const { tree } = render
   const slots = componentSlots(children)
   const prior = tree.previous?.component
   const state: IslandComponentState = prior ?? {
     scope: effectScope(true),
+    instance: { [WEVU_PARENT_INSTANCE_KEY]: getCurrentInstance() ?? tree.parent },
     raw,
-    props: shallowReactive({ ...props }),
+    props: shallowReactive({}),
     context: {
-      slots: shallowReactive(Object.assign(Object.create(null), slots)),
-      attrs: props === attrs ? props : shallowReactive({ ...attrs }),
+      slots: shallowReactive(Object.create(null)),
+      attrs: shallowReactive({}),
       emit(name, ...args) {
         if (state.scope.active) {
-          componentEmit(state.raw, name, args)
+          componentEmit(state, name, args)
         }
       },
       expose(value = {}) {
@@ -329,13 +296,30 @@ function renderComponent(component: IslandComponent, raw: ComponentProps, childr
       },
     },
   }
-  const context = state.context
-  if (!prior && props === attrs) {
-    context.attrs = state.props
-  }
-  const inputs = { raw, props, attrs, slots, exposed: state.exposed }
-  tree.bind(state, inputs)
-  return withContext(context, () => {
+  const { context, instance } = state
+  return withIslandContext(instance, context, () => {
+    if (!prior) {
+      const parent = instance[WEVU_PARENT_INSTANCE_KEY]
+      if (parent) {
+        getInstanceProvides(parent)
+      }
+    }
+    const { props, attrs } = componentInputs(component, raw, state)
+    if (!prior) {
+      Object.assign(state.props, props)
+      Object.assign(context.slots, slots)
+      if (props === attrs) {
+        context.attrs = state.props
+      }
+      else {
+        Object.assign(context.attrs, attrs)
+      }
+    }
+    const inputs = { raw, props, attrs, slots, exposed: state.exposed }
+    tree.bind(state, inputs)
+    if (prior && instance.__wevuHooks) {
+      runOutsideEffect(() => state.scope.run(() => callHookList(instance, WEVU_ON_BEFORE_UPDATE_HOOK)))
+    }
     let result: unknown
     if (typeof component === 'function') {
       state.exposed = undefined
@@ -346,7 +330,7 @@ function renderComponent(component: IslandComponent, raw: ComponentProps, childr
     }
     else {
       if (!prior && component.setup) {
-        state.setup = runOutsideEffect(() => state.scope.run(() => component.setup!(state.props, context)))
+        state.setup = tree.setup(state, () => component.setup!(state.props, context))
       }
       const setup = state.setup
       const renderFn = typeof setup === 'function' ? setup : component.render
@@ -361,6 +345,12 @@ function renderComponent(component: IslandComponent, raw: ComponentProps, childr
       }
     }
     inputs.exposed = state.exposed
+    if (component.inheritAttrs !== false && isVNode(result) && result.type !== Fragment && result.type !== Text) {
+      const extra = inheritedAttrs(component, props, attrs, result.props)
+      if (extra) {
+        result = { ...result, props: mergeProps(result.props, extra) }
+      }
+    }
     // eslint-disable-next-line ts/no-use-before-define
     return normalizeNode(result, render, depth, slot)
   })
@@ -429,7 +419,11 @@ function normalizeNode(value: unknown, render: IslandRender, depth: number, slot
 function normalizeContent(value: unknown, render: IslandRender, depth: number, slot?: string): WevuJsxIslandNode | undefined {
   if (Array.isArray(value) || (isVNode(value) && value.type === Fragment)) {
     checkDepth(render, depth)
-    return { kind: 'fragment', children: normalizeChildren(Array.isArray(value) ? value : value.children, render, depth + 1, slot) }
+    const fragment: WevuJsxIslandNode = { kind: 'fragment', children: normalizeChildren(Array.isArray(value) ? value : value.children, render, depth + 1, slot) }
+    if (slot) {
+      fragment.props = { slot }
+    }
+    return fragment
   }
   if (!isVNode(value) || value.type === Text) {
     checkDepth(render, slot ? depth + 1 : depth)
@@ -506,28 +500,53 @@ function normalizeContent(value: unknown, render: IslandRender, depth: number, s
   return node
 }
 
+function projectIsland(batch: IslandBatch, owner: unknown, value: unknown, id: string, adapters: WevuJsxIslandAdapters) {
+  const tree = new IslandTree(owner, id)
+  batch.add(tree)
+  const node = normalizeNode(value, { tree, adapters }, 1)
+  tree.complete()
+  return node ?? null
+}
+
+function renderBatch<T>(batch: IslandBatch, render: () => T): T {
+  let result: T
+  try {
+    result = render()
+  }
+  catch (error) {
+    // 清理失败也不能覆盖本次渲染的第一处错误。
+    runTeardownSteps([
+      () => {
+        throw error
+      },
+      () => batch.abort(),
+    ])
+    throw error
+  }
+  batch.publish()
+  return result
+}
+
+/** 编译器将同一入口的岛合并为一个事务；单独使用的动态节点仍可独立投影。 */
+export function renderJsxIslands(this: unknown, expressions: Record<string, () => unknown>, adapters: WevuJsxIslandAdapters) {
+  const batch = new IslandBatch(this, true)
+  return renderBatch(batch, () => {
+    const output: Record<string, WevuJsxIslandNode | null> = {}
+    for (const [id, render] of Object.entries(expressions)) {
+      output[id] = batch.evaluate(id, () => projectIsland(batch, this, render(), id, adapters))
+    }
+    return output
+  })
+}
+
 export function normalizeJsxIsland(
   this: any,
   value: unknown,
   islandId: string,
   adapters: WevuJsxIslandAdapters,
 ): WevuJsxIslandNode | null {
-  const tree = new IslandTree(this, islandId)
-  let result
-  try {
-    result = normalizeNode(value, { tree, adapters }, 1)
-  }
-  catch (error) {
-    // 即使子组件的清理也抛错，仍向调用方报告触发回滚的原始错误。
-    runTeardownSteps([
-      () => {
-        throw error
-      },
-      () => tree.abort(),
-    ])
-  }
-  tree.commit()
-  return result ?? null
+  const batch = new IslandBatch(this)
+  return renderBatch(batch, () => projectIsland(batch, this, value, islandId, adapters))
 }
 
 export function runJsxIslandHandler(target: any, event: any) {

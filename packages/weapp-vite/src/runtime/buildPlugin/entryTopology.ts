@@ -75,7 +75,8 @@ export async function hasEntryTopologyChange(
   committed?: ReadonlyMap<string, string>,
   deletedFiles?: ReadonlySet<string>,
 ) {
-  const entryConfigs = collectEntryConfigs(ctx)
+  // 普通脚本、样式与模板更新不需要枚举全部入口及其 JSON 候选路径。
+  let entryConfigs: Map<string, unknown> | undefined
   let changed = false
   for (const file of files) {
     const normalizedFile = normalizeFsResolvedId(file)
@@ -96,15 +97,22 @@ export async function hasEntryTopologyChange(
     if (!/\.json(?:\.[jt]s)?$/.test(file)) {
       continue
     }
-    const cached = ctx.jsonService.cache.get(file) as unknown
-    const before = cached === undefined ? entryConfigs.get(normalizedFile) : cached
-    // 外部转换输入即使是 JSON，也不属于入口配置；解析、错误恢复由声明它的转换器负责。
-    if (before === undefined && !entryConfigs.has(normalizedFile) && !committed?.has(normalizedFile)) {
-      continue
+    let before = committed?.get(normalizedFile)
+    if (before === undefined) {
+      let config = ctx.jsonService.cache.get(file) as unknown
+      if (config === undefined) {
+        entryConfigs ??= collectEntryConfigs(ctx)
+        // 外部转换输入即使是 JSON，也不属于入口配置；解析、错误恢复由声明它的转换器负责。
+        if (!entryConfigs.has(normalizedFile)) {
+          continue
+        }
+        config = entryConfigs.get(normalizedFile)
+      }
+      before = entryTopologySignature(config)
     }
     // 结构删除表示配置不存在，不应交给 JSON 解析器报告语法错误。
     const after = deletedFiles?.has(normalizedFile) ? undefined : await ctx.jsonService.read(file) as unknown
-    if ((committed?.get(normalizedFile) ?? entryTopologySignature(before)) !== entryTopologySignature(after)) {
+    if (before !== entryTopologySignature(after)) {
       changed = true
     }
   }

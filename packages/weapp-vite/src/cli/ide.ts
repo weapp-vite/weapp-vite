@@ -1,6 +1,4 @@
-import { dispatchWechatCliCommand, isWeappIdeTopLevelCommand } from 'weapp-ide-cli'
 import logger from '../logger'
-import { executeWechatIdeCliCommand } from './openIde/execute'
 
 const WEAPP_VITE_NATIVE_COMMANDS = new Set([
   'dev',
@@ -110,48 +108,31 @@ function warnLegacyUpload() {
  */
 export async function tryRunIdeCommand(argv: string[]) {
   const command = argv[0]
-  if (!command) {
+  if (!command || command.startsWith('-')) {
+    return false
+  }
+  if (command === 'ide' && ['logs', 'doctor', '--help', '-h'].includes(argv[1])) {
+    return false
+  }
+  const help = command === 'help'
+  const target = help ? argv[1] : command
+  const legacyUpload = target === 'upload' && (help || isLegacyUploadInvocation(argv))
+  if (!target || (!legacyUpload && WEAPP_VITE_NATIVE_COMMANDS.has(target))) {
     return false
   }
 
-  if (command === 'ide') {
-    if (argv[1] === 'logs' || argv[1] === 'doctor' || argv[1] === '--help' || argv[1] === '-h') {
-      return false
-    }
-    const handledByHelper = await dispatchWechatCliCommand(argv.slice(1))
-    if (!handledByHelper) {
-      await executeWechatIdeCliCommand(argv.slice(1))
-    }
-    return true
-  }
-
-  if (command.startsWith('-')) {
-    return false
-  }
-
-  if (command === 'help') {
-    const target = argv[1]
-    if (!target || (target !== 'upload' && WEAPP_VITE_NATIVE_COMMANDS.has(target)) || !isWeappIdeTopLevelCommand(target)) {
-      return false
-    }
-    if (target === 'upload') {
-      warnLegacyUpload()
-    }
-    await executeWechatIdeCliCommand(argv)
-    return true
-  }
-
-  const legacyUpload = command === 'upload' && isLegacyUploadInvocation(argv)
-  if ((!legacyUpload && WEAPP_VITE_NATIVE_COMMANDS.has(command)) || !isWeappIdeTopLevelCommand(command)) {
+  // 原生命令不加载 IDE 执行器；未知命令和旧版上传仍由同一注册表判定。
+  const { dispatchWechatCliCommand, isWeappIdeTopLevelCommand } = await import('weapp-ide-cli')
+  if (command !== 'ide' && !isWeappIdeTopLevelCommand(target)) {
     return false
   }
   if (legacyUpload) {
     warnLegacyUpload()
   }
-
-  const handledByHelper = await dispatchWechatCliCommand(argv)
-  if (!handledByHelper) {
-    await executeWechatIdeCliCommand(argv)
+  const args = command === 'ide' ? argv.slice(1) : argv
+  if (help || !await dispatchWechatCliCommand(args)) {
+    const { executeWechatIdeCliCommand } = await import('./openIde/execute')
+    await executeWechatIdeCliCommand(args)
   }
   return true
 }

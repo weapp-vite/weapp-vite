@@ -1,10 +1,11 @@
 import { getNativeComponentDescriptor } from '../../../shared/nativeComponents'
+import { createHostElement, ensureOpenShadowRoot, resolveHostElementBase } from '../../hostElement'
 import { resolveContainingShadowRoot } from '../helpers'
 import { ensureNativeComponentStyle } from '../style'
 import { resolveIconColor, resolveIconSize, resolveIconType } from './helpers'
 import { ICON_SHADOW_STYLE } from './style'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 export class WeappIcon extends BaseElement {
   static observedAttributes = [...getNativeComponentDescriptor('icon')!.attributes]
@@ -25,11 +26,10 @@ export class WeappIcon extends BaseElement {
     if (this.#icon || typeof document === 'undefined') {
       return
     }
-    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
+    const root = ensureOpenShadowRoot(this)
+    const style = createHostElement('style')
     style.textContent = ICON_SHADOW_STYLE
-    const icon = document.createElement('span')
-    icon.className = 'icon'
+    const icon = createHostElement('span', 'icon')
     icon.setAttribute('role', 'img')
     root.append(style, icon)
     this.#icon = icon

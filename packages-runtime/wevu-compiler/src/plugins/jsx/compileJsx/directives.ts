@@ -3,6 +3,7 @@ import type { JsxCompileContext } from './types'
 import * as t from '@weapp-vite/ast/babelTypes'
 import { traverse } from '../../../utils/babel'
 import { readJsxAttributeExpression } from './attributes'
+import { addJsxDiagnostic } from './diagnostics'
 
 const DYNAMIC_DIRECTIVES = ['v-for', 'v-slots', 'v-model']
 
@@ -60,6 +61,61 @@ export function recordDynamicJsxDirective(directives: ReadonlyMap<string, Expres
     return true
   }
   return false
+}
+
+/** 裸属性在普通 JSX 中等于 true，但不能让缺失的分支条件吞掉后续的 v-else。 */
+export function validateJsxElseIf(guard: t.JSXAttribute, context: JsxCompileContext) {
+  const test = guard.value && readJsxAttributeExpression(guard.value)
+  if (!test || (t.isStringLiteral(test) && !test.value.trim())) {
+    addJsxDiagnostic(context, guard.name, 'WV1003', 'JSX v-else-if 缺少条件表达式。', 'error')
+    return false
+  }
+  return true
+}
+
+/** 把相邻的 v-if 链作为一个条件交给渲染器，避免分别处理时失去前一分支的短路条件。 */
+export function collectJsxIfChain(first: JSXElement, children: JSXElement['children'], start: number, context: JsxCompileContext) {
+  const head = first.openingElement.attributes.find(attr => t.isJSXAttribute(attr) && t.isJSXIdentifier(attr.name, { name: 'v-if' }))
+  if (!t.isJSXAttribute(head)) {
+    return
+  }
+  const branches = [{ child: first, guard: head }]
+  let end = start
+  for (let i = start + 1; i < children.length; i++) {
+    const child = children[i]
+    if ((t.isJSXText(child) && !child.value.trim()) || (t.isJSXExpressionContainer(child) && t.isJSXEmptyExpression(child.expression))) {
+      continue
+    }
+    if (!t.isJSXElement(child)) {
+      break
+    }
+    const guard = child.openingElement.attributes.find(attr => t.isJSXAttribute(attr) && t.isJSXIdentifier(attr.name)
+      && (attr.name.name === 'v-else-if' || attr.name.name === 'v-else'))
+    if (!t.isJSXAttribute(guard)) {
+      break
+    }
+    end = i
+    if (t.isJSXIdentifier(guard.name, { name: 'v-else-if' }) && !validateJsxElseIf(guard, context)) {
+      continue
+    }
+    branches.push({ child, guard })
+    if (t.isJSXIdentifier(guard.name, { name: 'v-else' })) {
+      break
+    }
+  }
+  if (end === start) {
+    return
+  }
+  let expression: Expression = t.nullLiteral()
+  for (let index = branches.length - 1; index >= 0; index--) {
+    const { child, guard } = branches[index]!
+    const test = t.isJSXIdentifier(guard.name, { name: 'v-else' }) ? null : readJsxAttributeExpression(guard.value)
+    const node = t.cloneNode(child, false)
+    node.openingElement = t.cloneNode(child.openingElement, false)
+    node.openingElement.attributes = child.openingElement.attributes.filter(attr => attr !== guard)
+    expression = test ? t.conditionalExpression(test, node, expression) : node
+  }
+  return { expression, end }
 }
 
 export function collectJsxDirectives(node: JSXElement): Map<string, Expression> {

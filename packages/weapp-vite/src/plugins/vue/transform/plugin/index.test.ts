@@ -432,7 +432,6 @@ describe('createVueTransformPlugin lifecycle', () => {
 
     expect(plugin.transform).toEqual(expect.any(Function))
     expect(plugin.load).toEqual(expect.any(Function))
-    expect(plugin.resolveId).toEqual(expect.any(Function))
 
     const transform = getHookHandler(plugin.transform as any)
     const load = getHookHandler(plugin.load as any)

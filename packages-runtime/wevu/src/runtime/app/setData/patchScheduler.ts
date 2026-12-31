@@ -1,6 +1,7 @@
 import type { SetDataDebugInfo } from '../../types'
 import type { SetDataPayload, SetDataSnapshot } from './commitTracker'
-import { toPlain } from '../../diff'
+import { WEVU_JSX_ISLAND_DATA_KEY } from '@weapp-core/constants'
+import { diffSnapshots, toPlain } from '../../diff'
 import { checkPayloadSize, collapsePayload, mergeSiblingPayload } from './payload'
 import { applySnapshotUpdate, cloneSnapshotValue, isDeepEqualValue, isShallowEqualValue, normalizeSetDataValue } from './snapshot'
 
@@ -202,6 +203,14 @@ export function preparePatchUpdate(options: PatchPrepareOptions): PatchPreparati
           : Object.is(prevValue, nextValue)
       if (equal) {
         continue
+      }
+      if (key === WEVU_JSX_ISLAND_DATA_KEY && prevValue) {
+        const delta = diffSnapshots({ [key]: prevValue }, { [key]: nextValue })
+        if (Object.keys(delta).length + Object.keys(payload).length <= maxPatchKeys) {
+          Object.assign(payload, delta)
+          computedUpdates[key] = nextValue
+          continue
+        }
       }
       payload[key] = normalizeSetDataValue(nextValue)
       computedUpdates[key] = cloneSnapshotValue(nextValue)

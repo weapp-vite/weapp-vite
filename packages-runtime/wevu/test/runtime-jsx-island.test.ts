@@ -31,6 +31,7 @@ import {
   withKeys,
   withModifiers,
 } from '../src/runtime/jsxIsland'
+import { nextTick } from '../src/scheduler'
 
 const islandAdapters = { normalizeClass, normalizeStyle }
 
@@ -336,7 +337,7 @@ describe('Wevu JSX dynamic island runtime', () => {
     expect(seen).toEqual([[2, modelFirst ? 2 : 1]])
   })
 
-  it('accepts serialized model events in a mounted computed island and refreshes its live callbacks', () => {
+  it('accepts serialized model events in a mounted computed island and refreshes its live callbacks', async () => {
     const initial = vi.fn()
     const app = createApp({
       data: () => ({ name: 'before' }),
@@ -368,6 +369,7 @@ describe('Wevu JSX dynamic island runtime', () => {
       const dataset = { 'wv-jsx-handler': structuredClone(card.events) }
       for (const [type, detail] of [['update-displayname', ' next '], ['update:displayName', ' final ']]) {
         runJsxIslandHandler({ __wevu: runtime }, { type, detail, currentTarget: { dataset } })
+        await nextTick()
       }
       expect(runtime.computed[WEVU_JSX_ISLAND_DATA_KEY].card.props?.displayName).toBe('final')
       expect(initial.mock.calls).toEqual([['before', 'next'], ['next', 'final']])
@@ -439,7 +441,7 @@ describe('Wevu JSX dynamic island runtime', () => {
     expect(disposed).toEqual([1, 2, 3])
   })
 
-  it('preserves nested keyed setups, updates captured inputs and releases refs and effects on replacement or unmount', () => {
+  it('preserves nested keyed setups, updates captured inputs and releases refs and effects on replacement or unmount', async () => {
     const mounts: string[] = []
     const stopped: string[] = []
     const seen: string[] = []
@@ -486,10 +488,12 @@ describe('Wevu JSX dynamic island runtime', () => {
       exposed.edit('draft')
       runtime.state.rows = ['b', 'a', 'c']
       runtime.state.decorated = false
+      await nextTick()
       expect(rows()).toEqual(['b0', 'a1draft', 'c2'])
       expect(editor.value).toBe(exposed)
       expect(mounts).toEqual(['a0', 'b1', 'c2'])
       runtime.state.rows = ['b']
+      await nextTick()
       expect(rows()).toEqual(['b0'])
       expect(editor.value).toBeNull()
       expect(stopped.sort()).toEqual(['a0', 'c2'])
@@ -497,6 +501,7 @@ describe('Wevu JSX dynamic island runtime', () => {
       signal.value++
       expect(seen).toEqual(['b1:1'])
       runtime.state.rows = ['a']
+      await nextTick()
       expect(rows()).toEqual(['a0'])
       expect(editor.value).not.toBe(exposed)
     }
@@ -733,5 +738,34 @@ describe('Wevu JSX dynamic island runtime', () => {
     expect(runJsxIslandHandler(target, {
       currentTarget: { dataset: { wvJsxHandler: 'missing' } },
     })).toBeUndefined()
+  })
+
+  it('treats function defaults on union Function props as values rather than factories', () => {
+    const fallbackFn = vi.fn(() => 'from-fn')
+    const factoryFn = vi.fn(() => ({ label: 'from-factory' }))
+    let received: Record<string, unknown> | undefined
+    const Target = {
+      props: {
+        handler: {
+          type: [Function, String],
+          default: fallbackFn,
+        },
+        data: {
+          type: [Object, String],
+          default: factoryFn,
+        },
+      },
+      setup(props: Record<string, unknown>) {
+        received = { ...props }
+        return () => createVNode('view', null, String(typeof props.handler))
+      },
+    }
+
+    const node = normalizeJsxIsland.call({}, createVNode(Target), 'fn-union', islandAdapters)!
+    expect(node.children?.[0]?.text).toBe('function')
+    expect(received?.handler).toBe(fallbackFn)
+    expect(fallbackFn).not.toHaveBeenCalled()
+    expect(received?.data).toEqual({ label: 'from-factory' })
+    expect(factoryFn).toHaveBeenCalledOnce()
   })
 })

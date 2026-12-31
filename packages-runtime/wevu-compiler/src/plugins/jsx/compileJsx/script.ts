@@ -3,7 +3,9 @@ import type { EncodedSourceMapLike } from '../../../utils/sourcemap'
 import type { JsxIslandPlan } from './types'
 import { collectJsxImportedComponentsAndDefaultExportFromBabelAst } from '@weapp-vite/ast'
 import * as t from '@weapp-vite/ast/babelTypes'
+import { isBuiltinComponent } from '../../../auto-import-components/builtin'
 import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse, generate, traverse } from '../../../utils/babel'
+import { hyphenate } from '../../../utils/text'
 import { JSON_MACROS } from '../../vue/transform/jsonMacros/parse'
 import { toStaticObjectKey } from './ast'
 import { normalizeCaptureBindings } from './directives'
@@ -56,6 +58,43 @@ function rewriteSetupRenderClosure(node: ObjectExpression) {
     setup.body = t.blockStatement([t.returnStatement(result)])
   }
   return result
+}
+
+/** 保留在工具脚本中的 .vue 标签没有页面渲染入口；只替换仍指向默认导入的标签引用。 */
+function lowerVueHosts(ast: File) {
+  const hosts = new Map<string, t.Identifier>()
+  traverse(ast, {
+    JSXElement(path) {
+      const { openingElement, closingElement } = path.node
+      if (!t.isJSXIdentifier(openingElement.name) || isBuiltinComponent(openingElement.name.name)) {
+        return
+      }
+      const name = openingElement.name.name
+      const binding = path.scope.getBinding(name)?.path
+      if (!binding || !binding.parentPath?.isImportDeclaration() || binding.parentPath.node.importKind === 'type'
+        || !/\.vue(?:\?|$)/i.test(binding.parentPath.node.source.value)
+        || (!binding.isImportDefaultSpecifier() && !(binding.isImportSpecifier() && binding.node.importKind !== 'type'
+          && t.isIdentifier(binding.node.imported, { name: 'default' })))) {
+        return
+      }
+      let local = hosts.get(name)
+      if (!local) {
+        local = path.scope.getProgramParent().generateUidIdentifier(`Host${name}`)
+        hosts.set(name, local)
+      }
+      openingElement.name = t.jsxIdentifier(local.name)
+      if (closingElement) {
+        closingElement.name = t.jsxIdentifier(local.name)
+      }
+    },
+  })
+  if (!hosts.size) {
+    return false
+  }
+  ast.program.body.unshift(t.variableDeclaration('const', Array.from(hosts, ([name, local]) => (
+    t.variableDeclarator(local, t.stringLiteral(hyphenate(name)))
+  ))))
+  return true
 }
 
 /** 泛型等含 `<` 的脚本仍需由上游擦除类型。无 `<` 且已有原始映射时，不再生成恒等映射。 */
@@ -127,7 +166,8 @@ export function prepareJsxScript(
     warnings?.push(`[JSX 编译] 未在 ${filename} 中移除 render 选项，输出脚本可能包含 JSX。`)
   }
 
-  if (!removedRender && !setupResult && !removedJsonMacro && !injected && !hasModifiers) {
+  const loweredHosts = /\.vue[?'"]/i.test(source) && lowerVueHosts(ast)
+  if (!removedRender && !setupResult && !removedJsonMacro && !injected && !hasModifiers && !loweredHosts) {
     return { code: source, map: null }
   }
 

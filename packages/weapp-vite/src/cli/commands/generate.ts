@@ -3,7 +3,6 @@ import type { CAC } from 'cac'
 import type { GlobalCLIOptions } from '../types'
 import path from 'pathe'
 import logger from '../../logger'
-import { loadConfig } from '../loadConfig'
 import { filterDuplicateOptions, resolveConfigFile } from '../options'
 
 interface GenerateCommandOptions extends GlobalCLIOptions {
@@ -21,6 +20,8 @@ export function registerGenerateCommand(cli: CAC) {
     .option('-n, --name <name>', 'filename')
     .action(async (filepath: string, options: GenerateCommandOptions) => {
       filterDuplicateOptions(options)
+      // 仅执行生成命令时需要配置加载器及其编译依赖。
+      const { loadConfig } = await import('../loadConfig')
       const config = await loadConfig(resolveConfigFile(options))
       let type: GenerateType = 'component'
       let fileName: string | undefined = options.name

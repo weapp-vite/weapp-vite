@@ -17,7 +17,12 @@ export default defineConfig({
     resolveDepSubpath: true,
   },
   format: ['esm'],
-  minify: false,
+  // 合并冗余分支，保留发布模块的标识符与可读排版。
+  minify: {
+    compress: true,
+    mangle: false,
+    codegen: { removeWhitespace: false },
+  },
   plugins: [{
     name: 'web:compact-host-styles',
     transform: {

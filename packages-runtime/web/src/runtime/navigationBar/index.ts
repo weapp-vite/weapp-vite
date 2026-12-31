@@ -1,3 +1,4 @@
+import { createHostElement, ensureOpenShadowRoot, readHostAttribute, resolveHostElementBase } from '../hostElement'
 import { NAVBAR_STYLE } from './style'
 
 interface NavigationBarMetrics {
@@ -7,7 +8,7 @@ interface NavigationBarMetrics {
 }
 
 const NAVIGATION_BAR_TAG = 'weapp-navigation-bar'
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 const navigationBarInstances = new Set<WeappNavigationBar>()
 let navigationBarMetrics: NavigationBarMetrics = {}
 const IOS_DEVICE_RE = /iphone|ipad|ipod/i
@@ -30,7 +31,7 @@ function readSafeAreaTop() {
   if (typeof document === 'undefined' || !document.body) {
     return 0
   }
-  const probe = document.createElement('div')
+  const probe = createHostElement('div')
   probe.style.cssText = [
     'position: absolute',
     'top: 0',
@@ -88,7 +89,7 @@ class WeappNavigationBar extends BaseElement {
   #resizeHandler?: () => void
 
   connectedCallback() {
-    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
+    const root = ensureOpenShadowRoot(this)
     if (!root.hasChildNodes()) {
       this.#renderShell()
     }
@@ -122,11 +123,11 @@ class WeappNavigationBar extends BaseElement {
     if (!this.#nav || !this.#title || !this.#loading) {
       return
     }
-    const title = this.getAttribute('title') ?? ''
+    const title = readHostAttribute(this, 'title', '')
     this.#title.textContent = title
-    const background = this.getAttribute('background-color') ?? '#ffffff'
+    const background = readHostAttribute(this, 'background-color', '#ffffff')
     const frontColor = this.getAttribute('front-color')
-    const textStyle = (this.getAttribute('text-style') ?? '').toLowerCase()
+    const textStyle = readHostAttribute(this, 'text-style', '').toLowerCase()
     const color = frontColor || (textStyle === 'white' ? '#ffffff' : '#000000')
     const loadingAttr = this.getAttribute('loading')
     const loading = loadingAttr !== null && loadingAttr !== 'false' && loadingAttr !== '0'
@@ -150,27 +151,18 @@ class WeappNavigationBar extends BaseElement {
   #renderShell() {
     const root = this.shadowRoot!
     root.innerHTML = ''
-    const style = document.createElement('style')
+    const style = createHostElement('style')
     style.textContent = NAVBAR_STYLE
-    const spacer = document.createElement('div')
-    spacer.className = 'weapp-nav__spacer'
-    const nav = document.createElement('div')
-    nav.className = 'weapp-nav'
-    const status = document.createElement('div')
-    status.className = 'weapp-nav__status'
-    const content = document.createElement('div')
-    content.className = 'weapp-nav__content'
-    const left = document.createElement('div')
-    left.className = 'weapp-nav__left'
-    const right = document.createElement('div')
-    right.className = 'weapp-nav__right'
-    const title = document.createElement('span')
-    title.className = 'weapp-nav__title'
-    const loading = document.createElement('span')
-    loading.className = 'weapp-nav__loading'
+    const spacer = createHostElement('div', 'weapp-nav__spacer')
+    const nav = createHostElement('div', 'weapp-nav')
+    const status = createHostElement('div', 'weapp-nav__status')
+    const content = createHostElement('div', 'weapp-nav__content')
+    const left = createHostElement('div', 'weapp-nav__left')
+    const right = createHostElement('div', 'weapp-nav__right')
+    const title = createHostElement('span', 'weapp-nav__title')
+    const loading = createHostElement('span', 'weapp-nav__loading')
     loading.setAttribute('hidden', '')
-    const titleText = document.createElement('span')
-    titleText.className = 'weapp-nav__title-text'
+    const titleText = createHostElement('span', 'weapp-nav__title-text')
     title.append(loading, titleText)
     content.append(left, title, right)
     nav.append(status, content)

@@ -54,6 +54,7 @@ export interface SetDataCommitState {
   failedRevision: number | undefined
   needsFullSnapshot: boolean
   commitPromise: Promise<void>
+  readonly pending: boolean
   disposed: boolean
 }
 
@@ -210,6 +211,9 @@ export function createSetDataCommitTracker(options: {
     committedRevision: 0,
     failedRevision: undefined,
     needsFullSnapshot: false,
+    get pending() {
+      return tail !== undefined
+    },
     get commitPromise() {
       return tail ? ensureCommitBarrier(tail) : resolvedCommitPromise
     },

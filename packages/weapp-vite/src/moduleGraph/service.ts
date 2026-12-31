@@ -175,18 +175,9 @@ export function createModuleGraphService(): ModuleGraphService {
     }
   }
 
-  const collectFromDevGraph = (file: string, affected: Set<string>) => {
-    if (!devServer) {
-      return
-    }
-    const queue = [...collectDevStartNodes(devServer, file)]
-    const visited = new Set<DevModuleNode>()
-    for (let index = 0; index < queue.length; index += 1) {
-      const module = queue[index]!
-      if (visited.has(module)) {
-        continue
-      }
-      visited.add(module)
+  const collectFromDevGraph = (queue: Set<DevModuleNode>, affected: Set<string>) => {
+    // Set 同时承担去重和队列；仅布局入口继续向页面传播。
+    for (const module of queue) {
       const logicalEntry = module.id ? parseLogicalEntryId(module.id) : undefined
       if (logicalEntry) {
         affected.add(normalizeSourceId(logicalEntry.sourceId))
@@ -205,14 +196,12 @@ export function createModuleGraphService(): ModuleGraphService {
         continue
       }
       for (const importer of module.importers ?? []) {
-        if (!visited.has(importer)) {
-          queue.push(importer)
-        }
+        queue.add(importer)
       }
     }
   }
 
-  const collectAffectedEntries = (rawFile: string, kind?: SidecarModuleKind) => withRealpathScope(() => {
+  const queryAffectedEntries = (rawFile: string, kind?: SidecarModuleKind, invalidate = false) => withRealpathScope(() => {
     const file = normalizeSourceId(rawFile)
     const affected = new Set<string>()
     for (const [ownerId, dependenciesByKind] of entryDependencies) {
@@ -226,8 +215,15 @@ export function createModuleGraphService(): ModuleGraphService {
     if (kind) {
       return affected
     }
-    if (usesUnbundledDevGraph()) {
-      collectFromDevGraph(file, affected)
+    if (devServer && usesUnbundledDevGraph()) {
+      // 同一次查询只扫描一次模块表；失效仅针对原始起点，不能把反向遍历的 importer 一并失效。
+      const starts = collectDevStartNodes(devServer, file)
+      collectFromDevGraph(invalidate ? new Set(starts) : starts, affected)
+      if (invalidate) {
+        for (const module of starts) {
+          devServer.moduleGraph.invalidateModule(module)
+        }
+      }
     }
     else {
       collectFromBuildGraph(file, affected)
@@ -320,7 +316,9 @@ export function createModuleGraphService(): ModuleGraphService {
       pendingChanges.clear()
       topologyRescan = undefined
     },
-    collectAffectedEntries,
+    collectAffectedEntries(file, kind) {
+      return queryAffectedEntries(file, kind)
+    },
     getPendingChanges() {
       return Array.from(pendingChanges, ([file, event]) => ({ event, file }))
     },
@@ -348,16 +346,7 @@ export function createModuleGraphService(): ModuleGraphService {
     },
     invalidate(rawFile) {
       invalidateWarmupPaths()
-      return withRealpathScope(() => {
-        const file = normalizeSourceId(rawFile)
-        const affected = collectAffectedEntries(file)
-        if (devServer && usesUnbundledDevGraph()) {
-          for (const module of collectDevStartNodes(devServer, file)) {
-            devServer.moduleGraph.invalidateModule(module)
-          }
-        }
-        return affected
-      })
+      return queryAffectedEntries(rawFile, undefined, true)
     },
     isLogicalLayoutEntry(rawFile) {
       const file = normalizeSourceId(rawFile)

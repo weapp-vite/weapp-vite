@@ -1,9 +1,10 @@
 import { getNativeComponentDescriptor } from '../../shared/nativeComponents'
+import { resolveHostElementBase } from '../hostElement'
 import { isFormActivatable } from './formControl'
 import { resolveContainingShadowRoot } from './helpers'
 import { ensureNativeComponentStyle } from './style'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 const FORM_CONTROL_SELECTOR = 'weapp-input, weapp-textarea, weapp-checkbox, weapp-radio, weapp-switch'
 
 function findElementById(root: Node, id: string) {

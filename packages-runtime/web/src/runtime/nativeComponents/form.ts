@@ -1,3 +1,4 @@
+import { createHostElement, ensureOpenShadowRoot, resolveHostElementBase } from '../hostElement'
 import { collectFormControlValues, resetFormControls } from './formControl'
 import { dispatchMiniProgramEvent, resolveContainingShadowRoot } from './helpers'
 import { ensureNativeComponentStyle } from './style'
@@ -10,7 +11,7 @@ const DEFAULT_FORM_CONFIG: Required<FormConfig> = {
   preventDefault: true,
 }
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 let formConfig: Required<FormConfig> = { ...DEFAULT_FORM_CONFIG }
 
 export class WeappForm extends BaseElement {
@@ -43,12 +44,12 @@ export class WeappForm extends BaseElement {
     if (this.#form || typeof document === 'undefined') {
       return
     }
-    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
+    const root = ensureOpenShadowRoot(this)
+    const style = createHostElement('style')
     style.textContent = ':host { display: inline; box-sizing: border-box; } form { display: block; margin: 3px 0 0; }'
-    const form = document.createElement('form')
+    const form = createHostElement('form')
     form.addEventListener('submit', event => event.preventDefault())
-    const slot = document.createElement('slot')
+    const slot = createHostElement('slot')
     form.append(slot)
     root.append(style, form)
     this.#form = form

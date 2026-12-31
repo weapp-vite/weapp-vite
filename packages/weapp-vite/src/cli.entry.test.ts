@@ -76,6 +76,30 @@ describe('weapp-vite cli entry', () => {
     vi.restoreAllMocks()
   })
 
+  it.each([
+    ['--devtools-channel=invalid', /devtoolsChannel/],
+    ['--devtools-version=invalid', /devtoolsVersion/],
+    ['--cli-path', /--cli-path requires a value/],
+    ['--require-official-latest=x', /--require-official-latest requires a boolean/],
+  ] as const)('validates explicit selection %s before native build dispatch', async (option, error) => {
+    const originalArgv = process.argv
+    const originalExitCode = process.exitCode
+    process.argv = ['node', 'weapp-vite', 'build', option]
+    try {
+      // CLI 在求值时读取 argv，必须先设置本次选版参数。
+      await import('./cli.ts?case=invalid-selection')
+      expect(process.exitCode).toBe(1)
+      expect(handleCLIErrorMock).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(error) }))
+      expect(tryRunIdeCommandMock).not.toHaveBeenCalled()
+      expect(syncManagedTsconfigBootstrapFilesMock).not.toHaveBeenCalled()
+      expect(nativeActionMock).not.toHaveBeenCalled()
+    }
+    finally {
+      process.argv = originalArgv
+      process.exitCode = originalExitCode
+    }
+  })
+
   it('waits for forwarded ide commands to finish before resolving module evaluation', async () => {
     let forwardedResolved = false
     tryRunIdeCommandMock.mockReturnValueOnce(new Promise<boolean>((resolve) => {

@@ -1,4 +1,4 @@
-import type { IslandTree } from './jsxIslandTree'
+import type { IslandComponentState, IslandTree } from './jsxIslandTree'
 import { camelize, looseToNumber, toHandlerKey } from '@vue/shared'
 import { hyphenate } from '../utils'
 import { hasStopModifier } from './emit'
@@ -85,9 +85,14 @@ function updateModifiers(props: Record<string, unknown>, event: string) {
   return modifiers && typeof modifiers === 'object' ? modifiers : undefined
 }
 
-export function componentEmit(props: Record<string, unknown>, event: string, args: unknown[]) {
+export function componentEmit(state: IslandComponentState, event: string, args: unknown[]) {
+  const props = state.raw
   const model = event.startsWith('update:')
-  const handler = props[toHandlerKey(event)] ?? props[toHandlerKey(camelize(event))] ?? (model && props[toHandlerKey(hyphenate(event))])
+  const name = toHandlerKey(event)
+  const canonical = toHandlerKey(camelize(event))
+  const alternate = model ? toHandlerKey(hyphenate(event)) : name
+  const handler = props[name] ?? props[canonical] ?? props[alternate]
+  const once = props[`${name}Once`] ?? props[`${canonical}Once`] ?? props[`${alternate}Once`]
   if (model) {
     const modifiers = updateModifiers(props, event)
     if (modifiers) {
@@ -97,6 +102,10 @@ export function componentEmit(props: Record<string, unknown>, event: string, arg
     }
   }
   eventHandler(handler)?.(...args)
+  if (once && !state.emitted?.has(canonical)) {
+    ;(state.emitted ??= new Set()).add(canonical)
+    eventHandler(once)?.(...args)
+  }
 }
 
 export function hostHandler(props: Record<string, unknown>, name: string, event: string, raw: unknown, tree: IslandTree) {

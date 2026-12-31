@@ -1,8 +1,9 @@
 import { getNativeComponentDescriptor } from '../../shared/nativeComponents'
+import { createHostElement, ensureOpenShadowRoot, readHostAttribute, resolveHostElementBase } from '../hostElement'
 import { dispatchMiniProgramEvent, readBooleanAttribute, resolveContainingShadowRoot } from './helpers'
 import { ensureNativeComponentStyle } from './style'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 const IMAGE_MODE_STYLES: Record<string, { fit: string, position: string }> = {
   'scaleToFill': { fit: 'fill', position: 'center' },
@@ -42,13 +43,13 @@ export class WeappImage extends BaseElement {
     if (this.#image || typeof document === 'undefined') {
       return
     }
-    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
+    const root = ensureOpenShadowRoot(this)
+    const style = createHostElement('style')
     style.textContent = `
       :host { position: relative; }
       img { display: block; width: 100%; height: 100%; }
     `
-    const image = document.createElement('img')
+    const image = createHostElement('img')
     image.addEventListener('load', () => {
       dispatchMiniProgramEvent(this, 'load', {
         width: image.naturalWidth,
@@ -69,10 +70,10 @@ export class WeappImage extends BaseElement {
     if (!this.#image) {
       return
     }
-    this.#image.src = this.getAttribute('src') ?? ''
-    this.#image.alt = this.getAttribute('alt') ?? ''
+    this.#image.src = readHostAttribute(this, 'src', '')
+    this.#image.alt = readHostAttribute(this, 'alt', '')
     this.#image.loading = readBooleanAttribute(this, 'lazy-load') ? 'lazy' : 'eager'
-    const mode = this.getAttribute('mode') ?? 'scaleToFill'
+    const mode = readHostAttribute(this, 'mode', 'scaleToFill')
     const modeStyle = resolveImageModeStyle(mode)
     this.#image.style.objectFit = modeStyle.fit
     this.#image.style.objectPosition = modeStyle.position

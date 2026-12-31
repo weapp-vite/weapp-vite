@@ -5,10 +5,14 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { unwrapTypeScriptExpression } from '@weapp-vite/ast'
 import * as t from '@weapp-vite/ast/babelTypes'
+import { isBuiltinComponent } from '../../../auto-import-components/builtin'
 import { BABEL_TS_MODULE_PARSER_OPTIONS, parse, traverse } from '../../../utils/babel'
+import { addJsxDiagnostic } from './diagnostics'
+import { normalizeCaptureBindings } from './directives'
 
 const EXTENSIONS = ['', '.tsx', '.jsx', '.ts', '.js'] as const
 const SCRIPT_FILE = /\.[cm]?[jt]sx?$/i
+const PACKAGE_FILE = /(?:^|[/\\])node_modules(?:[/\\]|$)/
 
 type Value = t.Expression | t.FunctionDeclaration
 interface Reference { name: string, source?: string }
@@ -19,6 +23,29 @@ interface Module {
   stars: string[]
   bindings: Set<string>
 }
+interface ResolvedBinding {
+  module: Module
+  value: Value
+  filename: string
+}
+
+interface IslandImport {
+  importer: string
+  source: string
+  importedName: string
+  members: string[]
+  node: t.Node
+  tag?: t.JSXOpeningElement
+}
+
+export interface IslandSources {
+  roots: t.Node[]
+  localTags: Set<t.JSXOpeningElement>
+  objects: Map<t.Expression, t.ObjectExpression>
+  components: Map<string, { importer: string, source: string, node: t.JSXIdentifier }>
+  prepare?: () => Promise<void>
+}
+
 interface ImportedReference {
   localName: string
   members: string[]
@@ -233,12 +260,147 @@ function staticExport(value: Value, module: Module): JsxModuleExport | undefined
   return safe ? { expression, params, factory } : undefined
 }
 
+function referenceExpression(candidate: t.Expression, parent: NodePath | null) {
+  while (parent && t.isExpression(parent.node)) {
+    if (t.isMemberExpression(parent.node) ? parent.node.object !== candidate : unwrap(parent.node) !== unwrap(candidate)) {
+      break
+    }
+    candidate = parent.node
+    parent = parent.parentPath
+  }
+  return candidate
+}
+
+/** 只从实际保留的岛表达式追踪值绑定；不执行工厂，也不把整个依赖模块拼进页面脚本。 */
+function createIslandInventory(context: JsxCompileContext) {
+  const sources: IslandSources = { roots: [], localTags: new Set(), objects: new Map(), components: new Map() }
+  const imports: IslandImport[] = []
+  const seen = new Set<t.Node>()
+
+  function visit({ module, value, filename }: ResolvedBinding, plan = false) {
+    if (seen.has(value)) {
+      return
+    }
+    seen.add(value)
+    if (!plan) {
+      sources.roots.push(value)
+    }
+    function follow(name: string, node: t.Node, tag?: t.JSXOpeningElement) {
+      const binding = module.locals.get(name)
+      if (!binding) {
+        return
+      }
+      if ('type' in binding) {
+        if (tag) {
+          sources.localTags.add(tag)
+        }
+        if (!t.isLiteral(binding)) {
+          visit({ module, value: binding, filename })
+        }
+        return
+      }
+      if (!binding.source) {
+        return
+      }
+      if (binding.source === 'vue' || binding.source === 'wevu' || binding.source.startsWith('wevu/') || binding.source.startsWith('virtual:')) {
+        return
+      }
+      if (tag && binding.name === 'default' && /\.vue(?:\?|$)/i.test(binding.source) && t.isJSXIdentifier(tag.name)) {
+        if (filename !== context.filename || !context.hostComponents?.has(name)) {
+          sources.components.set(`${filename}\0${name}`, { importer: filename, source: binding.source, node: tag.name })
+        }
+        return
+      }
+      if (tag && context.filename === filename && context.hostComponents?.has(name)) {
+        return
+      }
+      const reference = t.isExpression(node) ? referenceOf(node) : undefined
+      if (!tag && !reference) {
+        addJsxDiagnostic(context, node, 'WV1003', `无法确定 ${binding.source} 的动态导出，请显式引用返回 JSX 的具名导出。`)
+        return
+      }
+      imports.push({ importer: filename, source: binding.source, importedName: binding.name, members: reference?.members ?? [], node, tag })
+    }
+
+    function recordObject(expression: t.Expression, path: NodePath) {
+      const identifier = unwrap(expression)
+      if (t.isObjectExpression(identifier) && identifier !== expression) {
+        sources.objects.set(expression, identifier)
+      }
+      if (!t.isIdentifier(identifier)) {
+        return
+      }
+      const local = path.scope.getBinding(identifier.name)
+      const binding = local
+        ? local.constant && local.path.isVariableDeclarator() && local.path.node.init
+        : module.locals.get(identifier.name)
+      if (binding && 'type' in binding && t.isExpression(binding)) {
+        const init = unwrap(binding)
+        if (t.isObjectExpression(init)) {
+          sources.objects.set(expression, init)
+        }
+      }
+    }
+    const statement = t.isFunctionDeclaration(value) ? value : t.expressionStatement(value)
+    traverse(t.file(t.program([statement])), {
+      JSXOpeningElement(path) {
+        const name = path.node.name
+        if (t.isJSXIdentifier(name) && !isBuiltinComponent(name.name)) {
+          if (path.scope.hasBinding(name.name, true)) {
+            sources.localTags.add(path.node)
+          }
+          else {
+            follow(name.name, name, path.node)
+          }
+        }
+      },
+      JSXAttribute(path) {
+        // 普通属性与事件值不参与宿主树的构造，插槽函数除外。
+        const name = path.node.name
+        if (!t.isJSXIdentifier(name) || (name.name !== 'v-slots' && name.name !== 'vSlots')) {
+          path.skip()
+        }
+      },
+      JSXSpreadAttribute(path) {
+        const argument = path.node.argument
+        recordObject(argument, path)
+        if (t.isIdentifier(argument) && !path.scope.hasBinding(argument.name, true)) {
+          const binding = module.locals.get(argument.name)
+          if (binding && 'source' in binding) {
+            follow(argument.name, argument)
+          }
+        }
+        path.skip()
+      },
+      JSXExpressionContainer(path) {
+        if (t.isExpression(path.node.expression)) {
+          recordObject(path.node.expression, path)
+        }
+      },
+      TSType(path) {
+        path.skip()
+      },
+      ReferencedIdentifier(path) {
+        if (t.isIdentifier(path.node) && module.locals.has(path.node.name) && !path.scope.hasBinding(path.node.name, true)) {
+          follow(path.node.name, referenceExpression(path.node, path.parentPath))
+        }
+      },
+    })
+  }
+
+  const entry = collectExports(context.jsxModule!)
+  for (const plan of context.islandPlans ?? []) {
+    visit({ module: entry, value: plan.root, filename: context.filename! }, true)
+  }
+  return { sources, imports, visit }
+}
+
 export function createJsxModuleResolver(
   warnings?: string[],
   readSource: (filename: string) => string = filename => readFileSync(filename, 'utf8'),
   resolveId?: (source: string, importer: string) => Promise<string | undefined>,
   lifetime: 'live' | 'compilation' = 'live',
-): JsxModuleResolver {
+): JsxModuleResolver & { islandSources: (context: JsxCompileContext) => IslandSources | undefined } {
   const cache = new Map<string, { code: string, module: Module }>()
   const dependencies = new Set<string>()
   const resolutions = new Map<string, string | undefined>()
@@ -254,6 +416,9 @@ export function createJsxModuleResolver(
       return cached.module
     }
     const ast = parse(code, { ...BABEL_TS_MODULE_PARSER_OPTIONS, sourceFilename: filename }) as File
+    if (code.includes('withModifiers')) {
+      normalizeCaptureBindings(ast)
+    }
     const module = collectExports(ast)
     cache.set(filename, { code, module })
     return module
@@ -264,11 +429,14 @@ export function createJsxModuleResolver(
       return undefined
     }
     const base = path.resolve(path.dirname(importer), source)
+    if (PACKAGE_FILE.test(base)) {
+      return undefined
+    }
     for (const stem of [base, path.join(base, 'index')]) {
       for (const extension of EXTENSIONS) {
         const filename = `${stem}${extension}`
         try {
-          const code = readSource(filename)
+          const code = lifetime === 'compilation' ? cache.get(filename)?.code ?? readSource(filename) : readSource(filename)
           if (code !== undefined) {
             return { filename, code }
           }
@@ -282,44 +450,50 @@ export function createJsxModuleResolver(
     }
   }
 
+  const visited = new Set<string>()
   /** 异步宿主只沿渲染表达式引用的导出链解析；同步渲染阶段复用同一份模块事实。 */
-  async function prepare(expression: t.Expression, context: JsxCompileContext) {
-    const visited = new Set<string>()
-    async function visit(importer: string, source: string, name: string, members: string[]) {
-      if (name === '*') {
-        if (!members.length) {
-          return
-        }
-        name = members[0]!
-        members = members.slice(1)
-      }
-      const key = `${importer}\0${source}`
-      if (!resolutions.has(key)) {
-        resolutions.set(key, await resolveId!(source, importer))
-      }
-      const filename = resolutions.get(key)
-      if (!filename || !SCRIPT_FILE.test(filename)) {
+  async function prepareImport(importer: string, source: string, name: string, members: string[]) {
+    if (name === '*') {
+      if (!members.length) {
         return
       }
-      const exportId = `${filename}\0${name}`
-      const id = `${exportId}\0${members.join('.')}`
-      if (active.has(exportId) || visited.has(id)) {
-        return
-      }
-      visited.add(id)
-      active.add(exportId)
+      name = members[0]!
+      members = members.slice(1)
+    }
+    const key = `${importer}\0${source}`
+    if (!resolutions.has(key)) {
+      const id = await resolveId!(source, importer)
+      resolutions.set(key, id && SCRIPT_FILE.test(id) && !PACKAGE_FILE.test(id) ? id : undefined)
+    }
+    const filename = resolutions.get(key)
+    if (!filename) {
+      return
+    }
+    const exportId = `${filename}\0${name}`
+    const id = `${exportId}\0${members.join('.')}`
+    if (active.has(exportId) || visited.has(id)) {
+      return
+    }
+    visited.add(id)
+    active.add(exportId)
+    try {
       const module = read(filename)
       const binding = followBinding(module, name, members)
       if (binding && 'members' in binding) {
-        await visit(filename, binding.source, binding.name, binding.members)
+        await prepareImport(filename, binding.source, binding.name, binding.members)
       }
       else if (name !== 'default' && !module.exports.has(name)) {
         for (const star of module.stars) {
-          await visit(filename, star, name, members)
+          await prepareImport(filename, star, name, members)
         }
       }
+    }
+    finally {
       active.delete(exportId)
     }
+  }
+
+  async function prepare(expression: t.Expression, context: JsxCompileContext) {
     const references: ImportedReference[] = []
     traverse(t.file(t.program([t.expressionStatement(expression)])), {
       JSXOpeningElement(path) {
@@ -330,27 +504,18 @@ export function createJsxModuleResolver(
         if (!t.isIdentifier(path.node) || !context.importedBindings?.has(path.node.name) || path.scope.hasBinding(path.node.name, true)) {
           return
         }
-        let candidate: t.Expression = path.node
-        let parent: NodePath | null = path.parentPath
-        while (parent && t.isExpression(parent.node)) {
-          if (t.isMemberExpression(parent.node) ? parent.node.object !== candidate : unwrap(parent.node) !== unwrap(candidate)) {
-            break
-          }
-          candidate = parent.node
-          parent = parent.parentPath
-        }
-        const reference = importedReference(candidate, context)
+        const reference = importedReference(referenceExpression(path.node, path.parentPath), context)
         if (reference && !reference.dynamic) {
           references.push(reference)
         }
       },
     })
     for (const ref of references) {
-      await visit(context.filename!, ref.source, ref.importedName, ref.members)
+      await prepareImport(context.filename!, ref.source, ref.importedName, ref.members)
     }
   }
 
-  function resolveExport(filename: string, name: string, members: string[] = [], source?: string): JsxModuleExport | undefined {
+  function lookupExport(filename: string, name: string, members: string[] = [], source?: string): ResolvedBinding | undefined {
     const key = `${filename}\0${name}`
     if (active.has(key)) {
       warnings?.push(`[JSX 编译] 检测到跨文件 JSX 循环引用：${filename}`)
@@ -363,15 +528,15 @@ export function createJsxModuleResolver(
       if (binding) {
         return 'members' in binding
           // eslint-disable-next-line ts/no-use-before-define -- 解析转发导出时递归进入下一个模块。
-          ? resolveImport(filename, binding.source, binding.name, binding.members)
-          : staticExport(binding, module)
+          ? lookupImport(filename, binding.source, binding.name, binding.members)
+          : { value: binding, module, filename }
       }
       if (name !== 'default' && !module.exports.has(name)) {
-        let result: JsxModuleExport | undefined
+        let result: ResolvedBinding | undefined
         for (const star of module.stars) {
           // eslint-disable-next-line ts/no-use-before-define -- 星号导出与具名转发共享解析路径。
-          const candidate = resolveImport(filename, star, name, members)
-          if (result && candidate && result.expression !== candidate.expression) {
+          const candidate = lookupImport(filename, star, name, members)
+          if (result && candidate && result.value !== candidate.value) {
             return undefined
           }
           result ??= candidate
@@ -384,7 +549,7 @@ export function createJsxModuleResolver(
     }
   }
 
-  function resolveImport(importer: string, source: string, name: string, members: string[] = []): JsxModuleExport | undefined {
+  function lookupImport(importer: string, source: string, name: string, members: string[] = []): ResolvedBinding | undefined {
     if (name === '*') {
       if (!members.length) {
         return undefined
@@ -403,17 +568,61 @@ export function createJsxModuleResolver(
       }
     }
     const filename = local?.filename ?? resolutions.get(key)
-    if (!filename || (resolveId && !SCRIPT_FILE.test(filename))) {
+    if (!filename) {
       return undefined
     }
     dependencies.add(filename)
-    return resolveExport(filename, name, members, local?.code)
+    return lookupExport(filename, name, members, local?.code)
+  }
+
+  function islandSources(context: JsxCompileContext) {
+    if (!context.importedBindings?.size && !context.localComponents?.size) {
+      return
+    }
+    const { sources, imports, visit } = createIslandInventory(context)
+    function include(ref: IslandImport) {
+      const binding = lookupImport(ref.importer, ref.source, ref.importedName, ref.members)
+      if (binding) {
+        if (ref.tag) {
+          sources.localTags.add(ref.tag)
+        }
+        if (t.isObjectExpression(binding.value) && t.isExpression(ref.node)) {
+          sources.objects.set(ref.node, binding.value)
+        }
+        visit(binding)
+      }
+      else {
+        addJsxDiagnostic(context, ref.node, 'WV1003', `无法分析 ${ref.source} 的 JSX 宿主，请显式在项目内声明需要渲染的标签和事件。`)
+      }
+    }
+    // 遍历过程中新增的引用也要解析。同步入口使用本地文件，Vite 入口复用已解析的别名。
+    if (resolveId && imports.length) {
+      sources.prepare = async () => {
+        for (const ref of imports) {
+          await prepareImport(ref.importer, ref.source, ref.importedName, ref.members)
+          include(ref)
+        }
+      }
+    }
+    else {
+      for (const ref of imports) {
+        include(ref)
+      }
+    }
+    return sources
   }
 
   return {
     getDependencies: () => [...dependencies],
-    resolveExport,
-    resolveImport,
+    islandSources,
+    resolveExport(filename, name) {
+      const binding = lookupExport(filename, name)
+      return binding && staticExport(binding.value, binding.module)
+    },
+    resolveImport(importer, source, name, members) {
+      const binding = lookupImport(importer, source, name, members)
+      return binding && staticExport(binding.value, binding.module)
+    },
     prepare: resolveId ? prepare : undefined,
   }
 }

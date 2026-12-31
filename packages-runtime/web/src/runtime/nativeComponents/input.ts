@@ -1,11 +1,12 @@
 import { getNativeComponentDescriptor } from '../../shared/nativeComponents'
+import { createHostElement, ensureOpenShadowRoot, readHostAttribute, resolveHostElementBase } from '../hostElement'
 import { dispatchNativeInputEvent } from '../inputHandlerResult'
 import { connectFormControl, disconnectFormControl } from './formControl'
 import { dispatchMiniProgramEvent, readBooleanAttribute, resolveContainingShadowRoot, resolveMaxLength } from './helpers'
 import { registerNativeComponentNode } from './nodeRegistry'
 import { ensureNativeComponentStyle } from './style'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 function resolveInputType(element: Element) {
   if (readBooleanAttribute(element, 'password')) {
@@ -30,7 +31,7 @@ export class WeappInput extends BaseElement {
   #initialValueCaptured = false
 
   get formControlName() {
-    return this.getAttribute('name') ?? ''
+    return readHostAttribute(this, 'name', '')
   }
 
   get formControlValue() {
@@ -42,7 +43,7 @@ export class WeappInput extends BaseElement {
   }
 
   get value() {
-    return this.#input?.value ?? this.getAttribute('value') ?? ''
+    return this.#input?.value ?? readHostAttribute(this, 'value', '')
   }
 
   set value(value: string) {
@@ -52,7 +53,7 @@ export class WeappInput extends BaseElement {
   connectedCallback() {
     ensureNativeComponentStyle(resolveContainingShadowRoot(this))
     if (!this.#initialValueCaptured) {
-      this.#initialValue = this.getAttribute('value') ?? ''
+      this.#initialValue = readHostAttribute(this, 'value', '')
       this.#initialValueCaptured = true
     }
     const initializeValue = !this.#input
@@ -95,8 +96,8 @@ export class WeappInput extends BaseElement {
     if (this.#input || typeof document === 'undefined') {
       return
     }
-    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
+    const root = ensureOpenShadowRoot(this)
+    const style = createHostElement('style')
     style.textContent = `
       :host { cursor: text; }
       input {
@@ -114,7 +115,7 @@ export class WeappInput extends BaseElement {
         line-height: inherit;
       }
     `
-    const input = document.createElement('input')
+    const input = createHostElement('input')
     input.addEventListener('input', (event) => {
       event.stopPropagation()
       const returnedValue = dispatchNativeInputEvent(this, createInputEventDetail(input))
@@ -143,12 +144,12 @@ export class WeappInput extends BaseElement {
     if (!this.#input) {
       return
     }
-    const value = this.getAttribute('value') ?? ''
+    const value = readHostAttribute(this, 'value', '')
     if (syncValue && this.#input.value !== value) {
       this.#input.value = value
     }
     this.#input.type = resolveInputType(this)
-    this.#input.placeholder = this.getAttribute('placeholder') ?? ''
+    this.#input.placeholder = readHostAttribute(this, 'placeholder', '')
     this.#input.disabled = readBooleanAttribute(this, 'disabled')
     const maxlength = resolveMaxLength(this.getAttribute('maxlength'))
     if (maxlength === undefined) {

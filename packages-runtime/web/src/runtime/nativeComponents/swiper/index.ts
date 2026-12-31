@@ -1,6 +1,7 @@
 import type { SwiperChangeSource } from './helpers'
 import type { WeappSwiperItem } from './item'
 import { getNativeComponentDescriptor } from '../../../shared/nativeComponents'
+import { createHostElement, ensureOpenShadowRoot, readHostAttribute, resolveHostElementBase } from '../../hostElement'
 import { dispatchMiniProgramEvent, readBooleanAttribute, resolveContainingShadowRoot } from '../helpers'
 import { watchNativePointerSession } from '../pointerSession'
 import { ensureNativeComponentStyle } from '../style'
@@ -15,7 +16,7 @@ import {
 } from './helpers'
 import { SWIPER_SHADOW_STYLE } from './style'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 export class WeappSwiper extends BaseElement {
   static observedAttributes = [...getNativeComponentDescriptor('swiper')!.attributes]
@@ -66,18 +67,15 @@ export class WeappSwiper extends BaseElement {
     if (this.#viewport || typeof document === 'undefined') {
       return
     }
-    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
+    const root = ensureOpenShadowRoot(this)
+    const style = createHostElement('style')
     style.textContent = SWIPER_SHADOW_STYLE
-    const viewport = document.createElement('div')
-    viewport.className = 'viewport'
-    const track = document.createElement('div')
-    track.className = 'track'
-    const slot = document.createElement('slot')
+    const viewport = createHostElement('div', 'viewport')
+    const track = createHostElement('div', 'track')
+    const slot = createHostElement('slot')
     track.append(slot)
     viewport.append(track)
-    const indicators = document.createElement('div')
-    indicators.className = 'indicators'
+    const indicators = createHostElement('div', 'indicators')
     root.append(style, viewport, indicators)
     slot.addEventListener('slotchange', () => {
       this.#syncItems()
@@ -116,8 +114,8 @@ export class WeappSwiper extends BaseElement {
     const previousMargin = resolveSwiperLength(this.getAttribute('previous-margin'))
     const nextMargin = resolveSwiperLength(this.getAttribute('next-margin'))
     this.style.setProperty('--weapp-swiper-display-count', String(displayCount))
-    this.style.setProperty('--weapp-swiper-indicator-color', this.getAttribute('indicator-color') ?? 'rgba(0, 0, 0, 0.3)')
-    this.style.setProperty('--weapp-swiper-indicator-active-color', this.getAttribute('indicator-active-color') ?? '#000000')
+    this.style.setProperty('--weapp-swiper-indicator-color', readHostAttribute(this, 'indicator-color', 'rgba(0, 0, 0, 0.3)'))
+    this.style.setProperty('--weapp-swiper-indicator-active-color', readHostAttribute(this, 'indicator-active-color', '#000000'))
     this.#track.style.marginLeft = vertical ? '0' : previousMargin
     this.#track.style.marginTop = vertical ? previousMargin : '0'
     this.#track.style.width = vertical ? '100%' : `calc(100% - ${previousMargin} - ${nextMargin})`
@@ -129,7 +127,7 @@ export class WeappSwiper extends BaseElement {
       const itemIds = this.#items.map(item => item.getAttribute('item-id') ?? '')
       const next = resolveSwiperIndex({
         current: resolveSwiperNumber(this.getAttribute('current'), 0),
-        currentItemId: this.getAttribute('current-item-id') ?? undefined,
+        currentItemId: readHostAttribute(this, 'current-item-id'),
         itemIds,
       })
       if (emitChange && next !== this.#current) {
@@ -191,8 +189,7 @@ export class WeappSwiper extends BaseElement {
   #renderIndicators() {
     const indicators = this.#indicators!
     indicators.replaceChildren(...this.#items.map(() => {
-      const indicator = document.createElement('span')
-      indicator.className = 'indicator'
+      const indicator = createHostElement('span', 'indicator')
       return indicator
     }))
     this.#syncIndicatorState()

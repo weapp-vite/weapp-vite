@@ -3,7 +3,7 @@ import type { ViteDevServer } from 'vite'
 import { Buffer } from 'node:buffer'
 import { Readable } from 'node:stream'
 import { runInNewContext } from 'node:vm'
-import { WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY, WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY, WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE } from '@weapp-core/constants'
+import { WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY, WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY, WEAPP_VITE_STATEFUL_HMR_REGISTRATION_CONTRACT_VERSION, WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE } from '@weapp-core/constants'
 import { describe, expect, it, vi } from 'vitest'
 import { createStatefulHmrRolldownRuntimeSource } from './commonRuntime'
 import { createStatefulHmrControlSource } from './runtimeSource'
@@ -217,6 +217,44 @@ describe('stateful HMR client failure reporting', () => {
       client.stop()
       transport.close()
     }
+  })
+
+  it('requests Classic when the IDE replaces a page with opaque child state before beginUpdate', () => {
+    const requests: any[] = []
+    const context: Record<string, any> = {
+      setTimeout: vi.fn(),
+      clearTimeout: vi.fn(),
+      wx: {
+        request(options: unknown) {
+          requests.push(options)
+          return { abort: vi.fn() }
+        },
+      },
+    }
+    runInNewContext(createStatefulHmrRolldownRuntimeSource(), context)
+    runInNewContext(createStatefulHmrControlSource({ buildId: 'build', token: 'test-token', url: 'http://localhost/hmr' }), context)
+    requests[0].success({ statusCode: 200, data: { type: 'registered' } })
+    const client = context[WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY]
+    const bridge = context[WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY]
+    const code = WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE
+    const page = bridge.trackWevuComponent({ onLoad() {} }, vi.fn(), undefined, {
+      version: WEAPP_VITE_STATEFUL_HMR_REGISTRATION_CONTRACT_VERSION,
+      nativeSlotContext: false,
+    })
+    const receiver = { is: 'pages/menu', __wxWebviewId__: 3, data: {} }
+    const proxy = {
+      __wevuCaptureJsxState() {
+        throw Object.assign(new Error('opaque local state'), { code })
+      },
+    }
+    page.onLoad.call({ ...receiver, __wevu: { proxy } })
+    page.lifetimes.attached.call(receiver)
+    expect(requests.at(-1).data).toMatchObject({
+      action: 'rebuild',
+      failure: { reason: 'patch-failed', code, message: 'opaque local state' },
+    })
+    expect(client.getVersion()).toBe(0)
+    client.stop()
   })
 
   it.each(['missing bridge', 'patch exception', 'unsupported registration', 'registration-like business exception'])('retains the precise reason for %s', (scenario) => {

@@ -14,6 +14,7 @@ function AmountButton(props: { field: string }, { emit }: { emit: (event: string
 }
 
 const DrinkCounter = defineComponent({
+  name: 'DrinkCounter',
   props: {
     drink: { type: String, required: true },
     position: { type: Number, required: true },

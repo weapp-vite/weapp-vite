@@ -1,5 +1,6 @@
 import type { WritableComputedOptions } from '../../reactivity'
 import type { AppConfig, ComponentPublicInstance, ComputedDefinitions, ExtractMethods, MethodDefinitions } from '../types'
+import type { RenderPort } from './renderFrame'
 import {
   WEVU_COMPONENT_NAME_KEY,
   WEVU_HOST_COMMIT_PROMISE_KEY,
@@ -27,6 +28,7 @@ export function createRuntimeContext<D extends object, C extends ComputedDefinit
   setupState: Record<string, any>
   computedDefs: C
   methodDefs: M
+  renderHost?: RenderPort
   appConfig: AppConfig
   includeComputed: boolean
   setDataStrategy: 'diff' | 'patch'
@@ -48,9 +50,12 @@ export function createRuntimeContext<D extends object, C extends ComputedDefinit
     dirtyComputedKeys,
     createTrackedComputed,
     computedProxy,
-  } = createComputedAccessors({ includeComputed, setDataStrategy })
+  } = createComputedAccessors({ includeComputed, setDataStrategy, renderHost: options.renderHost })
   const setupMethodVersion = ref(0)
   const instanceFields = Object.create(null) as Record<PropertyKey, any>
+  if (options.renderHost) {
+    instanceFields.renderHost = options.renderHost
+  }
 
   const resolveNativeInstance = (target: object, receiver: object) => {
     const rawTarget = toRaw(target as any) as Record<string, any>

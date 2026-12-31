@@ -15,6 +15,7 @@ import {
 } from '@weapp-core/constants'
 import { shallowReactive } from '../../../reactivity'
 import { hasOwn } from '../../../utils'
+import { defineRuntimeField } from '../../internal'
 import { isNativeBridgeMethod } from '../../nativeBridge'
 
 export type AdapterWithSetData = Omit<Required<MiniProgramAdapter>, 'setData'> & {
@@ -30,12 +31,7 @@ export type NativeSetData = (payload: Record<string, any>, callback?: () => void
 
 export function attachRuntimeProxyProps(state: Record<string, any>, props: Record<string, any>) {
   try {
-    Object.defineProperty(state, WEVU_PROPS_KEY, {
-      value: props,
-      configurable: true,
-      enumerable: false,
-      writable: false,
-    })
+    defineRuntimeField(state, WEVU_PROPS_KEY, props)
   }
   catch {
     ;(state as any)[WEVU_PROPS_KEY] = props
@@ -44,12 +40,7 @@ export function attachRuntimeProxyProps(state: Record<string, any>, props: Recor
 
 export function attachRuntimeSetupState(state: Record<string, any>, setupState: Record<string, any>) {
   try {
-    Object.defineProperty(state, WEVU_SETUP_STATE_KEY, {
-      value: setupState,
-      configurable: true,
-      enumerable: false,
-      writable: false,
-    })
+    defineRuntimeField(state, WEVU_SETUP_STATE_KEY, setupState)
   }
   catch {
     ;(state as any)[WEVU_SETUP_STATE_KEY] = setupState
@@ -58,12 +49,7 @@ export function attachRuntimeSetupState(state: Record<string, any>, setupState: 
 
 export function attachNativeInstanceRef(state: Record<string, any>, instance: InternalRuntimeState) {
   try {
-    Object.defineProperty(state, WEVU_NATIVE_INSTANCE_KEY, {
-      value: instance,
-      configurable: true,
-      enumerable: false,
-      writable: true,
-    })
+    defineRuntimeField(state, WEVU_NATIVE_INSTANCE_KEY, instance, true)
   }
   catch {
     ;(state as any)[WEVU_NATIVE_INSTANCE_KEY] = instance
@@ -72,12 +58,7 @@ export function attachNativeInstanceRef(state: Record<string, any>, instance: In
 
 export function attachRuntimeRef(state: Record<string, any>, runtime: RuntimeInstance<any, any, any>) {
   try {
-    Object.defineProperty(state, WEVU_RUNTIME_KEY, {
-      value: runtime,
-      configurable: true,
-      enumerable: false,
-      writable: true,
-    })
+    defineRuntimeField(state, WEVU_RUNTIME_KEY, runtime, true)
   }
   catch {
     ;(state as any)[WEVU_RUNTIME_KEY] = runtime
@@ -86,12 +67,7 @@ export function attachRuntimeRef(state: Record<string, any>, runtime: RuntimeIns
 
 export function attachRuntimeInstance(runtime: RuntimeInstance<any, any, any>, instance: InternalRuntimeState) {
   try {
-    Object.defineProperty(runtime as Record<string, any>, 'instance', {
-      value: instance,
-      configurable: true,
-      enumerable: false,
-      writable: true,
-    })
+    defineRuntimeField(runtime, 'instance', instance, true)
   }
   catch {
     try {
@@ -196,12 +172,7 @@ export function ensureRuntimeProps(
     attachRuntimeProxyProps(runtimeState, props)
   }
   try {
-    Object.defineProperty(target, WEVU_PROPS_KEY, {
-      value: props,
-      configurable: true,
-      enumerable: false,
-      writable: true,
-    })
+    defineRuntimeField(target, WEVU_PROPS_KEY, props, true)
   }
   catch {
     ;(target as any)[WEVU_PROPS_KEY] = props

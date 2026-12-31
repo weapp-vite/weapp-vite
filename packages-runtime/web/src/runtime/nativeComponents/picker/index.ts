@@ -1,4 +1,5 @@
 import { getNativeComponentDescriptor } from '../../../shared/nativeComponents'
+import { createHostElement, ensureOpenShadowRoot, readHostAttribute, resolveHostElementBase } from '../../hostElement'
 import { connectFormControl, disconnectFormControl } from '../formControl'
 import { dispatchMiniProgramEvent, readBooleanAttribute, resolveContainingShadowRoot } from '../helpers'
 import { ensureNativeComponentStyle } from '../style'
@@ -12,7 +13,7 @@ import {
 } from './helpers'
 import { PICKER_SHADOW_STYLE } from './style'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 function parsePickerAttribute(value: string | null): unknown {
   if (value === null || value === '') {
@@ -78,7 +79,7 @@ export class WeappPicker extends BaseElement {
   }
 
   get formControlName() {
-    return this.getAttribute('name') ?? ''
+    return readHostAttribute(this, 'name', '')
   }
 
   get formControlValue() {
@@ -139,29 +140,24 @@ export class WeappPicker extends BaseElement {
     if (this.#backdrop || typeof document === 'undefined') {
       return
     }
-    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
+    const root = ensureOpenShadowRoot(this)
+    const style = createHostElement('style')
     style.textContent = PICKER_SHADOW_STYLE
-    const slot = document.createElement('slot')
-    const backdrop = document.createElement('div')
-    backdrop.className = 'backdrop'
+    const slot = createHostElement('slot')
+    const backdrop = createHostElement('div', 'backdrop')
     backdrop.hidden = true
-    const panel = document.createElement('div')
-    panel.className = 'panel'
+    const panel = createHostElement('div', 'panel')
     panel.setAttribute('role', 'dialog')
     panel.setAttribute('aria-modal', 'true')
-    const toolbar = document.createElement('div')
-    toolbar.className = 'toolbar'
-    const cancel = document.createElement('button')
+    const toolbar = createHostElement('div', 'toolbar')
+    const cancel = createHostElement('button')
     cancel.type = 'button'
     cancel.textContent = '取消'
-    const title = document.createElement('div')
-    title.className = 'title'
-    const confirm = document.createElement('button')
+    const title = createHostElement('div', 'title')
+    const confirm = createHostElement('button')
     confirm.type = 'button'
     confirm.textContent = '确定'
-    const editors = document.createElement('div')
-    editors.className = 'editors'
+    const editors = createHostElement('div', 'editors')
     toolbar.append(cancel, title, confirm)
     panel.append(toolbar, editors)
     backdrop.append(panel)
@@ -189,7 +185,7 @@ export class WeappPicker extends BaseElement {
     const selectorMode = mode === 'selector'
     const multiSelectorMode = mode === 'multiSelector'
     const columns = selectorMode || multiSelectorMode
-      ? resolvePickerColumns(this.range, mode, this.getAttribute('range-key') ?? undefined)
+      ? resolvePickerColumns(this.range, mode, readHostAttribute(this, 'range-key'))
       : []
     const lengths = columns.map(column => column.length)
     if (this.#open && multiSelectorMode && mode === this.#openMode && externalUnchanged) {
@@ -207,7 +203,7 @@ export class WeappPicker extends BaseElement {
     else if (mode === 'date') {
       this.#committedValue = typeof external === 'string' && external
         ? external
-        : currentDateValue(this.getAttribute('fields') ?? undefined)
+        : currentDateValue(readHostAttribute(this, 'fields'))
     }
     else if (mode === 'time') {
       this.#committedValue = typeof external === 'string' ? external : ''
@@ -233,17 +229,17 @@ export class WeappPicker extends BaseElement {
       return
     }
     const mode = resolvePickerMode(this.getAttribute('mode'))
-    this.#title!.textContent = this.getAttribute('header-text') ?? ''
+    this.#title!.textContent = readHostAttribute(this, 'header-text', '')
     const controls = renderPickerEditors({
       mode,
       range: this.range,
-      rangeKey: this.getAttribute('range-key') ?? undefined,
+      rangeKey: readHostAttribute(this, 'range-key'),
       value: this.#draftValue,
-      fields: this.getAttribute('fields') ?? undefined,
-      start: this.getAttribute('start') ?? undefined,
-      end: this.getAttribute('end') ?? undefined,
-      customItem: this.getAttribute('custom-item') ?? undefined,
-      level: this.getAttribute('level') ?? undefined,
+      fields: readHostAttribute(this, 'fields'),
+      start: readHostAttribute(this, 'start'),
+      end: readHostAttribute(this, 'end'),
+      customItem: readHostAttribute(this, 'custom-item'),
+      level: readHostAttribute(this, 'level'),
       onValueChange: (value) => {
         this.#draftValue = value
       },

@@ -15,6 +15,7 @@ import {
 } from '@weapp-core/constants'
 import { toRaw } from '../../../reactivity'
 import { hasOwn } from '../../../utils'
+import { defineRuntimeField } from '../../internal'
 import { isNativeBridgeMethod, markNativeBridgeMethod } from '../../nativeBridge'
 import { markNoSetData } from '../../noSetData'
 import { getCurrentMiniProgramGlobalObject, getCurrentMiniProgramRuntimeCapabilities, supportsCurrentMiniProgramRuntimeCapability } from '../../platform'
@@ -92,12 +93,7 @@ export function createSetupSlotsProxy(props: Record<string, any>) {
 export function attachRuntimeSlots(runtimeState: Record<string, any>, props: Record<string, any>) {
   const slots = createSetupSlotsProxy(props)
   try {
-    Object.defineProperty(runtimeState, '$slots', {
-      value: slots,
-      configurable: true,
-      enumerable: false,
-      writable: false,
-    })
+    defineRuntimeField(runtimeState, '$slots', slots)
   }
   catch {
     runtimeState.$slots = slots
@@ -174,12 +170,7 @@ function defineSetupInstanceMethod(
 ) {
   markNativeBridgeMethod(handler)
   try {
-    Object.defineProperty(target, methodName, {
-      value: handler,
-      configurable: true,
-      enumerable: false,
-      writable: true,
-    })
+    defineRuntimeField(target, methodName, handler, true)
   }
   catch {
     ;(target as any)[methodName] = handler
@@ -380,12 +371,7 @@ export function ensureSetupContextInstance(
   }) as SetupContextNativeInstance)
 
   try {
-    Object.defineProperty(target as Record<string, any>, WEVU_SETUP_CONTEXT_INSTANCE_KEY, {
-      value: setupInstance,
-      configurable: true,
-      enumerable: false,
-      writable: true,
-    })
+    defineRuntimeField(target, WEVU_SETUP_CONTEXT_INSTANCE_KEY, setupInstance, true)
   }
   catch {
     ;(target as any)[WEVU_SETUP_CONTEXT_INSTANCE_KEY] = setupInstance
