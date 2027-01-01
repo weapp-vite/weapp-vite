@@ -1,9 +1,10 @@
 import type { MutableCompilerContext } from '../../context'
 import type { NpmBuildOptions } from '../../types'
 import { Buffer } from 'node:buffer'
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { fs } from '@weapp-core/shared/fs'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createNpmOutput } from '../../vite/npm/output'
 import { createPackageBuilder } from './builder'
@@ -165,4 +166,63 @@ it('falls back to staging the entire package when a nested directory is linked',
   expect(scripts.get('miniprogram_npm/native-ui/link/script.js')).toContain('__esModule')
   expect(await readFile(path.join(root, 'shared/script.js'), 'utf8')).toBe(source)
   expect(await readFile(path.join(root, 'staging/0/native-ui/index.js'), 'utf8')).toBe('Component({})')
+})
+
+it('copies plain development packages without a serial tree copy and preserves modes, binary files and empty folders', async () => {
+  const { root, write, ctx, outDir, request } = await createFixture()
+  const source = path.join(root, 'node_modules/native-ui/mini')
+  const destination = path.join(outDir, 'native-ui')
+  Object.assign(ctx.configService!, { isDev: true, weappViteConfig: { npm: { enable: true } } })
+  await write('node_modules/native-ui/mini/common/use.js', 'export const answer = 42')
+  await write('node_modules/native-ui/mini/.hidden', 'hidden')
+  await write('dist/miniprogram_npm/native-ui/old.js', 'stale')
+  await mkdir(path.join(source, 'empty'))
+  await chmod(path.join(source, 'empty'), 0o750)
+  await chmod(path.join(source, '.hidden'), 0o740)
+  const binary = Buffer.from([0, 255, 128, 10])
+  await writeFile(path.join(source, 'common/image.png'), binary)
+  const copy = vi.spyOn(fs, 'copy')
+  try {
+    const builder = createPackageBuilder(ctx)
+    await builder.buildPackage(request('native-ui'))
+    expect(copy).not.toHaveBeenCalled()
+    expect(await readFile(path.join(destination, 'common/use.js'), 'utf8')).toContain('exports.answer')
+    expect(await readFile(path.join(source, 'common/use.js'), 'utf8')).toBe('export const answer = 42')
+    expect(await readFile(path.join(destination, 'common/image.png'))).toEqual(binary)
+    expect(await readFile(path.join(destination, '.hidden'), 'utf8')).toBe('hidden')
+    expect(await fs.pathExists(path.join(destination, 'old.js'))).toBe(false)
+    for (const file of ['empty', '.hidden']) {
+      expect((await stat(path.join(destination, file))).mode).toBe((await stat(path.join(source, file))).mode)
+    }
+    await write('node_modules/native-ui/mini/common/use.js', 'export const fresh = 1')
+    await builder.buildPackage(request('native-ui'))
+    expect(await readFile(path.join(destination, 'common/use.js'), 'utf8')).toContain('exports.fresh')
+  }
+  finally {
+    copy.mockRestore()
+  }
+})
+
+it('retains the original development copy for configured filtering and linked directories', async () => {
+  const { root, write, ctx, outDir } = await createFixture()
+  const from = path.join(root, 'node_modules/native-ui/mini')
+  const to = path.join(outDir, 'native-ui')
+  const npm = { enable: true, packageFiles: { 'native-ui': { exclude: ['hidden/**'] } } }
+  Object.assign(ctx.configService!, { isDev: true, weappViteConfig: { npm } })
+  await write('node_modules/native-ui/mini/hidden/file.txt', 'hidden')
+  const copy = vi.spyOn(fs, 'copy')
+  try {
+    const builder = createPackageBuilder(ctx)
+    await builder.copyBuild({ from, to, name: 'native-ui' })
+    expect(copy).toHaveBeenCalledOnce()
+    expect(await fs.pathExists(path.join(to, 'hidden/file.txt'))).toBe(false)
+    ctx.configService!.weappViteConfig.npm!.packageFiles = {}
+    await symlink(path.join(from, 'hidden'), path.join(from, 'alias'), 'junction')
+    await builder.copyBuild({ from, to, name: 'native-ui' })
+    expect(copy).toHaveBeenCalledTimes(2)
+    expect((await lstat(path.join(to, 'alias'))).isSymbolicLink()).toBe(true)
+  }
+  finally {
+    copy.mockRestore()
+  }
 })

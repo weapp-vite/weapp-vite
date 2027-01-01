@@ -13,6 +13,7 @@ import path from 'pathe'
 import { build as viteBuild } from 'vite'
 import { logger } from '../../../context/shared'
 import { getPlatformNpmDistDirName } from '../../../platform'
+import { copyDevPackage } from './copyDevPackage'
 import { prepareMiniPackage } from './miniPackage'
 import { arePackageEntriesCurrent, createPackageEntryAssetPlugin, PACKAGE_ASSET_ENTRY, packageEntryFileName, resolvePlannedPackageEntries } from './packageEntries'
 import { createNpmPackageCopyFilter } from './packageFiles'
@@ -204,11 +205,15 @@ export function createPackageBuilder(
 
   async function copyBuild({ from, to, name }: { from: string, to: string, name: string }) {
     await fs.remove(to)
+    const config = ctx.configService
+    const npm = config?.weappViteConfig?.npm
+    const filter = createNpmPackageCopyFilter(from, npm?.packageFiles?.[name])
+    if (!output && config?.isDev && config.platform === 'weapp' && !filter && !npm?.buildOptions
+      && await copyDevPackage(from, to)) {
+      return
+    }
     await fs.copy(from, to, {
-      filter: createNpmPackageCopyFilter(
-        from,
-        ctx.configService?.weappViteConfig?.npm?.packageFiles?.[name],
-      ),
+      filter,
       overwrite: true,
       // 宿主 staging 保存独立内容，后续 normalize 不能经符号链接改写依赖源文件。
       dereference: Boolean(output),
