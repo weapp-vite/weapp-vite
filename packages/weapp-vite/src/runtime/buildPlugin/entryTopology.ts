@@ -1,7 +1,9 @@
 import type { MutableCompilerContext } from '../../context'
 import { normalizeSourceId } from '../../moduleGraph/traversal'
 import { getRecordedSfcBlockSource } from '../../plugins/utils/sfcTemplateDependencies'
+import { isVueLikeFile } from '../../plugins/vue/transform/shared'
 import { readVueLikeCompilerInput } from '../../plugins/vue/transform/sourceInput'
+import { withRealpathScope } from '../../utils/realpathScope'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
 import { entryTopologySignature } from './entryTopologySignature'
 import { getRecordedVueEntryExternalBlockSources, getRecordedVueEntryTopologySignature, resolveVueEntryTopologySignature } from './vueEntryTopology'
@@ -48,13 +50,15 @@ function changesExternalVueBlock(ctx: MutableCompilerContext, file: string) {
     return false
   }
   const owners = new Set([...graph.collectAffectedEntries(file, 'script'), ...graph.collectAffectedEntries(file, 'template')])
-  const changedSource = normalizeSourceId(file)
+  const registered = ctx.runtimeState?.build.hmr.resolvedEntryMap
+  let changedSource: string | undefined
   for (const owner of owners) {
-    const registered = ctx.runtimeState?.build.hmr.resolvedEntryMap
-    if (registered && !registered.has(normalizeSourceId(owner))) {
+    const sources = getRecordedVueEntryExternalBlockSources(ctx.configService, owner)
+    if (!sources.length || (registered && !registered.has(normalizeSourceId(owner)))) {
       continue
     }
-    for (const source of getRecordedVueEntryExternalBlockSources(ctx.configService, owner)) {
+    changedSource ??= normalizeSourceId(file)
+    for (const source of sources) {
       const resolved = getRecordedSfcBlockSource(ctx.configService, source, owner)
       // 两次 snapshot 之间没有活动 hook；未知或被删除的输入均不能借旧 resolver 猜测稳定。
       if (!resolved || normalizeSourceId(resolved) === changedSource) {
@@ -71,14 +75,13 @@ export async function hasEntryTopologyChange(
   committed?: ReadonlyMap<string, string>,
   deletedFiles?: ReadonlySet<string>,
 ) {
-  const entryConfigs = collectEntryConfigs(ctx)
+  // 普通脚本、样式与模板更新不需要枚举全部入口及其 JSON 候选路径。
+  let entryConfigs: Map<string, unknown> | undefined
   let changed = false
   for (const file of files) {
     const normalizedFile = normalizeFsResolvedId(file)
-    if (changesExternalVueBlock(ctx, normalizedFile)) {
-      changed = true
-    }
-    if (normalizedFile.endsWith('.vue') && ctx.configService) {
+    changed ||= withRealpathScope(() => changesExternalVueBlock(ctx, normalizedFile))
+    if (isVueLikeFile(normalizedFile) && ctx.configService) {
       const before = committed ? committed.get(normalizedFile) : getRecordedVueEntryTopologySignature(ctx.configService, normalizedFile)
       if (before !== undefined) {
         const after = deletedFiles?.has(normalizedFile)
@@ -94,15 +97,22 @@ export async function hasEntryTopologyChange(
     if (!/\.json(?:\.[jt]s)?$/.test(file)) {
       continue
     }
-    const cached = ctx.jsonService.cache.get(file) as unknown
-    const before = cached === undefined ? entryConfigs.get(normalizedFile) : cached
-    // 外部转换输入即使是 JSON，也不属于入口配置；解析、错误恢复由声明它的转换器负责。
-    if (before === undefined && !entryConfigs.has(normalizedFile) && !committed?.has(normalizedFile)) {
-      continue
+    let before = committed?.get(normalizedFile)
+    if (before === undefined) {
+      let config = ctx.jsonService.cache.get(file) as unknown
+      if (config === undefined) {
+        entryConfigs ??= collectEntryConfigs(ctx)
+        // 外部转换输入即使是 JSON，也不属于入口配置；解析、错误恢复由声明它的转换器负责。
+        if (!entryConfigs.has(normalizedFile)) {
+          continue
+        }
+        config = entryConfigs.get(normalizedFile)
+      }
+      before = entryTopologySignature(config)
     }
     // 结构删除表示配置不存在，不应交给 JSON 解析器报告语法错误。
     const after = deletedFiles?.has(normalizedFile) ? undefined : await ctx.jsonService.read(file) as unknown
-    if ((committed?.get(normalizedFile) ?? entryTopologySignature(before)) !== entryTopologySignature(after)) {
+    if (before !== entryTopologySignature(after)) {
       changed = true
     }
   }

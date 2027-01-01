@@ -15,6 +15,7 @@ import type { AdapterWithSetData } from './runtimeInstance/utils'
 import type { WatchMap } from './watch'
 import {
   WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY,
+  WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE,
   WEVU_EFFECT_SCOPE_KEY,
   WEVU_EXPOSED_KEY,
   WEVU_HOOKS_KEY,
@@ -32,6 +33,7 @@ import {
   WEVU_WATCH_STOPS_KEY,
 } from '@weapp-core/constants'
 import { effectScope as createEffectScope, isReactive, isRef } from '../../reactivity'
+import { runtimeInstanceFields } from '../app/context'
 import { observeSetDataCompletion } from '../app/setData/commitTracker'
 import { observePhysicalDispatch } from '../app/setData/observation'
 import { applySnapshotUpdate, isDeepEqualValue } from '../app/setData/snapshot'
@@ -41,6 +43,7 @@ import {
   runtimeCapabilityRegistry,
 } from '../capabilities'
 import { callHookList } from '../hooks'
+import { defineRuntimeField } from '../internal'
 import { isRuntimeLayoutComponentTarget } from '../layoutComponentMatcher'
 import { getMiniProgramRuntimeGlobalObject } from '../platform'
 import { runTeardownSteps } from '../teardown'
@@ -98,7 +101,7 @@ function mergeBufferedSetDataPayload(
   for (const [path, value] of Object.entries(incoming)) {
     let ancestorPath: string | undefined
     for (const candidate of Object.keys(merged)) {
-      if (path.startsWith(`${candidate}.`)) {
+      if (path.startsWith(`${candidate}.`) || path.startsWith(`${candidate}[`)) {
         ancestorPath = candidate
         break
       }
@@ -107,7 +110,7 @@ function mergeBufferedSetDataPayload(
       const holder: Record<string, unknown> = { value: merged[ancestorPath] }
       applySnapshotUpdate(
         holder,
-        `value.${path.slice(ancestorPath.length + 1)}`,
+        `value${path.slice(ancestorPath.length)}`,
         value,
         'set',
         { cloneValue: false, clonedParents: new WeakSet<object>() },
@@ -117,7 +120,7 @@ function mergeBufferedSetDataPayload(
     }
     const descendantPrefix = `${path}.`
     for (const candidate of Object.keys(merged)) {
-      if (candidate.startsWith(descendantPrefix)) {
+      if (candidate.startsWith(descendantPrefix) || candidate.startsWith(`${path}[`)) {
         delete merged[candidate]
       }
     }
@@ -192,6 +195,20 @@ interface RuntimeMountOptions {
   layoutParent?: InternalRuntimeState
 }
 
+interface RuntimeRefreshOptions extends RuntimeMountOptions {
+  refreshState?: unknown
+}
+
+interface IslandRefreshFields {
+  __wevuCaptureJsxState?: () => unknown
+  __wevuJsxIslandHmrState?: ReadonlyMap<string, { consumed?: boolean }>
+}
+
+/** 只通过当前挂载的私有字段交接数据，不让普通页面依赖 JSX 渲染器。 */
+function getRefreshFields(proxy: object): IslandRefreshFields | undefined {
+  return Reflect.get(proxy, runtimeInstanceFields)
+}
+
 /**
  * 挂载运行时实例（框架内部注册流程使用）。
  * @internal
@@ -239,7 +256,7 @@ function mountRuntimeInstanceWithContext<D extends object, C extends ComputedDef
   runtimeApp: RuntimeApp<D, C, M>,
   watchMap: WatchMap | undefined,
   setup?: RuntimeSetupFunction<D, C, M>,
-  options?: RuntimeMountOptions,
+  options?: RuntimeRefreshOptions,
 ) {
   const runtimeSetDataOptions = (
     runtimeApp as typeof runtimeApp & { __wevuSetDataOptions?: SetDataSnapshotOptions }
@@ -642,71 +659,43 @@ function mountRuntimeInstanceWithContext<D extends object, C extends ComputedDef
   const baseMountAdapter = {
     ...adapter,
   }
-  Object.defineProperty(baseMountAdapter, '__wevu_reportSetDataError', {
-    configurable: true,
-    enumerable: false,
-    value: (error: Error) => {
-      callHookList(target, 'onError', [error])
-    },
-    writable: false,
+  defineRuntimeField(baseMountAdapter, '__wevu_reportSetDataError', (error: Error) => {
+    callHookList(target, 'onError', [error])
   })
-  Object.defineProperty(baseMountAdapter, '__wevu_targetLabel', {
-    configurable: true,
-    enumerable: false,
-    value: targetLabel,
-    writable: false,
-  })
+  defineRuntimeField(baseMountAdapter, '__wevu_targetLabel', targetLabel)
   const targetProperties = (target as any).properties
   if (targetProperties && typeof targetProperties === 'object') {
-    Object.defineProperty(baseMountAdapter, '__wevu_initialProps', {
-      configurable: true,
-      enumerable: false,
-      value: targetProperties,
-      writable: false,
-    })
+    defineRuntimeField(baseMountAdapter, '__wevu_initialProps', targetProperties)
   }
   if (Array.isArray(options?.snapshotOmitKeys) && options.snapshotOmitKeys.length) {
-    Object.defineProperty(baseMountAdapter, '__wevu_snapshotOmitKeys', {
-      configurable: true,
-      enumerable: false,
-      value: options.snapshotOmitKeys,
-      writable: false,
-    })
+    defineRuntimeField(baseMountAdapter, '__wevu_snapshotOmitKeys', options.snapshotOmitKeys)
   }
   const initialSnapshot = resolveInitialSnapshotFromNativeData(
     target,
     options?.snapshotOmitKeys,
   )
   if (initialSnapshot && Object.keys(initialSnapshot).length) {
-    Object.defineProperty(baseMountAdapter, '__wevu_initialSnapshot', {
-      configurable: true,
-      enumerable: false,
-      value: initialSnapshot,
-      writable: false,
-    })
+    defineRuntimeField(baseMountAdapter, '__wevu_initialSnapshot', initialSnapshot)
   }
   if (scopedSlotState) {
-    Object.defineProperty(baseMountAdapter, '__wevu_initialState', {
-      configurable: true,
-      enumerable: false,
-      value: { [WEVU_SLOT_OWNER_ID_KEY]: scopedSlotState.ownerId },
-      writable: false,
-    })
+    defineRuntimeField(baseMountAdapter, '__wevu_initialState', { [WEVU_SLOT_OWNER_ID_KEY]: scopedSlotState.ownerId })
   }
   const shouldDeferInitialSnapshot = Boolean(options?.deferSetData)
     || Boolean(setup)
     || Boolean(targetProperties && typeof targetProperties === 'object' && Object.keys(targetProperties).length > 0)
   if (shouldDeferInitialSnapshot) {
-    Object.defineProperty(baseMountAdapter, '__wevu_deferInitialSnapshot', {
-      configurable: true,
-      enumerable: false,
-      value: true,
-      writable: false,
-    })
+    defineRuntimeField(baseMountAdapter, '__wevu_deferInitialSnapshot', true)
   }
   const runtime = runtimeApp.mount(baseMountAdapter)
   attachRuntimeInstance(runtime as RuntimeInstance<any, any, any>, target)
   const runtimeProxy = runtime?.proxy ?? {}
+  if ((import.meta as ImportMetaWithEnv).env?.PROD !== true && options?.refreshState !== undefined) {
+    // 延迟首帧时也可能由 setup 或立即执行的 watch 提前求值。
+    const fields = getRefreshFields(runtimeProxy)
+    if (fields) {
+      Object.defineProperty(fields, '__wevuJsxIslandHmrState', { configurable: true, value: options.refreshState })
+    }
+  }
   const runtimeState = runtime?.state ?? {}
   const runtimeSetupState = runtime?.setupState ?? Object.create(null)
   if (runtimeState && typeof runtimeState === 'object') {
@@ -738,12 +727,7 @@ function mountRuntimeInstanceWithContext<D extends object, C extends ComputedDef
     snapshot: (runtime as any)?.snapshot ?? (() => Object.create(null)),
     unmount: (runtime as any)?.unmount ?? (() => {}),
   } satisfies RuntimeInstance<any, any, any>
-  Object.defineProperty(runtimeWithDefaults, '__wevu_initialRuntimeSnapshot', {
-    configurable: true,
-    enumerable: false,
-    value: cloneInitialSnapshotValue(runtimeState),
-    writable: false,
-  })
+  defineRuntimeField(runtimeWithDefaults, '__wevu_initialRuntimeSnapshot', cloneInitialSnapshotValue(runtimeState))
   const runtimeWithSyncFlush = runtimeWithDefaults as RuntimeInstanceWithSyncFlush<D, C, M>
   const internalRuntimeFields = {
     __wevu_flushSetupSnapshotSync: (runtime as RuntimeInstanceWithSyncFlush<D, C, M>).__wevu_flushSetupSnapshotSync,
@@ -756,20 +740,10 @@ function mountRuntimeInstanceWithContext<D extends object, C extends ComputedDef
     if (!value) {
       continue
     }
-    Object.defineProperty(runtimeWithDefaults, key, {
-      configurable: true,
-      enumerable: false,
-      value,
-      writable: true,
-    })
+    defineRuntimeField(runtimeWithDefaults, key, value, true)
   }
 
-  Object.defineProperty(target, WEVU_PUBLIC_RUNTIME_KEY, {
-    value: runtimeWithDefaults,
-    configurable: true,
-    enumerable: false,
-    writable: false,
-  })
+  defineRuntimeField(target, WEVU_PUBLIC_RUNTIME_KEY, runtimeWithDefaults)
   target.__wevu = runtimeWithDefaults
   const runtimeProps = ensureRuntimeProps(target, runtimeState as Record<string, any>)
   attachRuntimeSlots(runtimeState as Record<string, any>, runtimeProps)
@@ -866,12 +840,7 @@ function preserveRuntimeFacadeIdentity<D extends object, C extends ComputedDefin
     initialReactiveSetupSnapshots.set(previousRuntime, nextInitialSetupSnapshot)
   }
   target.__wevu = previousRuntime
-  Object.defineProperty(target, WEVU_PUBLIC_RUNTIME_KEY, {
-    value: previousRuntime,
-    configurable: true,
-    enumerable: false,
-    writable: false,
-  })
+  defineRuntimeField(target, WEVU_PUBLIC_RUNTIME_KEY, previousRuntime)
   return previousRuntime
 }
 
@@ -962,12 +931,31 @@ export function enableDeferredSetData(
   target: InternalRuntimeState,
   options?: { rehydrateSetupState?: boolean },
 ) {
-  const adapter = target.__wevu?.adapter as AdapterWithSetData | undefined
-  syncRuntimeStateFromNativeData(target, {
-    includeSetupState: options?.rehydrateSetupState,
-  })
-  adapter?.__wevu_enableSetData?.(true)
-  ;(target as any).__wevu?.__wevu_flushSetupSnapshotSync?.()
+  const runtime = target.__wevu
+  const adapter = runtime?.adapter as AdapterWithSetData | undefined
+  const fields = (import.meta as ImportMetaWithEnv).env?.PROD !== true && options?.rehydrateSetupState && runtime?.proxy
+    ? getRefreshFields(runtime.proxy)
+    : undefined
+  try {
+    syncRuntimeStateFromNativeData(target, {
+      includeSetupState: options?.rehydrateSetupState,
+    })
+    adapter?.__wevu_enableSetData?.(true)
+    ;(target as any).__wevu?.__wevu_flushSetupSnapshotSync?.()
+    if ((import.meta as ImportMetaWithEnv).env?.PROD !== true && fields?.__wevuJsxIslandHmrState) {
+      for (const branch of fields.__wevuJsxIslandHmrState.values()) {
+        if (!branch.consumed) {
+          throw Object.assign(new Error('JSX 局部状态没有匹配的渲染节点，需完整刷新。'), { code: WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE })
+        }
+      }
+    }
+  }
+  finally {
+    // 新脚本未渲染的岛不能在以后的条件分支挂载时取回旧状态。
+    if (fields) {
+      delete fields.__wevuJsxIslandHmrState
+    }
+  }
 }
 
 export function setRuntimeSetDataVisibility(target: InternalRuntimeState, visible: boolean) {
@@ -1085,7 +1073,7 @@ export function refreshRuntimeInstance<D extends object, C extends ComputedDefin
   runtimeApp: RuntimeApp<D, C, M>,
   watchMap: WatchMap | undefined,
   setup?: RuntimeSetupFunction<D, C, M>,
-  options?: { snapshotOmitKeys?: string[], stateSnapshot?: Record<string, any>, attached?: boolean },
+  options?: { snapshotOmitKeys?: string[], stateSnapshot?: Record<string, any>, attached?: boolean, refreshState?: unknown },
 ): RuntimeInstance<D, C, M> {
   const previousRuntime = target.__wevu as RuntimeInstance<D, C, M> | undefined
   const initialSetupState = previousRuntime ? initialReactiveSetupSnapshots.get(previousRuntime) : undefined
@@ -1095,13 +1083,23 @@ export function refreshRuntimeInstance<D extends object, C extends ComputedDefin
   // 页面上方的 layout 由独立挂载插入；HMR 仅在本次重建期间保留仍存活的 layout。
   const parent = target[WEVU_PARENT_INSTANCE_KEY]
   const layoutParent = parent && isRuntimeLayoutComponentTarget(parent) ? parent : undefined
-  teardownRuntimeInstance(target, { skipHooks: true, preserveNativeDeclarationChildren: true })
-  const nextRuntime = mountRuntimeInstance(target, runtimeApp, watchMap, setup, {
+  const mountOptions: RuntimeRefreshOptions = {
     deferSetData: true,
     snapshotOmitKeys: options?.snapshotOmitKeys,
     attached: options?.attached,
     layoutParent,
-  })
+  }
+  if ((import.meta as ImportMetaWithEnv).env?.PROD !== true) {
+    // 同一 WebView 的新包装对象没有旧 proxy；优先使用桥接器在更新前捕获的局部状态。
+    if (options?.refreshState !== undefined) {
+      mountOptions.refreshState = options.refreshState
+    }
+    else if (previousRuntime?.proxy && getMiniProgramRuntimeGlobalObject()?.[WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY]?.isApplying?.()) {
+      mountOptions.refreshState = getRefreshFields(previousRuntime.proxy)?.__wevuCaptureJsxState?.()
+    }
+  }
+  teardownRuntimeInstance(target, { skipHooks: true, preserveNativeDeclarationChildren: true })
+  const nextRuntime = mountRuntimeInstance(target, runtimeApp, watchMap, setup, mountOptions)
   const stateSnapshot = previousRuntimeState ?? (options?.stateSnapshot
     ? createRuntimeStateSnapshot(nextRuntime, options.stateSnapshot, options.stateSnapshot)
     : undefined)

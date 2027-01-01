@@ -1,4 +1,5 @@
 import type { CompilerContext } from '../../context'
+import type { StartDevHotkeysOptions } from '../devHotkeys'
 import type { MaybeStartForwardConsoleOptions } from '../forwardConsole'
 import type * as OptionsModule from '../options'
 import type { RuntimeTargets } from '../runtime'
@@ -104,25 +105,18 @@ const fakeProcess = vi.hoisted(() => {
     },
   }
 })
-const startDevHotkeysMock = vi.hoisted(() => vi.fn(() => ({
-  close: devHotkeysCloseMock,
-  restore: devHotkeysRestoreMock,
-  suspend: devHotkeysSuspendMock,
-})))
+let hotkeysReady: PromiseWithResolvers<StartDevHotkeysOptions>
+const startDevHotkeysMock = vi.hoisted(() => vi.fn((options: StartDevHotkeysOptions) => {
+  hotkeysReady.resolve(options)
+  return {
+    close: devHotkeysCloseMock,
+    restore: devHotkeysRestoreMock,
+    suspend: devHotkeysSuspendMock,
+  }
+}))
 
 class MockWatcher extends EventEmitter {
   close = vi.fn()
-}
-
-async function waitForStartDevHotkeys() {
-  for (let index = 0; index < 10; index++) {
-    const options = startDevHotkeysMock.mock.calls[0]?.[0]
-    if (options) {
-      return options
-    }
-    await Promise.resolve()
-  }
-  return undefined
 }
 
 function createAnalyzeTestContext(): CompilerContext {
@@ -237,6 +231,7 @@ describe('serve cli command', () => {
     delete fakeProcess.env[MANAGED_PROJECT_JOURNAL_ENV]
     vi.clearAllMocks()
     isUiEnabledMock.mockReset().mockReturnValue(true)
+    hotkeysReady = Promise.withResolvers<StartDevHotkeysOptions>()
     devHotkeysCloseMock.mockReset()
     devHotkeysRestoreMock.mockReset()
     devHotkeysSuspendMock.mockReset()
@@ -256,6 +251,7 @@ describe('serve cli command', () => {
     buildServiceBuildMock.mockReset()
     buildServiceBuildMock.mockResolvedValue({})
     createCompilerContextMock
+      .mockReset()
       .mockResolvedValueOnce({
         buildService: {
           build: buildServiceBuildMock,
@@ -345,9 +341,21 @@ describe('serve cli command', () => {
     }
   })
 
-  it('cancels before the initial build and releases the acquired context backend', async () => {
+  it('handles cancellation during command loading before acquiring a compiler context', async () => {
     const action = createServeActionHandler()('/project', { ui: true, open: true })
     fakeProcess.emit('SIGINT')
+    await action
+    expect(createCompilerContextMock).not.toHaveBeenCalled()
+    expect(fakeProcess.listenerCount('SIGINT')).toBe(0)
+  })
+
+  it('cancels before the initial build and releases the acquired context backend', async () => {
+    const detection = Promise.withResolvers<void>()
+    detectAiDevelopmentEnvironmentMock.mockReturnValueOnce(detection.promise)
+    const action = createServeActionHandler()('/project', { ui: true, open: true })
+    await vi.waitFor(() => expect(detectAiDevelopmentEnvironmentMock).toHaveBeenCalledOnce())
+    fakeProcess.emit('SIGINT')
+    detection.resolve()
     await action
     expect(buildServiceBuildMock).not.toHaveBeenCalled()
     expect(startAnalyzeDashboardMock).not.toHaveBeenCalled()
@@ -1029,7 +1037,7 @@ describe('serve cli command', () => {
       platform: 'weapp',
     })
 
-    await Promise.resolve()
+    await hotkeysReady.promise
     fakeProcess.emit('SIGINT')
     await actionPromise
 
@@ -1230,10 +1238,10 @@ describe('serve cli command', () => {
       trustProject: true,
     })
 
-    const hotkeyOptions = await waitForStartDevHotkeys()
+    const hotkeyOptions = await hotkeysReady.promise
     expect(hotkeyOptions).toBeDefined()
 
-    const rebuildResult = await hotkeyOptions.rebuild()
+    const rebuildResult = await hotkeyOptions.rebuild!()
     expect(buildServiceBuildMock).toHaveBeenCalledWith({
       platform: 'weapp',
       trustProject: true,
@@ -1241,10 +1249,7 @@ describe('serve cli command', () => {
     expect(rebuildResult).toBe('已手动重新构建当前小程序产物')
 
     maybeStartForwardConsoleMock.mockResolvedValueOnce(false)
-    const openResult = await hotkeyOptions.openIde({
-      forceOpen: true,
-      forceReopen: true,
-    })
+    const openResult = await hotkeyOptions.openIde!()
     expect(openIdeMock).toHaveBeenCalledWith('weapp', '/project/dist', {
       loginRetry: undefined,
       loginRetryTimeout: undefined,
@@ -1297,14 +1302,11 @@ describe('serve cli command', () => {
       trustProject: true,
     })
 
-    const hotkeyOptions = await waitForStartDevHotkeys()
+    const hotkeyOptions = await hotkeysReady.promise
     expect(hotkeyOptions?.projectPath).toBe('/project/ide-root')
 
     maybeStartForwardConsoleMock.mockResolvedValueOnce(false)
-    const openResult = await hotkeyOptions.openIde({
-      forceOpen: true,
-      forceReopen: true,
-    })
+    const openResult = await hotkeyOptions.openIde!()
     expect(openIdeMock).toHaveBeenCalledWith('weapp', '/project/ide-root', {
       loginRetry: undefined,
       loginRetryTimeout: undefined,

@@ -1,15 +1,21 @@
+import type { NodePath } from '@weapp-vite/ast/babelTraverse'
+import type { EncodedSourceMapLike } from '../../../../utils/sourcemap'
 import type { TransformState } from './utils'
 import * as t from '@weapp-vite/ast/babelTypes'
-import { resolveWevuInternalImportModuleId, WE_VU_MODULE_ID, WE_VU_RUNTIME_APIS } from '../../../../constants'
+import { resolveWevuInternalImportModuleId, WE_VU_JSX_VUE_APIS, WE_VU_JSX_VUE_NAMESPACE, WE_VU_MODULE_ID, WE_VU_RUNTIME_APIS } from '../../../../constants'
 import { WE_VU_RUNTIME_CAPABILITY_INSTALLERS } from '../../../../runtimeCapabilities'
+import { generate, parse, traverse } from '../../../../utils/babel'
+import { isEncodedSourceMapLike } from '../../../../utils/sourcemap'
 import { ensureRuntimeImport } from '../scriptRuntimeImport'
 
+/** 只接管 Vue SFC 与 JSX 编译产物使用的运行时接口，不把整个 Vue 入口替换为 Wevu。 */
+const MOVED_VUE_RUNTIME_APIS = new Set<string>([...WE_VU_JSX_VUE_APIS.render, ...WE_VU_JSX_VUE_APIS.template, 'mergeModels', 'unref'])
+
 const INTERNAL_RUNTIME_VALUE_EXPORTS = new Set([
+  ...MOVED_VUE_RUNTIME_APIS,
   'addMutationRecorder',
   'batch',
   'computed',
-  'createTextVNode',
-  'createVNode',
   'createApp',
   'createWevuComponent',
   'createWevuScopedSlotComponent',
@@ -25,7 +31,6 @@ const INTERNAL_RUNTIME_VALUE_EXPORTS = new Set([
   'getCurrentScope',
   'getCurrentSetupContext',
   'getDeepWatchStrategy',
-  'Fragment',
   'getNavigationBarMetrics',
   'getReactiveVersion',
   'hasInjectionContext',
@@ -39,16 +44,14 @@ const INTERNAL_RUNTIME_VALUE_EXPORTS = new Set([
   'isRef',
   'isShallowReactive',
   'isShallowRef',
-  'isVNode',
   'markNoSetData',
   'markRaw',
-  'mergeModels',
-  'mergeProps',
   'mountRuntimeInstance',
   'nextTick',
   'normalizeClass',
   'normalizeJsxIsland',
-  'normalizeStyle',
+  'normalizeSlots',
+  'normalizeVNode',
   'onActivated',
   'onAddToFavorites',
   'onAttached',
@@ -88,8 +91,6 @@ const INTERNAL_RUNTIME_VALUE_EXPORTS = new Set([
   'provide',
   'provideGlobal',
   'reactive',
-  'resolveDirective',
-  'resolveComponent',
   'readonly',
   'ref',
   'registerApp',
@@ -120,14 +121,9 @@ const INTERNAL_RUNTIME_VALUE_EXPORTS = new Set([
   'toRef',
   'toRefs',
   'toValue',
-  'transformOn',
   'touchReactive',
   'traverse',
   'triggerRef',
-  'unref',
-  'useAttrs',
-  'useCssModule',
-  'useCssVars',
   'useAsyncDerivation',
   'useAsyncPullDownRefresh',
   'useBindModel',
@@ -138,7 +134,6 @@ const INTERNAL_RUNTIME_VALUE_EXPORTS = new Set([
   'useIntersectionObserver',
   'useLayoutBridge',
   'useLayoutHosts',
-  'useModel',
   'useNativeInstance',
   'useNativePageRouter',
   'useNativeRouter',
@@ -149,16 +144,8 @@ const INTERNAL_RUNTIME_VALUE_EXPORTS = new Set([
   'useScrollOffset',
   'useSelectorFields',
   'useSelectorQuery',
-  'useSlots',
-  'useTemplateRef',
   'useUpdatePerformanceListener',
   'version',
-  'vModelCheckbox',
-  'vModelRadio',
-  'vModelSelect',
-  'vModelText',
-  'vShow',
-  'withDirectives',
   'waitForLayoutHost',
   'watch',
   'watchEffect',
@@ -166,159 +153,194 @@ const INTERNAL_RUNTIME_VALUE_EXPORTS = new Set([
   'watchSyncEffect',
 ])
 
-function ensureInternalRuntimeImport(program: t.Program, importedName: string, localName = importedName) {
-  const runtimeImportPath = resolveWevuInternalImportModuleId(importedName)
-  let targetImport = program.body.find(
-    node => t.isImportDeclaration(node) && node.source.value === runtimeImportPath,
-  ) as t.ImportDeclaration | undefined
+// JSX 动态岛的 setup 和渲染必须共享响应式依赖图，否则 Vue ref 的更新不会触发宿主 setData。
+const ISLAND_VUE_APIS = new Set([...MOVED_VUE_RUNTIME_APIS, ...WE_VU_JSX_VUE_APIS.reactivity, ...WE_VU_JSX_VUE_APIS.instance])
 
-  if (!targetImport) {
-    targetImport = t.importDeclaration([], t.stringLiteral(runtimeImportPath))
-    program.body.unshift(targetImport)
-  }
-
-  const hasSpecifier = targetImport.specifiers.some(
-    specifier =>
-      t.isImportSpecifier(specifier)
-      && t.isIdentifier(specifier.imported, { name: importedName })
-      && t.isIdentifier(specifier.local, { name: localName }),
-  )
-  if (!hasSpecifier) {
-    targetImport.specifiers.push(
-      t.importSpecifier(t.identifier(localName), t.identifier(importedName)),
-    )
-  }
-}
-
-function splitWevuNamedImportsToInternalRuntime(path: any, program: t.Program, state: TransformState) {
-  if (path.node.source.value !== WE_VU_MODULE_ID || path.node.importKind === 'type') {
+/** 只处理当前导入绑定的静态成员，保留同名参数、计算属性和 Vue 的其他出口。 */
+function moveNamespaceMembers(path: NodePath<t.ImportDeclaration>, specifier: t.ImportNamespaceSpecifier, program: t.Program, apis: Set<string>, namespaceModule = WE_VU_JSX_VUE_NAMESPACE) {
+  const binding = path.scope.getBinding(specifier.local.name)
+  if (!binding) {
     return
   }
-
-  const remaining = path.node.specifiers.filter((specifier: any) => {
-    if (!t.isImportSpecifier(specifier) || specifier.importKind === 'type' || !t.isIdentifier(specifier.imported) || !t.isIdentifier(specifier.local)) {
-      return true
+  const aliases = new Map<string, string>()
+  function runtimeMember(name: string) {
+    let alias = aliases.get(name)
+    if (!alias) {
+      alias = path.scope.generateUid(name)
+      aliases.set(name, alias)
+      ensureRuntimeImport(program, name, alias)
     }
-    const importedName = specifier.imported.name
-    if (!INTERNAL_RUNTIME_VALUE_EXPORTS.has(importedName)) {
-      return true
+    return t.identifier(alias)
+  }
+  let moved = 0
+  let namespace = false
+  for (const reference of binding.referencePaths) {
+    const member = reference.parentPath
+    if (!member || (!member.isMemberExpression() && !member.isOptionalMemberExpression()) || member.node.object !== reference.node) {
+      // 别名、传参和解构会读取未知成员，必须保留完整的命名空间身份。
+      namespace = true
+      continue
     }
-    ensureInternalRuntimeImport(program, importedName, specifier.local.name)
-    state.transformed = true
+    const { computed, property } = member.node
+    const name = computed && t.isStringLiteral(property) ? property.value : !computed && t.isIdentifier(property) ? property.name : undefined
+    if (!name) {
+      namespace = true
+      continue
+    }
+    if (!apis.has(name)) {
+      continue
+    }
+    member.replaceWith(t.inherits(runtimeMember(name), member.node))
+    moved++
+  }
+  if (namespace) {
+    path.node.source = t.stringLiteral(namespaceModule)
     return false
-  })
-
-  if (remaining.length === 0) {
-    path.remove()
-    return
   }
-
-  if (remaining.length !== path.node.specifiers.length) {
-    path.node.specifiers = remaining
+  if (aliases.size) {
+    return moved === binding.referencePaths.length
   }
 }
 
-export function createImportVisitors(program: t.Program, state: TransformState) {
-  return {
-    ImportDeclaration(path: any) {
-      if (path.node.source.value === '@vue/babel-helper-vue-transform-on') {
-        const defaultImport = path.node.specifiers.find((specifier: t.ImportSpecifier | t.ImportDefaultSpecifier | t.ImportNamespaceSpecifier) => (
-          t.isImportDefaultSpecifier(specifier)
-        ))
-        if (defaultImport) {
-          ensureRuntimeImport(program, 'transformOn', defaultImport.local.name)
-          state.transformed = true
-          path.remove()
-          return
-        }
+/**
+ * 组合函数与 JSX 入口共享运行时绑定，不运行组件、宏或类型擦除转换。
+ * @internal
+ */
+export function transformJsxDependencyImports(source: string, filename: string, sourceMap: boolean, namespaceModule: string): { code: string, map: (EncodedSourceMapLike & { version: 3 }) | null } | null {
+  if (!/['"]vue['"]/.test(source) || !source.includes('from')) {
+    return null
+  }
+  // JSX 文件由入口编译器处理；普通 TS 中的尖括号断言不能按 JSX 解析。
+  const ast = parse(source, { sourceType: 'module', plugins: ['typescript', 'decorators-legacy'] })
+  let changed = false
+  traverse(ast, {
+    ImportDeclaration(path) {
+      const { node } = path
+      if (node.source.value !== 'vue' || node.importKind === 'type' || !node.specifiers.length) {
+        return
       }
-
-      // 移除 defineComponent 的导入，同时记录本地别名
-      if (path.node.source.value === 'vue') {
-        const movedVueRuntimeAPIs = new Set([
-          'createTextVNode',
-          'createVNode',
-          'Fragment',
-          'isVNode',
-          'mergeProps',
-          'resolveComponent',
-          'resolveDirective',
-          'unref',
-          'useAttrs',
-          'useCssModule',
-          'useCssVars',
-          'useSlots',
-          'useModel',
-          'mergeModels',
-          'useTemplateRef',
-          'vModelCheckbox',
-          'vModelRadio',
-          'vModelSelect',
-          'vModelText',
-          'vShow',
-          'withDirectives',
-        ])
-
-        // 将 Vue SFC 编译产物中的部分 Vue runtime API 迁移到 wevu：
-        // - defineSlots() => useSlots()
-        // - defineModel() => useModel()/mergeModels()
-        // - CSS v-bind() => useCssVars()/unref()
-        // - useAttrs()/useSlots()（用户手动导入）
-        const movedSpecifiers: Array<{ importedName: string, localName: string }> = []
-
-        const remaining = path.node.specifiers.filter((specifier: t.ImportSpecifier | t.ImportDefaultSpecifier | t.ImportNamespaceSpecifier) => {
-          if (t.isImportSpecifier(specifier) && specifier.imported.type === 'Identifier' && specifier.imported.name === WE_VU_RUNTIME_APIS.defineComponent) {
-            state.defineComponentAliases.add(specifier.local.name)
-            state.transformed = true
-            return false
-          }
-
-          if (t.isImportSpecifier(specifier) && t.isIdentifier(specifier.imported)) {
-            const importedName = specifier.imported.name
-            if (movedVueRuntimeAPIs.has(importedName) && t.isIdentifier(specifier.local)) {
-              movedSpecifiers.push({ importedName, localName: specifier.local.name })
-              state.transformed = true
-              return false
-            }
-          }
+      node.specifiers = node.specifiers.filter((spec) => {
+        if (t.isImportNamespaceSpecifier(spec)) {
+          const remove = moveNamespaceMembers(path, spec, ast.program, ISLAND_VUE_APIS, namespaceModule)
+          changed ||= remove !== undefined
+          return !remove
+        }
+        if (!t.isImportSpecifier(spec) || spec.importKind === 'type') {
           return true
-        })
-
-        if (movedSpecifiers.length) {
-          for (const { importedName, localName } of movedSpecifiers) {
-            ensureRuntimeImport(program, importedName, localName)
-          }
         }
-
-        if (remaining.length === 0) {
-          path.remove()
-          return
+        const name = t.isIdentifier(spec.imported) ? spec.imported.name : spec.imported.value
+        if (!ISLAND_VUE_APIS.has(name)) {
+          return true
         }
-        path.node.specifiers = remaining
+        ensureRuntimeImport(ast.program, name, spec.local.name)
+        changed = true
+        return false
+      })
+      if (!node.specifiers.length) {
+        path.remove()
       }
+    },
+    ExportNamedDeclaration(path) {
+      const { node } = path
+      if (node.source?.value !== 'vue' || node.exportKind === 'type' || !node.specifiers.length) {
+        return
+      }
+      if (node.specifiers.some(spec => t.isExportNamespaceSpecifier(spec))) {
+        node.source = t.stringLiteral(namespaceModule)
+        changed = true
+        return
+      }
+      node.specifiers = node.specifiers.filter((spec) => {
+        if (!t.isExportSpecifier(spec) || spec.exportKind === 'type') {
+          return true
+        }
+        const name = t.isIdentifier(spec.local) ? spec.local.name : spec.local.value
+        if (!ISLAND_VUE_APIS.has(name)) {
+          return true
+        }
+        const id = resolveWevuInternalImportModuleId(name)
+        path.insertAfter(t.exportNamedDeclaration(null, [spec], t.stringLiteral(id)))
+        changed = true
+        return false
+      })
+      if (!node.specifiers.length) {
+        path.remove()
+      }
+    },
+    ExportAllDeclaration({ node }) {
+      if (node.source.value === 'vue' && node.exportKind !== 'type') {
+        node.source = t.stringLiteral(namespaceModule)
+        changed = true
+      }
+    },
+  })
+  if (!changed) {
+    return null
+  }
+  const { code, map } = generate(ast, { sourceMaps: sourceMap, sourceFileName: filename, retainLines: true }, source)
+  return { code, map: isEncodedSourceMapLike(map) ? map : null }
+}
 
-      // 剔除 type-only 导入
-      if (path.node.importKind === 'type') {
+export function createImportVisitors(program: t.Program, state: TransformState, jsxIslands = false) {
+  // 单独导出的子组件没有页面清单。上游可能从 vue 或 wevu 导入 createVNode，
+  // 两种写法都会落到同一 Wevu 渲染器，不能按导入顺序决定 ref 的归属。
+  const rendersJsx = jsxIslands || program.body.some(node =>
+    t.isImportDeclaration(node) && node.importKind !== 'type'
+    && (node.source.value === 'vue' || node.source.value === WE_VU_MODULE_ID)
+    && node.specifiers.some(specifier => t.isImportSpecifier(specifier)
+      && specifier.importKind !== 'type' && t.isIdentifier(specifier.imported, { name: 'createVNode' })),
+  )
+  const vueAPIs = rendersJsx ? ISLAND_VUE_APIS : MOVED_VUE_RUNTIME_APIS
+  return {
+    ImportDeclaration(path: NodePath<t.ImportDeclaration>) {
+      const { node } = path
+      if (node.importKind === 'type') {
         state.transformed = true
         path.remove()
         return
       }
-      const kept = path.node.specifiers.filter((specifier: any) => {
-        if ('importKind' in specifier && specifier.importKind === 'type') {
+
+      const source = node.source.value
+      const runtimeAPIs = source === 'vue'
+        ? vueAPIs
+        : source === WE_VU_MODULE_ID ? INTERNAL_RUNTIME_VALUE_EXPORTS : undefined
+
+      const remaining = node.specifiers.filter((specifier) => {
+        if (rendersJsx && source === 'vue' && t.isImportNamespaceSpecifier(specifier)) {
+          const remove = moveNamespaceMembers(path, specifier, program, vueAPIs)
+          state.transformed ||= remove !== undefined
+          return !remove
+        }
+        if (!t.isImportSpecifier(specifier)) {
+          return true
+        }
+        if (specifier.importKind === 'type') {
           state.transformed = true
           return false
         }
-        return true
-      })
-      if (kept.length !== path.node.specifiers.length) {
-        if (kept.length === 0) {
-          path.remove()
-          return
+        if (!runtimeAPIs) {
+          return true
         }
-        path.node.specifiers = kept
-      }
+        const name = t.isIdentifier(specifier.imported) ? specifier.imported.name : specifier.imported.value
+        if (source === 'vue' && name === WE_VU_RUNTIME_APIS.defineComponent) {
+          state.defineComponentAliases.add(specifier.local.name)
+        }
+        else if (runtimeAPIs.has(name)) {
+          ensureRuntimeImport(program, name, specifier.local.name)
+        }
+        else {
+          return true
+        }
+        state.transformed = true
+        return false
+      })
 
-      splitWevuNamedImportsToInternalRuntime(path, program, state)
+      if (!remaining.length && (runtimeAPIs || node.specifiers.length)) {
+        path.remove()
+      }
+      else if (remaining.length !== node.specifiers.length) {
+        node.specifiers = remaining
+      }
     },
   }
 }

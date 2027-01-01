@@ -113,6 +113,7 @@ export { createJsonMerger, mergeJsonWithStrategy } from './plugins/vue/transform
 export { generateScopedId } from './plugins/vue/transform/scopedId'
 export { transformScript, transformScript as transformSfcScript } from './plugins/vue/transform/script'
 export type { TransformResult, TransformScriptOptions } from './plugins/vue/transform/script'
+export { transformJsxDependencyImports } from './plugins/vue/transform/transformScript/imports'
 
 export {
   collectTargetOptionsObjectsFromCode,

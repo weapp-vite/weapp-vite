@@ -1,3 +1,4 @@
+import type { File, Statement } from '@weapp-vite/ast/babelTypes'
 import type { EncodedSourceMapLike } from '../../../../utils/sourcemap'
 import { createHash } from 'node:crypto'
 import { collectKeptStatementPaths } from './analyze'
@@ -28,21 +29,7 @@ interface ScriptSetupSourceMapOptions {
 
 type JsonMacroExtractionResultWithMap = JsonMacroExtractionResult & {
   map?: EncodedSourceMapLike
-}
-
-function withSourceMap(
-  result: JsonMacroExtractionResult,
-  rewrite: { map?: EncodedSourceMapLike },
-): JsonMacroExtractionResultWithMap {
-  if (!('map' in rewrite)) {
-    return result
-  }
-  return {
-    ...result,
-    get map() {
-      return rewrite.map
-    },
-  }
+  statements?: Statement[]
 }
 
 async function evaluateJsonMacroConfig(
@@ -87,14 +74,13 @@ async function extractJsonMacroFromScriptSetupInternal(
   lang?: string,
   options?: JsonMacroExtractionOptions,
   sourceMap?: ScriptSetupSourceMapOptions,
+  parsed?: File,
 ): Promise<JsonMacroExtractionResultWithMap> {
   if (!mayContainJsonMacro(content)) {
     return { stripped: content }
   }
 
-  const ast = parseScriptSetupAst(content, filename)
-  const { macroNames, macroStatements } = collectMacroCallPaths(ast, filename)
-  assertSingleMacro(macroNames, filename)
+  const ast = parsed ?? parseScriptSetupAst(content, filename)
 
   const rewrite = stripScriptSetupMacroStatements(
     content,
@@ -102,34 +88,39 @@ async function extractJsonMacroFromScriptSetupInternal(
     filename,
     sourceMap,
   )
-  const { stripped, macroStatementSources } = rewrite
-  if (macroNames.size === 0) {
-    return withSourceMap({ stripped }, rewrite)
+  if (!rewrite.calls.size) {
+    return { stripped: content }
   }
-
-  const macroHash = createHash('sha256')
-    .update(macroStatementSources.join('\n'))
+  const result: JsonMacroExtractionResultWithMap = {
+    get stripped() { return rewrite.stripped },
+  }
+  if (sourceMap) {
+    Object.defineProperty(result, 'map', { enumerable: true, get: () => rewrite.map })
+  }
+  if (parsed) {
+    result.statements = rewrite.statements
+  }
+  result.macroHash = createHash('sha256')
+    .update(rewrite.macroStatementSources.join('\n'))
     .digest('hex')
     .slice(0, 12)
 
-  const staticConfig = resolveStaticJsonMacroConfig(macroStatements, options)
+  const staticConfig = resolveStaticJsonMacroConfig(rewrite.calls, options)
   if (staticConfig) {
-    return withSourceMap({
-      stripped,
-      config: Object.keys(staticConfig).length ? staticConfig : undefined,
-      macroHash,
-      dependencies: [],
-      ...(options?.merge ? {} : { isStatic: true as const }),
-    }, rewrite)
+    result.config = Object.keys(staticConfig).length ? staticConfig : undefined
+    result.dependencies = []
+    if (!options?.merge) {
+      result.isStatic = true
+    }
+    return result
   }
 
-  const result = await evaluateJsonMacroConfig(content, filename, lang, options)
-  return withSourceMap(
-    result
-      ? { stripped, config: result.config, macroHash, dependencies: result.dependencies }
-      : { stripped, macroHash },
-    rewrite,
-  )
+  const evaluated = await evaluateJsonMacroConfig(content, filename, lang, options)
+  if (evaluated) {
+    result.config = evaluated.config
+    result.dependencies = evaluated.dependencies
+  }
+  return result
 }
 
 /**
@@ -151,8 +142,9 @@ export async function extractJsonMacroFromScriptSetupWithSourceMap(
   lang: string | undefined,
   options: JsonMacroExtractionOptions | undefined,
   sourceMap: ScriptSetupSourceMapOptions | undefined,
+  parsed?: File,
 ) {
-  return await extractJsonMacroFromScriptSetupInternal(content, filename, lang, options, sourceMap)
+  return await extractJsonMacroFromScriptSetupInternal(content, filename, lang, options, sourceMap, parsed)
 }
 
 export { stripJsonMacroCallsFromCode }

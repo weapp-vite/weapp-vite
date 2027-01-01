@@ -80,6 +80,22 @@ it.each([
   expect(generateMap).not.toHaveBeenCalled()
 })
 
+it('checks imports and unsupported exports introduced by providers after the original patch', async () => {
+  const patch = { type: 'Patch' as const, code: 'globalThis.value = 1;', filename: 'update.js' }
+  const imports = { filename: patch.filename, resolveImport: (id: string) => `./${id}.js` }
+  const transformed = await prepareHmrPatch(patch, [{
+    transformJavaScript: ({ code }) => ({ code: `import "init";\n${code}` }),
+  }], imports, false)
+  const loaded: string[] = []
+  const runtime = { value: 0, require: (id: string) => loaded.push(id) }
+  runInNewContext(bundleHmrCode([transformed]), runtime)
+  expect(loaded).toEqual(['./init.js'])
+  expect(runtime.value).toBe(1)
+  await expect(prepareHmrPatch(patch, [{
+    transformJavaScript: () => ({ code: 'export default 1;' }),
+  }], imports, false)).rejects.toThrow('register exports through the runtime')
+})
+
 it('maps rewritten external imports back to their original payload position', async () => {
   const code = 'import "setup";\nglobalThis.value = 3;'
   const prepared = await prepareHmrPatch({ type: 'Patch', code, filename: 'update.js' }, [], {

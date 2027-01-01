@@ -1,5 +1,5 @@
 import type { MutationKind, MutationOp } from './reactive/mutation'
-import { batch, track, trigger } from './core'
+import { batch, captureSetupBinding, track, trigger } from './core'
 import { mutationRecorders } from './reactive/mutation'
 import {
   adoptReactiveRoot,
@@ -34,6 +34,34 @@ export function getReactiveVersion(target: object) {
   return getRawVersion(raw)
 }
 
+/** 持有的深层代理可能跳过重新读取父级；写入时沿迁移过的旧根找到当前树。 */
+function mutationRoot(target: object) {
+  const initial = rawRootMap.get(target) ?? target
+  let root = initial
+  for (let i = 0; i < 2000; i++) {
+    const next = rawRootMap.get(root)
+    if (!next || next === root) {
+      break
+    }
+    root = next
+  }
+  if (root !== initial) {
+    rawRootMap.set(target, root)
+  }
+  return root
+}
+
+function notifyMutation(target: object) {
+  trigger(target, VERSION_KEY)
+  bumpRawVersion(target)
+  bumpAncestorVersions(target)
+  const root = mutationRoot(target)
+  if (root !== target) {
+    trigger(root, VERSION_KEY)
+    bumpRawVersion(root)
+  }
+}
+
 function emitMutation(target: object, key: PropertyKey, op: MutationOp) {
   if (!mutationRecorders.size) {
     return
@@ -44,7 +72,7 @@ function emitMutation(target: object, key: PropertyKey, op: MutationOp) {
   if (key.startsWith('__r_')) {
     return
   }
-  const root = rawRootMap.get(target) ?? target
+  const root = mutationRoot(target)
   const isArray = Array.isArray(target)
   const kind: MutationKind = isArray && (key === 'length' || isArrayIndexKey(key)) ? 'array' : 'property'
 
@@ -102,6 +130,17 @@ function emitMutation(target: object, key: PropertyKey, op: MutationOp) {
   }
 }
 
+function linkChild(target: object, key: PropertyKey, child: object) {
+  adoptReactiveRoot(child, target)
+  recordParentLink(child, target, key)
+  if (mutationRecorders.size && typeof key === 'string' && !rawMultiParentSet.has(child)) {
+    const path = rawPathMap.get(target)
+    if (path != null) {
+      rawPathMap.set(child, path ? `${path}.${key}` : key)
+    }
+  }
+}
+
 const mutableHandlers: ProxyHandler<any> = {
   get(target, key, receiver) {
     if (key === ReactiveFlags.IS_REACTIVE) {
@@ -119,15 +158,9 @@ const mutableHandlers: ProxyHandler<any> = {
       }
       // 确保子对象的根引用与当前目标一致，便于版本号级联
       const childRaw = ((res as any)?.[ReactiveFlags.RAW] ?? res) as object
-      adoptReactiveRoot(childRaw, target)
-      recordParentLink(childRaw, target, key)
-      const parentPath = rawPathMap.get(target)
-      if (mutationRecorders.size && typeof key === 'string' && parentPath != null && !rawMultiParentSet.has(childRaw)) {
-        const nextPath = parentPath ? `${parentPath}.${key}` : key
-        rawPathMap.set(childRaw, nextPath)
-      }
+      linkChild(target, key, childRaw)
       // eslint-disable-next-line ts/no-use-before-define -- 避免递归调用的顺序警告
-      return reactive(res)
+      return reactiveProxy(res)
     }
     return res
   },
@@ -148,14 +181,7 @@ const mutableHandlers: ProxyHandler<any> = {
         removeParentLink(oldRaw, target, key)
       }
       if (isObject(rawValue) && !(rawValue as any)[ReactiveFlags.SKIP]) {
-        const childRaw = rawValue as object
-        adoptReactiveRoot(childRaw, target)
-        recordParentLink(childRaw, target, key)
-        const parentPath = rawPathMap.get(target)
-        if (mutationRecorders.size && typeof key === 'string' && parentPath != null && !rawMultiParentSet.has(childRaw)) {
-          const nextPath = parentPath ? `${parentPath}.${key}` : key
-          rawPathMap.set(childRaw, nextPath)
-        }
+        linkChild(target, key, rawValue)
       }
       batch(() => {
         trigger(target, key)
@@ -163,14 +189,7 @@ const mutableHandlers: ProxyHandler<any> = {
           trigger(target, 'length')
         }
         // 任意写操作都提升通用版本号
-        trigger(target, VERSION_KEY)
-        bumpRawVersion(target)
-        bumpAncestorVersions(target)
-        const root = rawRootMap.get(target)
-        if (root && root !== target) {
-          trigger(root, VERSION_KEY)
-          bumpRawVersion(root)
-        }
+        notifyMutation(target)
         if (!hadKey) {
           trigger(target, Symbol.iterator)
         }
@@ -191,14 +210,7 @@ const mutableHandlers: ProxyHandler<any> = {
       batch(() => {
         trigger(target, key)
         // 删除同样提升通用版本号
-        trigger(target, VERSION_KEY)
-        bumpRawVersion(target)
-        bumpAncestorVersions(target)
-        const root = rawRootMap.get(target)
-        if (root && root !== target) {
-          trigger(root, VERSION_KEY)
-          bumpRawVersion(root)
-        }
+        notifyMutation(target)
         trigger(target, Symbol.iterator)
       })
       emitMutation(target, key, 'delete')
@@ -213,7 +225,7 @@ const mutableHandlers: ProxyHandler<any> = {
   },
 }
 
-export function reactive<T extends object>(target: T): T {
+function reactiveProxy<T extends object>(target: T): T {
   if (!isObject(target)) {
     return target
   }
@@ -240,12 +252,17 @@ export function reactive<T extends object>(target: T): T {
   return proxy
 }
 
+export function reactive<T extends object>(target: T): T {
+  const proxy = reactiveProxy(target)
+  return proxy === target ? target : captureSetupBinding(proxy)
+}
+
 export function isReactive(value: unknown): boolean {
   return Boolean(value && (value as any)[ReactiveFlags.IS_REACTIVE])
 }
 
 export function convertToReactive<T>(value: T): T {
-  return isObject(value) ? reactive(value as any) : value
+  return isObject(value) ? reactiveProxy(value as any) : value
 }
 
 // ============================================================================

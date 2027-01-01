@@ -2,6 +2,7 @@ import type { Expression, ObjectExpression } from '@weapp-vite/ast/babelTypes'
 import type { JsxCompileContext } from './types'
 import { getObjectPropertyByKey, unwrapTypeScriptExpression } from '@weapp-vite/ast'
 import * as t from '@weapp-vite/ast/babelTypes'
+import { unwrapTypeLikeExpression } from '../../vue/transform/scriptComponent'
 
 const REF_FACTORIES = new Set(['ref', 'shallowRef', 'computed', 'customRef', 'toRef', 'useModel', 'useTemplateRef'])
 const REF_OBJECT_FACTORIES = new Set(['toRefs', 'storeToRefs'])
@@ -11,28 +12,64 @@ export function resolveSetupFunction(component: ObjectExpression) {
   if (t.isObjectMethod(setup)) {
     return setup
   }
-  if (t.isObjectProperty(setup) && (t.isFunctionExpression(setup.value) || t.isArrowFunctionExpression(setup.value))) {
-    return setup.value
+  if (t.isObjectProperty(setup) && t.isExpression(setup.value)) {
+    const value = unwrapTypeLikeExpression(setup.value)
+    if (t.isFunctionExpression(value) || t.isArrowFunctionExpression(value)) {
+      return value
+    }
   }
   return undefined
 }
 
-export function collectSetupRefBindings(component: ObjectExpression, context: JsxCompileContext) {
-  const setup = resolveSetupFunction(component)
-  const refs = new Set<string>()
-  if (!setup || !t.isBlockStatement(setup.body)) {
-    return refs
+export function functionReturn(body: t.BlockStatement | Expression) {
+  if (!t.isBlockStatement(body)) {
+    return { value: unwrapTypeLikeExpression(body) }
   }
-  const declarations = setup.body.body.flatMap(statement => t.isVariableDeclaration(statement) ? statement.declarations : [])
-  const stableDeclarations = new Set(setup.body.body.flatMap(statement => t.isVariableDeclaration(statement) && statement.kind === 'const' ? statement.declarations : []))
-  const locals = new Set(declarations.flatMap(declaration => Object.keys(t.getBindingIdentifiers(declaration.id))))
-  for (const statement of setup.body.body) {
-    if (t.isFunctionDeclaration(statement) && statement.id) {
-      locals.add(statement.id.name)
+  for (const statement of body.body) {
+    if (t.isReturnStatement(statement) && statement.argument) {
+      return { value: unwrapTypeLikeExpression(statement.argument), statement }
     }
   }
+}
+
+/** 分析和剥离必须选中同一个 setup 返回值，包括简写箭头与 TS 包装。 */
+export function resolveSetupRender(component: ObjectExpression) {
+  const setup = resolveSetupFunction(component)
+  if (!setup) {
+    return
+  }
+  const returned = functionReturn(setup.body)
+  const closure = returned?.value
+  if (!t.isArrowFunctionExpression(closure) && !t.isFunctionExpression(closure)) {
+    return
+  }
+  const expression = functionReturn(closure.body)?.value
+  if (expression) {
+    return { setup, statement: returned?.statement, expression }
+  }
+}
+
+type SetupFunction = t.ObjectMethod | t.ArrowFunctionExpression | t.FunctionExpression
+
+export function collectSetupLocals(setup: SetupFunction) {
+  const locals = new Set<string>()
   for (const parameter of setup.params) {
     Object.keys(t.getBindingIdentifiers(parameter)).forEach(name => locals.add(name))
+  }
+  if (t.isBlockStatement(setup.body)) {
+    for (const statement of setup.body.body) {
+      if (t.isVariableDeclaration(statement) || t.isFunctionDeclaration(statement) || t.isClassDeclaration(statement)) {
+        Object.keys(t.getOuterBindingIdentifiers(statement)).forEach(name => locals.add(name))
+      }
+    }
+  }
+  return locals
+}
+
+export function collectSetupRefBindings(setup: SetupFunction, context: JsxCompileContext, locals: ReadonlySet<string>) {
+  const refs = new Set<string>()
+  if (!t.isBlockStatement(setup.body)) {
+    return refs
   }
   function importedApi(expression: Expression) {
     if (t.isIdentifier(expression) && !locals.has(expression.name)) {
@@ -60,9 +97,10 @@ export function collectSetupRefBindings(component: ObjectExpression, context: Js
     const first = value.arguments[0]
     return (api === 'readonly' || api === 'shallowReadonly') && t.isExpression(first) && isRef(first)
   }
+  // 只有不可重新绑定的局部变量，才能静态保证其始终遵守 ref 解包契约。
+  const declarations = setup.body.body.flatMap(statement => t.isVariableDeclaration(statement) && statement.kind === 'const' ? statement.declarations : [])
   for (const declaration of declarations) {
-    // 只有不可重新绑定的局部变量，才能静态保证其始终遵守 ref 解包契约。
-    if (!declaration.init || !stableDeclarations.has(declaration)) {
+    if (!declaration.init) {
       continue
     }
     if (t.isIdentifier(declaration.id) && isRef(declaration.init)) {

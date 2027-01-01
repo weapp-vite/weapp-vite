@@ -9,6 +9,8 @@ export interface WeappIntrinsicElementBaseAttributes {
   hidden?: boolean
   key?: string | number
   onTap?: WeappIntrinsicEventHandler
+  onTapCapture?: WeappIntrinsicEventHandler
+  onClickCapture?: WeappIntrinsicEventHandler
   catchTap?: WeappIntrinsicEventHandler
   captureBindTap?: WeappIntrinsicEventHandler
   captureCatchTap?: WeappIntrinsicEventHandler

@@ -9,12 +9,14 @@ import { removeExtensionDeep } from '@weapp-core/shared'
 import path from 'pathe'
 import { getMiniProgramTemplatePlatform } from 'wevu/compiler'
 import logger from '../../../logger'
+import { isLogicalEntrySource, normalizeSourceId } from '../../../moduleGraph/traversal'
 import { resolveHmrRuntimeDecision } from '../../../runtime/hmrRuntime'
 import { getHmrRuntimeSession } from '../../../runtime/hmrRuntimeSession'
 import { createCachedEntryResolveOptions, resolveEntryPath } from '../../../utils/entryResolve'
 import { toPosixPath } from '../../../utils/path'
 import { isSkippableResolvedId, normalizeFsResolvedId } from '../../../utils/resolvedId'
 import { usingComponentFromResolvedFile } from '../../../utils/usingComponentFrom'
+import { transformUniAppCompatibilitySource } from '../../uniApp'
 import { readCompilerInputSync } from '../../utils/sourceSnapshot'
 import { createSfcResolveSrcOptions } from '../../utils/vueSfc'
 import { createCompilerAppShellSignature, toCompilerAppShell } from './appShell'
@@ -23,7 +25,8 @@ import { resolveClassStyleWxsLocationForBase } from './classStyle'
 import { createComponentEntryRegistration } from './componentEntryRegistration'
 import { componentResolutionDependencies } from './componentResolutionDependencies'
 import { createCompilerPageLayoutPlanSignature, toCompilerPageLayoutPlan } from './pageLayout'
-import { createUsingComponentPathResolver } from './usingComponentResolver'
+import { isVueLikeFile } from './shared'
+import { createUsingComponentPathResolver, resolveCompilerModule } from './usingComponentResolver'
 import { isAutoSetDataPickEnabledWithPreset, isWevuMinifyEnabled, resolveWevuDefaultsWithPreset } from './wevuPreset'
 
 export type CompileVueFileResolvedOptions = CompileVueFileOptions
@@ -44,7 +47,7 @@ interface CompileOptionsContext {
 type AutoImportComponentSourceType = 'wevu-sfc' | 'native'
 
 function hasVueExtension(id: string | undefined) {
-  return Boolean(id?.endsWith('.vue'))
+  return Boolean(id && isVueLikeFile(id))
 }
 
 export function getCompileVueFileOptionsCacheKey(
@@ -151,6 +154,7 @@ function buildCompileVueFileOptions(
   configService: NonNullable<CompilerContext['configService']>,
   state: CompileOptionsContext,
   delegatesComponentRegistration: boolean,
+  componentEntry: boolean,
   pageLayout: CompilerPageLayoutPlan | undefined,
   appShell: CompilerAppShell | undefined,
 ): CompileVueFileResolvedOptions {
@@ -210,7 +214,7 @@ function buildCompileVueFileOptions(
     classStyleRuntime: classStyleRuntimeConfig,
     classStyleRuntimeWarned: state.classStyleRuntimeWarned,
   })
-  const relativeBase = configService.relativeOutputPath(vuePath.slice(0, -4))
+  const relativeBase = configService.relativeOutputPath(importerBaseName)
   const resolvedWxsExtension = templatePlatformOptions.wxsExtension
   let classStyleWxsSrc: string | undefined
   if (resolvedWxsExtension && relativeBase) {
@@ -420,7 +424,19 @@ function buildCompileVueFileOptions(
       mergeStrategy: jsonConfig?.mergeStrategy,
     },
     sfcSrc: createSfcResolveSrcOptions(pluginCtx, configService),
-    jsx: { readFile: (filename: string) => readCompilerInputSync(configService, filename) },
+    jsx: {
+      componentEntry,
+      readFile: (filename: string) => transformUniAppCompatibilitySource(configService, readCompilerInputSync(configService, filename), filename),
+      resolveId: typeof pluginCtx.resolve === 'function'
+        ? async (source: string, importer: string) => {
+          if (source.includes('?') || source === 'vue' || source === 'wevu') {
+            return undefined
+          }
+          const id = await resolveCompilerModule(pluginCtx, configService, source, importer)
+          return id && path.isAbsolute(id) && !id.includes('/node_modules/') ? id : undefined
+        }
+        : undefined,
+    },
     wevuDefaults,
     minify: wevuMinify,
     sourceMap,
@@ -461,10 +477,19 @@ export function createCompileVueFileOptions(
     pageLayoutSignature,
     appShellSignature,
   )
+  // 同一 TSX 可能先被当作工具导入，稍后才通过 usingComponents 获得入口身份。
+  const sourceId = delegatesComponentRegistration && /\.[jt]sx$/.test(vuePath) ? normalizeSourceId(vuePath) : undefined
+  const hmr = ctx.runtimeState?.build?.hmr
+  const relativeBase = sourceId && configService.relativeOutputPath(removeExtensionDeep(vuePath))
+  const componentEntry = !sourceId
+    || hmr?.resolvedEntryMap?.has(sourceId)
+    || ctx.runtimeState?.lib?.entries?.has(sourceId)
+    || Boolean(relativeBase && hmr?.externalComponentEntryMap?.get(toPosixPath(relativeBase)) === sourceId)
+    || isLogicalEntrySource(sourceId, pluginCtx.getModuleInfo?.(vuePath)?.importers)
   const cached = state.compileOptionsCache?.get(cacheKey)
   // dev hook context 的外壳可能被复用，但内部 plugin driver 会在每轮重建后释放。
   // 其中的 resolve/emitFile 回调必须绑定当前 transform，不能跨 HMR 缓存。
-  if (!configService.isDev && cached && compileOptionsOwners.get(cached) === pluginCtx) {
+  if (!configService.isDev && cached && cached.jsx?.componentEntry === componentEntry && compileOptionsOwners.get(cached) === pluginCtx) {
     return cached
   }
 
@@ -477,6 +502,7 @@ export function createCompileVueFileOptions(
     configService,
     state,
     delegatesComponentRegistration,
+    componentEntry,
     pageLayout,
     appShell,
   )

@@ -1,12 +1,13 @@
 import type { MiniProgramBaseResult, NavigateToMiniProgramOptions } from '../polyfill/types'
 import { getNativeComponentDescriptor } from '../../shared/nativeComponents'
+import { createHostElement, ensureOpenShadowRoot, readHostAttribute, resolveHostElementBase } from '../hostElement'
 import { navigateBack, navigateTo, redirectTo, reLaunch, switchTab } from '../polyfill/routeRuntime'
 import { exitMiniProgram, navigateToMiniProgram } from '../polyfill/runtimeDataApi'
 import { emitRuntimeWarning } from '../warning'
 import { dispatchMiniProgramEvent, readBooleanAttribute, resolveContainingShadowRoot } from './helpers'
 import { ensureNativeComponentStyle } from './style'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 type NavigatorOpenType = 'navigate' | 'redirect' | 'switchtab' | 'relaunch' | 'navigateback' | 'exit'
 
@@ -176,15 +177,15 @@ export class WeappNavigator extends BaseElement {
     if (this.#anchor || typeof document === 'undefined') {
       return
     }
-    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
+    const root = ensureOpenShadowRoot(this)
+    const style = createHostElement('style')
     style.textContent = `
       :host { -webkit-tap-highlight-color: transparent; }
       :host(.navigator-hover) { opacity: 0.7; }
       a { display: block; width: 100%; height: 100%; color: inherit; text-decoration: none; outline: none; }
     `
-    const anchor = document.createElement('a')
-    anchor.append(document.createElement('slot'))
+    const anchor = createHostElement('a')
+    anchor.append(createHostElement('slot'))
     root.append(style, anchor)
     this.#anchor = anchor
   }
@@ -193,7 +194,7 @@ export class WeappNavigator extends BaseElement {
     if (!this.#anchor) {
       return
     }
-    const url = this.getAttribute('url') ?? ''
+    const url = readHostAttribute(this, 'url', '')
     this.#anchor.href = url || '#'
     this.#anchor.setAttribute('aria-label', this.getAttribute('aria-label') ?? this.textContent.trim())
   }
@@ -214,7 +215,7 @@ export class WeappNavigator extends BaseElement {
 
   #handleClick = (event: MouseEvent) => {
     event.preventDefault()
-    const target = this.getAttribute('target') ?? 'self'
+    const target = readHostAttribute(this, 'target', 'self')
     const shortLink = this.getAttribute('short-link')
     if (target.toLowerCase() === 'miniprogram' && shortLink && !this.getAttribute('app-id')) {
       emitRuntimeWarning('[@weapp-vite/web] navigator short-link 暂无浏览器等价实现，请同时提供 app-id', {
@@ -227,12 +228,12 @@ export class WeappNavigator extends BaseElement {
       ? version
       : undefined
     void executeNavigatorRequest({
-      url: this.getAttribute('url') ?? '',
-      openType: this.getAttribute('open-type') ?? 'navigate',
+      url: readHostAttribute(this, 'url', ''),
+      openType: readHostAttribute(this, 'open-type', 'navigate'),
       delta: Math.max(1, parseNumber(this.getAttribute('delta'), 1)),
       target,
-      appId: this.getAttribute('app-id') ?? undefined,
-      path: this.getAttribute('path') ?? undefined,
+      appId: readHostAttribute(this, 'app-id'),
+      path: readHostAttribute(this, 'path'),
       extraData: resolveNavigatorExtraData(this.extraData, this.getAttribute('extra-data')),
       envVersion,
       success: result => dispatchMiniProgramEvent(this, 'success', result),

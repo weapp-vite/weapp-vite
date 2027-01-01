@@ -1,4 +1,5 @@
-export { vShow, withKeys, withModifiers } from './directives'
+export { withKeys, withModifiers } from '../runtime/emit'
+export { vShow } from './directives'
 export { withNativeDom } from './registration'
 export type { NativeComponentConfig } from './registration'
 export * from '@vue/runtime-core'

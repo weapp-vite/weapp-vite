@@ -49,14 +49,44 @@ export function unwrapTsExpression(exp: Expression): Expression {
 
 export { getObjectPropertyByKey, resolveRenderableExpression, toStaticObjectKey }
 
+/** 普通点路径无需重新打印、解析和分析作用域。插槽和 setup ref 仍走原有改写。 */
+function directPath(node: Expression, context?: JsxCompileContext): string | undefined {
+  if (node.leadingComments || node.innerComments || node.trailingComments) {
+    return
+  }
+  if (t.isIdentifier(node)) {
+    return node.name === '$slots' ? undefined : node.name
+  }
+  if (!t.isMemberExpression(node) || node.computed || !t.isIdentifier(node.property) || node.property.name === '$slots'
+    || node.property.leadingComments || node.property.trailingComments) {
+    return
+  }
+  const object = node.object
+  if (t.isThisExpression(object)) {
+    return object.leadingComments || object.trailingComments ? undefined : node.property.name
+  }
+  if (!t.isIdentifier(object) || object.name === '$slots' || object.leadingComments || object.trailingComments
+    || (node.property.name === 'value' && context?.setupRefBindings?.has(object.name))) {
+    return
+  }
+  return `${object.name}.${node.property.name}`
+}
+
 export function normalizeInterpolationExpression(exp: Expression, context?: JsxCompileContext) {
   const cached = context?.interpolationCache.get(exp)
   if (cached != null) {
     return cached
   }
-  let source = printExpression(unwrapTsExpression(exp))
+  const unwrapped = unwrapTsExpression(exp)
+  const direct = directPath(unwrapped, context)
+  if (direct !== undefined) {
+    context?.interpolationCache.set(exp, direct)
+    return direct
+  }
+
+  let source: string
   if (context?.setupRefBindings?.size) {
-    const expression = t.cloneNode(unwrapTsExpression(exp), true)
+    const expression = t.cloneNode(unwrapped, true)
     const file = t.file(t.program([t.expressionStatement(expression)]))
     traverse(file, {
       'MemberExpression|OptionalMemberExpression': {
@@ -82,6 +112,9 @@ export function normalizeInterpolationExpression(exp: Expression, context?: JsxC
     })
     const statement = file.program.body[0] as t.ExpressionStatement
     source = printExpression(statement.expression)
+  }
+  else {
+    source = printExpression(unwrapped)
   }
   let normalized = normalizeWxmlExpression(source)
   if (context && shouldFallbackToRuntimeBinding(source)) {

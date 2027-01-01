@@ -39,6 +39,8 @@ export function createLoadHook(state: CorePluginState) {
   const { configService } = ctx
   const astEngine = resolveAstEngine(configService.weappViteConfig)
   const pathExistsTtlMs = getPathExistsTtlMs(configService)
+  // 选项只封装查询函数，不保存查询结果；TTL 仍在每次 exists 时读取。
+  const entryResolveOptions = createCachedEntryResolveOptions(configService, { kind: 'default' })
   const weapiResolution = { checked: false, available: false }
   const injectRequestGlobalsOptions = resolveRequestRuntimeOptions({
     appPrelude: configService.weappViteConfig?.appPrelude,
@@ -183,7 +185,6 @@ export function createLoadHook(state: CorePluginState) {
       }
 
       const sourceId = normalizeFsResolvedId(id)
-      const injectOptions = resolveInjectWeapiOptions(configService)
       const libEntry = configService.weappLibConfig?.enabled
         ? ctx.runtimeState.lib.entries.get(sourceId)
         : undefined
@@ -209,7 +210,6 @@ export function createLoadHook(state: CorePluginState) {
         hasPhysicalDeclaration,
         isRootBasename,
       } = resolveLoadEntryIdentity(state, sourceId)
-      const entryResolveOptions = createCachedEntryResolveOptions(configService, { kind: 'default' })
       const resolvedEntrySource = !hasPhysicalDeclaration && declaredEntry
         ? await resolveEntryPath(removeExtensionDeep(sourceId), {
             ...entryResolveOptions,
@@ -247,6 +247,7 @@ export function createLoadHook(state: CorePluginState) {
         ? !state.hmrRootInputIds || (physicalSourceId !== undefined && state.hmrRootInputIds.has(physicalSourceId))
         : !appSource || normalizeSourceId(appSource) === physicalSourceId)
       if (isRootSource) {
+        const injectOptions = resolveInjectWeapiOptions(configService)
         // @ts-ignore Rolldown 的 PluginContext 类型不完整
         const result = await loadProfiledEntry(this, sourceId, 'app')
         if (configService.isDev && sourceId && !sourceId.startsWith('\0')) {
@@ -293,6 +294,7 @@ export function createLoadHook(state: CorePluginState) {
       }
 
       if (loadedEntrySet.has(sourceId) || isDeclaredEntry || (isDeclaredSource && subPackageMeta?.entries.includes(relativeBasename))) {
+        const injectOptions = resolveInjectWeapiOptions(configService)
         const loadType = declaredEntryType === 'page' ? 'page' : 'component'
         const isSubPackagePreludeRoot = Boolean(subPackageMeta) && usesNativeWebRuntimeInject()
         // @ts-ignore Rolldown 的 PluginContext 类型不完整

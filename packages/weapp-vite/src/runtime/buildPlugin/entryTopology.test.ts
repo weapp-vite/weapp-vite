@@ -1,3 +1,4 @@
+import type { CompilerContext, MutableCompilerContext } from '../../context'
 import path from 'pathe'
 import { expect, it, vi } from 'vitest'
 import { createModuleGraphService } from '../../moduleGraph'
@@ -92,6 +93,35 @@ it('compares against the committed complete scan when an earlier metadata build 
   cache.set(file, {})
   expect(await hasEntryTopologyChange(ctx, [file], committed)).toBe(true)
   expect(await hasEntryTopologyChange(ctx, [file], captureEntryTopology(ctx))).toBe(false)
+})
+
+it.each(['tsx', 'jsx'])('rescans %s entries only when their component graph changes', async (extension) => {
+  const file = path.resolve(`entry-topology-fixture/card.${extension}`)
+  const source = `import Card from '@/ui/Card'
+    import unused from './utils'
+    const change = () => 'before'
+    export default () => <view><Card onTap={change} /><text>label</text></view>`
+  const configService = { platform: 'weapp', weappViteConfig: {} } as CompilerContext['configService']
+  const runtimeState = createRuntimeState()
+  runtimeState.build.hmr.resolvedEntryMap.set(file, { id: file })
+  resolveVueEntryTopologySignature(configService, file, source)
+  const ctx: MutableCompilerContext = { configService, runtimeState, moduleGraphService: createModuleGraphService() }
+  const committed = captureEntryTopology(ctx)
+  const changed = (next: string) => withCompilerSourceSnapshot(
+    configService,
+    new Map([[file, next]]),
+    () => hasEntryTopologyChange(ctx, [file], committed),
+  )
+  expect(await changed(source.replace('before', 'after').replace('label', 'other').replace('./utils', './helpers'))).toBe(false)
+  expect(await changed(source.replace('@/ui/Card', '@/ui/Other'))).toBe(true)
+  expect(await changed(source.replace('<Card onTap={change} />', ''))).toBe(true)
+})
+
+it.each(['script', 'script setup'])('detects a new component in SFC %s TSX without reacting to text-only edits', (tag) => {
+  const config = { platform: 'weapp', weappViteConfig: {} } as CompilerContext['configService']
+  const sign = (body: string) => resolveVueEntryTopologySignature(config, '/project/Card.vue', `<${tag} lang="tsx">import Row from './Row.vue'; const render = () => <view>${body}</view></script>`)
+  expect(sign('before')).toBe(sign('after'))
+  expect(sign('before')).not.toBe(sign('<Row />'))
 })
 
 it('compares changed Vue component references with the committed scan using the frozen prepared input', async () => {

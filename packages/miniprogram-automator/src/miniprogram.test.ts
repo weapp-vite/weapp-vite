@@ -189,7 +189,9 @@ describe('MiniProgram', () => {
     )
     const connection = new FakeConnection()
     connection.send
+      .mockResolvedValueOnce({ result: true })
       .mockRejectedValueOnce(timeoutError)
+      .mockResolvedValueOnce({ result: true })
       .mockResolvedValueOnce({ pageId: 1, path: 'pages/index/index' })
     const miniProgram = new MiniProgram(connection as any)
 
@@ -197,10 +199,10 @@ describe('MiniProgram', () => {
     await vi.advanceTimersByTimeAsync(600)
 
     await expect(pending).resolves.toBeUndefined()
-    expect(connection.send).toHaveBeenNthCalledWith(1, 'App.getCurrentPage', {}, {
+    expect(connection.send).toHaveBeenNthCalledWith(2, 'App.getCurrentPage', {}, {
       timeout: 3_000,
     })
-    expect(connection.send).toHaveBeenNthCalledWith(2, 'App.getCurrentPage', {}, {
+    expect(connection.send).toHaveBeenNthCalledWith(4, 'App.getCurrentPage', {}, {
       timeout: 3_000,
     })
   })
@@ -208,7 +210,7 @@ describe('MiniProgram', () => {
   it('caps the App readiness probe with the remaining launch timeout', async () => {
     const timeoutError = Object.assign(new Error('App readiness timeout'), {
       code: 'DEVTOOLS_PROTOCOL_TIMEOUT',
-      method: 'App.getCurrentPage',
+      method: 'App.callFunction',
     })
     const connection = new FakeConnection()
     connection.send.mockImplementationOnce(async (_method, _params, options) => {
@@ -223,7 +225,7 @@ describe('MiniProgram', () => {
 
     await expectation
     expect(connection.send).toHaveBeenCalledTimes(1)
-    expect(connection.send).toHaveBeenCalledWith('App.getCurrentPage', {}, {
+    expect(connection.send).toHaveBeenCalledWith('App.callFunction', expect.any(Object), {
       timeout: 1_000,
     })
   })

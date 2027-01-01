@@ -39,8 +39,9 @@ function createPatchSetDataScheduler(options: SetDataSchedulerOptions): SetDataS
     const pendingPatchKeys = pendingPatches.size + fallbackTopKeys.size
     pendingPatches.clear()
     fallbackTopKeys.clear()
-    requiresDiffCollection = false
+    requiresDiffCollection = true
     scheduler.runDiffUpdate(reason, pendingPatchKeys, syncComputedSnapshot)
+    requiresDiffCollection = false
   }
 
   const mutationRecorder = (record: MutationRecord) => {
@@ -93,6 +94,8 @@ function createPatchSetDataScheduler(options: SetDataSchedulerOptions): SetDataS
       if (!hasPatchSignal) {
         return runDiffUpdate('diff')
       }
+      // 求值抛错可能已消费 pendingPatches，下一次必须从完整快照恢复。
+      requiresDiffCollection = true
       const preparation = preparePatchUpdate({
         state: options.state,
         computedRefs: options.computedRefs,
@@ -120,6 +123,7 @@ function createPatchSetDataScheduler(options: SetDataSchedulerOptions): SetDataS
         dispatchedSnapshot: scheduler.getLatestSnapshot(),
         dispatchedComputedSnapshot,
       })
+      requiresDiffCollection = false
       if (!preparation) {
         return
       }

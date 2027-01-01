@@ -9,14 +9,18 @@ import {
   WEVU_RESERVED_METHOD_PREFIX,
   WEVU_RUNTIME_KEY,
 } from '@weapp-core/constants'
-import { requireRuntimeCapability, runtimeCapabilityRegistry } from '../../capabilities'
+import { hasInlineEvents, requireRuntimeCapability, runtimeCapabilityRegistry } from '../../capabilities'
 import { parseModelEventValue } from '../../internal'
 
 function noop() {}
 
+const NATIVE_APIS = ['triggerEvent', 'createSelectorQuery', 'createIntersectionObserver', 'setData'] as const
+
 export function createComponentMethods(options: {
   userMethods: Record<string, (...args: any[]) => any>
   runtimeMethods: MethodDefinitions
+  /** 未传表示公开工厂的动态选项；编译产物按自身清单注册，不受其它页面的加载顺序影响。 */
+  compiledJsxIslands?: boolean
 }) {
   const { userMethods, runtimeMethods } = options
   const finalMethods: Record<string, (...args: any[]) => any> = {
@@ -24,15 +28,9 @@ export function createComponentMethods(options: {
     [WEVU_NOOP_HANDLER]: noop,
   }
 
-  const runtimeMethodRecord = (runtimeMethods ?? {}) as Record<string, unknown>
-  const inlineMap = runtimeMethodRecord[WEVU_INLINE_MAP_KEY]
-  const requiresInlineEvents = Object.prototype.hasOwnProperty.call(runtimeMethodRecord, WEVU_INLINE_MAP_KEY)
-    && inlineMap
-    && typeof inlineMap === 'object'
-    && Object.keys(inlineMap).length > 0
-  const inlineEvents = requiresInlineEvents
+  const inlineEvents = hasInlineEvents(runtimeMethods)
     ? requireRuntimeCapability('inlineEvents', 'createComponentMethods(inline event metadata)')
-    : runtimeCapabilityRegistry.inlineEvents
+    : options.compiledJsxIslands === undefined && runtimeCapabilityRegistry.inlineEvents
   if (!finalMethods[WEVU_INLINE_HANDLER] && inlineEvents) {
     finalMethods[WEVU_INLINE_HANDLER] = inlineEvents.handler
   }
@@ -58,7 +56,9 @@ export function createComponentMethods(options: {
     }
   }
 
-  runtimeCapabilityRegistry.jsxIslands?.attachMethods(finalMethods)
+  if (options.compiledJsxIslands !== false) {
+    runtimeCapabilityRegistry.jsxIslands?.attachMethods(finalMethods)
+  }
 
   if (!finalMethods[WEVU_OWNER_HANDLER] && typeof (runtimeMethods as any)?.[WEVU_OWNER_HANDLER] === 'function') {
     finalMethods[WEVU_OWNER_HANDLER] = (runtimeMethods as any)[WEVU_OWNER_HANDLER]
@@ -83,28 +83,16 @@ export function createComponentMethods(options: {
       return
     }
     const runtimeProxy = runtime?.proxy as Record<string, any> | undefined
-    const isBridgeMethod = (
-      methodName: 'triggerEvent' | 'createSelectorQuery' | 'createIntersectionObserver' | 'setData',
-    ) => {
-      const instanceMethod = (instance as any)[methodName]
-      if (typeof instanceMethod !== 'function') {
-        return false
+    let hasNativeApis = false
+    for (const name of NATIVE_APIS) {
+      const method = (instance as any)[name]
+      if (typeof method === 'function') {
+        if (method === runtimeProxy?.[name]) {
+          return
+        }
+        hasNativeApis = true
       }
-      const proxyMethod = runtimeProxy?.[methodName]
-      return typeof proxyMethod === 'function' && instanceMethod === proxyMethod
     }
-    if (
-      isBridgeMethod('triggerEvent')
-      || isBridgeMethod('createSelectorQuery')
-      || isBridgeMethod('createIntersectionObserver')
-      || isBridgeMethod('setData')
-    ) {
-      return
-    }
-    const hasNativeApis = typeof (instance as any).triggerEvent === 'function'
-      || typeof (instance as any).createSelectorQuery === 'function'
-      || typeof (instance as any).createIntersectionObserver === 'function'
-      || typeof (instance as any).setData === 'function'
     if (!hasNativeApis) {
       return
     }

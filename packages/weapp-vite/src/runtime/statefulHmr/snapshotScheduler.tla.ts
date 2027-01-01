@@ -57,6 +57,14 @@ export function requestSnapshot(mode: 'refresh' | 'full') {
   }
 }
 
+/** 交付接管精确匹配的待执行刷新。匹配包含单文件、输入身份与请求代次。 */
+export function handoffRefresh(matches: boolean) {
+  if (matches && timerActive && !closed && pendingMode === 'refresh') {
+    timerActive = false
+    pendingMode = 'none'
+  }
+}
+
 /**
  * 去抖定时器到期，启动挂起批次执行。
  */

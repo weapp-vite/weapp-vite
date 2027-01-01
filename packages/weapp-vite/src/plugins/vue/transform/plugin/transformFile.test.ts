@@ -302,8 +302,9 @@ describe('transformVueLikeFile cache reuse', () => {
     expect(resolveVueSfcStyleIndependentSignatureMock).not.toHaveBeenCalled()
   })
 
-  it('recompiles a JSX entry when a template dependency changes', async () => {
+  it.each(['view.tsx', 'index.ts'])('recompiles a JSX entry when its template dependency %s changes', async (dependency) => {
     const filename = '/project/src/pages/card.tsx'
+    const changedFile = `/project/src/shared/${dependency}`
     const source = 'export default { render: () => <view /> }'
     const dirtyVueEntryIds = new Set([filename])
     const options = createBaseOptions({
@@ -325,7 +326,7 @@ describe('transformVueLikeFile cache reuse', () => {
               vueEntryTailwindTemplateContentSignatures: new Map(),
               vueEntryTailwindScriptContentSignatures: new Map(),
               profile: {
-                file: '/project/src/shared/view.tsx',
+                file: dependency === 'index.ts' ? '/project/src/other.ts' : changedFile,
                 dirtyReasonSummary: ['importer-graph:1'],
               },
             },
@@ -337,6 +338,7 @@ describe('transformVueLikeFile cache reuse', () => {
           result: {
             template: '<view>cached</view>',
             script: 'Component({ cached: true })',
+            meta: { jsxDependencies: [changedFile] },
           },
           source,
           isPage: false,
@@ -351,6 +353,23 @@ describe('transformVueLikeFile cache reuse', () => {
 
     expect(compileJsxFileMock).toHaveBeenCalledTimes(1)
     expect(dirtyVueEntryIds.size).toBe(0)
+  })
+
+  it('recompiles the same TSX source when a utility becomes a registered component', async () => {
+    const filename = '/project/src/Card.tsx'
+    const source = 'export default () => <view>registered</view>'
+    const options = createBaseOptions({ id: filename, code: source })
+    options.compilationCache.set(filename, {
+      jsxComponentEntry: false,
+      source,
+      isPage: false,
+      result: { script: 'export default () => "utility"' },
+    })
+    createCompileVueFileOptionsMock.mockReturnValue({ jsx: { componentEntry: true } })
+    await expect(transformVueLikeFile(options)).resolves.toMatchObject({
+      code: expect.stringContaining('Component({ refreshed: true })'),
+    })
+    expect(options.compilationCache.get(filename).result.template).toBe('<view />')
   })
 
   it('recompiles dirty vue entries when transformed source changes', async () => {

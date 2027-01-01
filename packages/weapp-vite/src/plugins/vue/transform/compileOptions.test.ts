@@ -1,9 +1,10 @@
 import type { CompilerContext } from '../../../context'
 import { realpathSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { compileVueFile } from 'wevu/compiler'
+import { compileJsxFile, compileVueFile } from 'wevu/compiler'
 import { createLogicalEntryId } from '../../../moduleGraph/protocol'
 import { getHmrRuntimeSession } from '../../../runtime/hmrRuntimeSession'
+import { createRuntimeState } from '../../../runtime/runtimeState'
 import { resolveBaseLibraryHintState } from './baseLibrary'
 import { normalizeVueTemplateForPlatform } from './bundle/platform'
 import { createCompileVueFileOptions, isVueTransformSourceMapEnabled, resolveSfcStylePreprocessOptions, resolveVueTemplatePlatformOptions } from './compileOptions'
@@ -827,6 +828,45 @@ describe('resolveVueTemplatePlatformOptions', () => {
 
     expect(externalComponentEntryMap.get('weapp_vite_external/uview-plus/components/u-calendar/header')).toBe(resolvedVueEntry)
     expect(emitFile).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])('keeps a TSX factory callable until selected as a component (dev: %s)', async (isDev) => {
+    const filename = '/project/src/render.tsx'
+    const source = 'export default () => <text>entry</text>'
+    const runtimeState = createRuntimeState()
+    // 这里没有 loader，显式提供它持有的真实入口注册表与源码输出映射。
+    const configService = {
+      cwd: '/project',
+      platform: 'weapp',
+      isDev,
+      absoluteSrcRoot: '/project/src',
+      outputExtensions: {},
+      weappViteConfig: {},
+      relativeOutputPath: () => 'render',
+    } as unknown as CompilerContext['configService']
+    const ctx = { configService, runtimeState } as CompilerContext
+    const plugin = {}
+    const state = {
+      reExportResolutionCache: new Map(),
+      classStyleRuntimeWarned: { value: false },
+      compileOptionsCache: new Map(),
+    }
+    const compile = () => compileJsxFile(source, filename, createCompileVueFileOptions(
+      ctx,
+      plugin,
+      filename,
+      false,
+      false,
+      configService,
+      state,
+    ))
+    const utility = await compile()
+    expect(utility.template).toBeUndefined()
+    expect(utility.script).toContain('entry')
+    runtimeState.build.hmr.resolvedEntryMap.set(filename, { id: filename })
+    const component = await compile()
+    expect(component.template).toContain('<text>entry</text>')
+    expect(component.script).not.toContain('createWevuComponent(')
   })
 
   it('emits discovered component chunks with the current transform context after HMR', async () => {

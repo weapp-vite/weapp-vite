@@ -1,12 +1,10 @@
+import type { NodePath } from '@weapp-vite/ast/babelTraverse'
 import type { File as BabelFile, ObjectExpression } from '@weapp-vite/ast/babelTypes'
 import type { WevuDefaults } from '../../../../types/wevu'
 import type { WevuPageFeatureFlag } from '../../../wevu/pageFeatures'
 import type { TransformResult, TransformScriptOptions, TransformState } from './utils'
 import * as t from '@weapp-vite/ast/babelTypes'
-import {
-  isWevuRuntimeModuleId,
-  WE_VU_RUNTIME_APIS,
-} from '../../../../constants'
+import { WE_VU_RUNTIME_APIS } from '../../../../constants'
 import {
   createWevuRuntimeCapabilityMetadata,
   mergeWevuRuntimeCapabilityMetadata,
@@ -72,43 +70,18 @@ export function transformScript(source: string, options?: TransformScriptOptions
     : undefined
 
   const vueSfcVisitors = vueSfcTransformPlugin().visitor as Record<string, any>
-  const macroVisitors = createMacroVisitors(ast, state)
-  const importVisitors = createImportVisitors(ast.program, state)
+  const macroVisitors = createMacroVisitors(ast, state, source)
+  const importVisitors = createImportVisitors(ast.program, state, options?.runtimeCapabilities?.required.includes('jsxIslands'))
   const collectVisitors = createCollectVisitors(state)
   const visitor = {
     ...vueSfcVisitors,
     ...macroVisitors,
     ...importVisitors,
     ...collectVisitors,
-    ImportDeclaration(path: any) {
+    ImportDeclaration(path: NodePath<t.ImportDeclaration>) {
       runVisitor(macroVisitors.ImportDeclaration, path)
       if (path.removed) {
         return
-      }
-      const source = path.node.source.value
-      const canProvideUseSlots = source === 'vue' || isWevuRuntimeModuleId(source)
-      for (const specifier of path.node.specifiers) {
-        if (
-          canProvideUseSlots
-          && specifier.type === 'ImportSpecifier'
-          && specifier.importKind !== 'type'
-          && (
-            (specifier.imported.type === 'Identifier' && specifier.imported.name === WE_VU_RUNTIME_APIS.defineComponent)
-            || (specifier.imported.type === 'StringLiteral' && specifier.imported.value === WE_VU_RUNTIME_APIS.defineComponent)
-          )
-        ) {
-          state.defineComponentAliases.add(specifier.local.name)
-        }
-        if (
-          canProvideUseSlots
-          && specifier.type === 'ImportSpecifier'
-          && (
-            (specifier.imported.type === 'Identifier' && specifier.imported.name === 'useSlots')
-            || (specifier.imported.type === 'StringLiteral' && specifier.imported.value === 'useSlots')
-          )
-        ) {
-          state.useSlotsAliases.add(specifier.local.name)
-        }
       }
       runVisitor(vueSfcVisitors.ImportDeclaration, path)
       if (!path.removed) {

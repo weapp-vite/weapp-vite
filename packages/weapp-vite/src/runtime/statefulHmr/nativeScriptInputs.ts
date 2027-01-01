@@ -1,5 +1,6 @@
 import { compilerSourceId } from '../../plugins/compilerPlugin/hmr'
 import { compilerNativeScriptVersion } from '../../plugins/utils/sourceSnapshot'
+import { withRealpathScope } from '../../utils/realpathScope'
 
 type Source = string | null | undefined
 
@@ -11,12 +12,15 @@ export class NativeScriptInputs {
 
   capture(files: Iterable<string>, read: (file: string) => Source) {
     const sources = new Map<string, Source>()
-    for (const file of files) {
-      if (/\.[cm]?[jt]s$/.test(file)) {
-        sources.set(compilerSourceId(file), read(file))
+    // 只在同步封存输入时共享物理身份，不能延伸到异步发布或下一次保存。
+    return withRealpathScope(() => {
+      for (const file of files) {
+        if (/\.[cm]?[jt]s$/.test(file)) {
+          sources.set(compilerSourceId(file), read(file))
+        }
       }
-    }
-    return sources
+      return sources
+    })
   }
 
   commit(sources: ReadonlyMap<string, Source>) {

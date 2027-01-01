@@ -26,6 +26,58 @@ describe('compileJsx template helpers', { concurrent: false }, () => {
     expect(result.template).not.toMatch(/(?:\d_\d|0[bxo]|\d+n\b)/i)
   })
 
+  it('uses the explicit JSX space rather than adding indentation to an inlined button label', async () => {
+    // 与同文件的分析模块 mock 隔离，按用例加载编译器。
+    const { compileJsxTemplate } = await import('./template')
+    const source = `export default { render() { return (
+      <button id="tsx-island-button" className="btn" onTap={this.increaseIslandCount}>
+        dynamic island:
+        {' '}
+        {this.islandCount}
+      </button>
+    ) } }`
+    const result = compileJsxTemplate(source, '/project/src/pages/tsx-basic/index.tsx')
+
+    expect(result.template).toContain(`dynamic island:{{' '}}{{islandCount}}</button>`)
+    expect(result.bindingManifest.bindings.find(binding => binding.sourceRoots.includes('islandCount'))).toMatchObject({
+      sourceLocation: {
+        start: { offset: source.indexOf('this.islandCount') },
+        end: { offset: source.indexOf('this.islandCount') + 'this.islandCount'.length },
+      },
+    })
+  })
+
+  it('distinguishes indentation around explicit spaces from inline and ordinary newline separators', async () => {
+    const { compileJsxTemplate } = await import('./template')
+    const result = compileJsxTemplate(
+      `export default { render() { return <view>
+        <text>left  \r\n\t{/* before */}\r\n{'  '}\r\n{/* after */}\r\n\tright</text>
+        <text>left {' '} right</text>
+        <text>left\n  {\` \`}\n  right</text>
+        <text>left\n  {\` \${label} \`}\n  right</text>
+        <text>setup count:\n  {count}</text>
+        <text>first\n  second\n  <text>{' '}</text>\n  last</text>
+      </view> } }`,
+      '/project/src/pages/spacing/index.tsx',
+    )
+
+    expect(result.template).toBe(
+      `<view><text>left{{'  '}}right</text><text>left {{' '}} right</text>`
+      + `<text>left{{' '}}right</text><text>left {{' '+label+' '}} right</text>`
+      + `<text>setup count: {{count}}</text><text>first second <text>{{' '}}</text> last</text></view>`,
+    )
+  })
+
+  it.each(['$slots', '($slots as any)'])('uses the native slot binding for a bare %s guard', async (expression) => {
+    const { compileJsxTemplate } = await import('./template')
+    const result = compileJsxTemplate(
+      `export default { render() { return <view v-if={${expression}}>has slots</view> } }`,
+      '/project/src/pages/slots/index.tsx',
+    )
+    expect(result.template).toContain('wx:if="{{vueSlots}}"')
+    expect(result.bindingManifest.bindings).toContainEqual(expect.objectContaining({ kind: 'if', sourceRoots: ['vueSlots'] }))
+  })
+
   it('falls back parenthesized member access to runtime bindings', async () => {
     const { compileJsxTemplate } = await import('./template')
     const result = compileJsxTemplate(
@@ -155,7 +207,7 @@ describe('compileJsx template helpers', { concurrent: false }, () => {
       }
     })
     const { compileJsxTemplateAndCollectComponents } = await import('./template')
-    const result = compileJsxTemplateAndCollectComponents(`
+    const result = await compileJsxTemplateAndCollectComponents(`
 import TButton from '@/components/TButton'
 export default {}
     `, '/project/src/pages/jsx/no-default.tsx')

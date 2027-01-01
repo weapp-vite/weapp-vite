@@ -16,8 +16,10 @@ import { createWevuRuntimeCapabilityMetadata, createWevuRuntimeCapabilityMetadat
 import { parseJsLike, traverse } from '../../../../utils/babel'
 import { composeSourceMaps } from '../../../../utils/sourcemap'
 import { createJsxDiagnostics, reportJsxDiagnostics } from '../../../jsx/compileJsx/diagnostics'
-import { injectDynamicIslandRuntime, stripRenderOptionFromScript } from '../../../jsx/compileJsx/script'
+import { needsJsxTransform, prepareJsxScript } from '../../../jsx/compileJsx/script'
 import { compileJsxTemplateAndCollectComponents } from '../../../jsx/compileJsx/template'
+import { resolveJsxEntryTypes } from '../../../jsx/resolveJsxProps'
+import { createJsxTemplateRegistrationSignature } from '../../../jsx/templateRegistration'
 import { getMiniProgramTemplatePlatform } from '../../compiler/template'
 import { usesNativeDeclarationContext } from '../../compiler/template/nativeDeclaration'
 import { stripJsonMacroCallsFromCode } from '../jsonMacros'
@@ -53,6 +55,7 @@ export interface ScriptPhaseResult {
   diagnostics?: CompilerDiagnostic[]
   bindingManifest?: WevuBindingManifestV1
   inlineExpressions?: TemplateCompileResult['inlineExpressions']
+  jsx?: Pick<Awaited<ReturnType<typeof compileJsxTemplateAndCollectComponents>>, 'dependencies' | 'dynamicIslands'> & { signature: string }
   /** @internal */
   componentStyleOptions?: ComponentStyleOptions
   runtimeCapabilities?: WevuRuntimeCapabilityMetadata
@@ -339,9 +342,13 @@ export async function compileScriptPhase(
   if (scriptCode) {
     const scriptLang = descriptor.script?.lang ?? descriptor.scriptSetup?.lang
     const isJsxScript = scriptLang === 'jsx' || scriptLang === 'tsx'
-    let jsxTemplate: ReturnType<typeof compileJsxTemplateAndCollectComponents> | undefined
+    let jsxTemplate: Awaited<ReturnType<typeof compileJsxTemplateAndCollectComponents>> | undefined
     if (isJsxScript) {
-      jsxTemplate = compileJsxTemplateAndCollectComponents(scriptCode, filename, options)
+      const typed = resolveJsxEntryTypes(scriptCode, filename, options?.sourceMap !== false, options?.warn)
+      scriptCode = typed.code
+      scriptMap = composeSourceMaps(typed.map, scriptMap)
+      jsxTemplate = await compileJsxTemplateAndCollectComponents(scriptCode, filename, options)
+      Object.assign(autoUsingComponentsMap, jsxTemplate.registrations)
       const externalScriptBlock = descriptor.script?.src
         ? descriptor.script
         : descriptor.scriptSetup?.src
@@ -364,22 +371,36 @@ export async function compileScriptPhase(
         })
       }
       const reportJsxWarnings = !descriptor.template || Boolean(jsxTemplate.template)
-      scriptCode = injectDynamicIslandRuntime(
-        stripRenderOptionFromScript(
-          scriptCode,
-          filename,
-          reportJsxWarnings ? jsxTemplate.warnings : undefined,
-        ),
-        jsxTemplate.dynamicIslands,
+      const prepared = prepareJsxScript(
+        scriptCode,
+        filename,
+        jsxTemplate.islandPlans,
+        options?.sourceMap !== false,
+        jsxTemplate.ast,
+        reportJsxWarnings ? jsxTemplate.warnings : undefined,
+        options?.jsx?.componentEntry,
       )
-      if (reportJsxWarnings && jsxTemplate.warnings.length) {
-        jsxDiagnostics = createJsxDiagnostics(jsxTemplate.warnings, filename, jsxTemplate.warningDiagnostics)
-        reportJsxDiagnostics(jsxDiagnostics, options?.warn)
+      scriptCode = prepared.code
+      scriptMap = composeSourceMaps(prepared.map, scriptMap)
+      // 使用 SFC 模板时不报告缺少 render 等模板提取提示，但仍需报告脚本语法迁移。
+      if (!reportJsxWarnings) {
+        jsxTemplate.warnings.length = jsxTemplate.scriptWarningCount
+        for (const index of jsxTemplate.warningDiagnostics.keys()) {
+          if (index >= jsxTemplate.scriptWarningCount) {
+            jsxTemplate.warningDiagnostics.delete(index)
+          }
+        }
       }
     }
-    const jsxTransformed = isJsxScript
-      ? (await import('../../../jsx/vueJsxTransform')).transformVueJsxScript(scriptCode, filename, options?.sourceMap !== false)
+    const jsxTransformed = jsxTemplate && needsJsxTransform(scriptCode, options?.sourceMap !== false, scriptMap)
+      ? (await import('../../../jsx/vueJsxTransform')).transformVueJsxScript(scriptCode, filename, options?.sourceMap !== false, {
+          warn: message => jsxTemplate.warnings.push(message),
+        })
       : { code: scriptCode, map: null }
+    if (jsxTemplate?.warnings.length) {
+      jsxDiagnostics = createJsxDiagnostics(jsxTemplate.warnings, filename, jsxTemplate.warningDiagnostics)
+      reportJsxDiagnostics(jsxDiagnostics, options?.warn)
+    }
     const bindingManifest = jsxTemplate?.template
       ? jsxTemplate.bindingManifest
       : templateCompiled?.bindingManifest
@@ -417,7 +438,7 @@ export async function compileScriptPhase(
         : undefined,
       wevuDefaults: options?.wevuDefaults,
       classStyleRuntime: templateCompiled?.classStyleRuntime,
-      classStyleBindings: templateCompiled?.classStyleBindings,
+      classStyleBindings: jsxTemplate?.template ? jsxTemplate.classStyleBindings : templateCompiled?.classStyleBindings,
       templateRefs: templateCompiled?.templateRefs,
       layoutHosts: templateCompiled?.layoutHosts,
       inlineExpressions: effectiveInlineExpressions,
@@ -454,8 +475,15 @@ export async function compileScriptPhase(
       : undefined
     return {
       script: nativeResult?.code ?? transformed.code,
-      scriptMap: composeSourceMaps(nativeResult?.map, composeSourceMaps(transformed.map ?? jsxTransformed.map, scriptMap)),
+      scriptMap: composeSourceMaps(nativeResult?.map, composeSourceMaps(composeSourceMaps(transformed.map, jsxTransformed.map), scriptMap)),
       template: jsxTemplate?.template,
+      jsx: jsxTemplate?.template
+        ? {
+            signature: createJsxTemplateRegistrationSignature(jsxTemplate),
+            dependencies: jsxTemplate.dependencies,
+            dynamicIslands: jsxTemplate.dynamicIslands,
+          }
+        : undefined,
       diagnostics: jsxDiagnostics,
       bindingManifest,
       inlineExpressions: jsxTemplate?.inlineExpressions,

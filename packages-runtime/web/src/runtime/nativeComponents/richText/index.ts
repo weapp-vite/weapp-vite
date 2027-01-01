@@ -1,10 +1,11 @@
 import type { SafeRichTextNode } from '@weapp-core/shared/rich-text'
 import { normalizeRichTextNodes } from '@weapp-core/shared/rich-text'
 import { getNativeComponentDescriptor } from '../../../shared/nativeComponents'
+import { createHostElement, ensureOpenShadowRoot, readHostAttribute, resolveHostElementBase } from '../../hostElement'
 import { readBooleanAttribute, resolveContainingShadowRoot } from '../helpers'
 import { ensureNativeComponentStyle } from '../style'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 function createRichTextDomNode(node: SafeRichTextNode): globalThis.Node {
   if (node.type === 'text') {
@@ -40,7 +41,7 @@ export class WeappRichText extends BaseElement {
     ensureNativeComponentStyle(resolveContainingShadowRoot(this))
     this.#ensureStructure()
     if (this.#nodes === '') {
-      this.#nodes = this.getAttribute('nodes') ?? ''
+      this.#nodes = readHostAttribute(this, 'nodes', '')
     }
     this.#syncAttributes()
     this.#renderNodes()
@@ -59,15 +60,14 @@ export class WeappRichText extends BaseElement {
     if (this.#content || typeof document === 'undefined') {
       return
     }
-    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
+    const root = ensureOpenShadowRoot(this)
+    const style = createHostElement('style')
     style.textContent = `
       :host { overflow-wrap: break-word; }
       .content { display: block; min-width: 0; }
       img { max-width: 100%; }
     `
-    const content = document.createElement('div')
-    content.className = 'content'
+    const content = createHostElement('div', 'content')
     content.addEventListener('click', (event) => {
       const target = event.target
       if (target instanceof Element && target.closest('a')) {

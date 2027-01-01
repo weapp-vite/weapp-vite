@@ -1,7 +1,8 @@
+import { resolveHostElementBase } from '../../hostElement'
 import { resolveContainingShadowRoot } from '../helpers'
 import { ensureNativeComponentStyle } from '../style'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 export class WeappSwiperItem extends BaseElement {
   connectedCallback() {

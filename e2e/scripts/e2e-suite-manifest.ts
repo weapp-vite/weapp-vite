@@ -443,6 +443,7 @@ const IDE_DOM_HEADLESS_PATTERNS = [...new Set([
   'ide/sse-stream.runtime.test.ts',
   'ide/app-lifecycle.test.ts',
   'ide/github-issues.runtime.component-instance-apis.test.ts',
+  'ide/github-issues.runtime.issue852.test.ts',
   'ide/github-issues.runtime.issue1010.test.ts',
   'ide/github-issues.runtime.issue1011.test.ts',
   'ide/github-issues.runtime.issue1592.test.ts',

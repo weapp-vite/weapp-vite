@@ -1,4 +1,4 @@
-import { track, trigger } from '../core'
+import { captureSetupBinding, track, trigger } from '../core'
 import { bumpRawVersion, rawVersionMap } from './patchState'
 import { getTargetType, hasOwn, isObject, ReactiveFlags, TargetType, toRaw, VERSION_KEY } from './shared'
 import { rawMap, shallowReactiveMap } from './state'
@@ -81,7 +81,7 @@ export function shallowReactive<T extends object>(target: T): T {
     rawVersionMap.set(target, 0)
   }
   // 浅层响应式不初始化根映射，避免误导深度版本追踪
-  return proxy
+  return captureSetupBinding(proxy)
 }
 
 /**

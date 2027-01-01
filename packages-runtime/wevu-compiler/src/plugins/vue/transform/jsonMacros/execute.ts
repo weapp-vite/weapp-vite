@@ -2,7 +2,6 @@ import * as t from '@weapp-vite/ast/babelTypes'
 import MagicString from 'magic-string'
 import { recursive as mergeRecursive } from 'merge'
 import path from 'pathe'
-import { bundleRequire } from 'rolldown-require'
 import * as fs from '../../../../utils/fs'
 import { hasOwn } from '../../../../utils/object'
 import { withTempDirLock } from '../tempDirLock'
@@ -133,6 +132,7 @@ const __weapp_defineThemeJson = (config) => (__weapp_json_macro_values.push(conf
     await fs.writeFile(tempFile, evalSource, 'utf8')
 
     try {
+      const { bundleRequire } = await import('rolldown-require')
       const { mod, dependencies } = await bundleRequire<{ default?: any }>({
         filepath: tempFile,
         cwd: dir,

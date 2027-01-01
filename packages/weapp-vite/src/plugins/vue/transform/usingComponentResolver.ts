@@ -10,11 +10,33 @@ import { isSkippableResolvedId, normalizeFsResolvedId } from '../../../utils/res
 import { usingComponentFromResolvedFile } from '../../../utils/usingComponentFrom'
 import { readFile as readFileCached } from '../../utils/cache'
 import { compilerSnapshotSourceId, compilerSourceResolutionKey, getCompilerSourceResolutions, getCompilerSourceSnapshot, readCompilerInput } from '../../utils/sourceSnapshot'
+import { isVueLikeFile } from './shared'
 
 const JS_LIKE_FILE_RE = /\.(?:[cm]?ts|[cm]?js)$/
 
 export interface ViteResolverLike {
-  resolve: (source: string, importer?: string) => Promise<{ id?: string } | null>
+  resolve: (source: string, importer?: string) => Promise<{ id?: string, external?: boolean | string } | null>
+}
+
+/** 组件发现和 JSX 展开必须使用同一批快照中的解析结果，不能用后缀猜测覆盖 Vite 的选择。 */
+export async function resolveCompilerModule(
+  ctx: ViteResolverLike,
+  configService: CompilerContext['configService'],
+  source: string,
+  importer: string,
+) {
+  const resolutions = getCompilerSourceResolutions(configService)
+  const key = resolutions?.size
+    ? compilerSourceResolutionKey(source, compilerSnapshotSourceId(getCompilerSourceSnapshot(configService), importer))
+    : undefined
+  const resolved = key !== undefined && resolutions?.has(key)
+    ? { id: resolutions.get(key), external: false }
+    : await ctx.resolve(source, importer)
+  if (!resolved?.id || resolved.external) {
+    return undefined
+  }
+  const id = normalizeFsResolvedId(resolved.id)
+  return isSkippableResolvedId(id) ? undefined : id
 }
 
 export async function resolveUsingComponentReference(
@@ -29,15 +51,8 @@ export async function resolveUsingComponentReference(
   },
 ) {
   const resolveId = async (source: string, importer: string) => {
-    const resolutions = getCompilerSourceResolutions(configService)
-    const key = resolutions?.size
-      ? compilerSourceResolutionKey(source, compilerSnapshotSourceId(getCompilerSourceSnapshot(configService), importer))
-      : undefined
-    const resolved = key !== undefined && resolutions?.has(key)
-      ? resolutions.get(key)
-      : (await ctx.resolve(source, importer))?.id
-    const id = resolved ? normalizeFsResolvedId(resolved) : undefined
-    if (id && !isSkippableResolvedId(id)) {
+    const id = await resolveCompilerModule(ctx, configService, source, importer)
+    if (id) {
       info?.onDependency?.(id)
       return id
     }
@@ -82,8 +97,8 @@ export async function resolveUsingComponentReference(
     }
   }
 
-  if (info?.kind === 'named' && info.importedName && JS_LIKE_FILE_RE.test(clean)) {
-    const exportName = info.importedName
+  const exportName = info?.kind === 'default' ? 'default' : info?.importedName
+  if (exportName && JS_LIKE_FILE_RE.test(clean)) {
     const mapped = await resolveReExportedName(clean, exportName, {
       astEngine: resolveAstEngine(configService.weappViteConfig),
       cache: reExportResolutionCache,
@@ -125,7 +140,7 @@ async function resolveUsingComponentPath(
     importerFilename,
     { ...info, onDependency },
   )
-  const sourceType: 'wevu-sfc' | 'native' = resolved.resolvedId?.endsWith('.vue') ? 'wevu-sfc' : 'native'
+  const sourceType: 'wevu-sfc' | 'native' = resolved.resolvedId && isVueLikeFile(resolved.resolvedId) ? 'wevu-sfc' : 'native'
   return {
     from: resolved.from,
     resolvedId: resolved.resolvedId,

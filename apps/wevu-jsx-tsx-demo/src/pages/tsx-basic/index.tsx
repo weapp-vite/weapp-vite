@@ -8,6 +8,14 @@ interface FeatureItem {
   detail: string
 }
 
+function IslandButton(props: { count: number, onTap: () => void }, { slots }: { slots: { label: (count: number) => string[] } }) {
+  return (
+    <button id="tsx-island-button" className="btn" onTap={props.onTap}>
+      {slots.label(props.count)}
+    </button>
+  )
+}
+
 definePageJson({
   navigationBarTitleText: '纯 TSX 页面',
 })
@@ -17,6 +25,7 @@ export default defineComponent({
     return {
       islandCount: 0,
       lastCardEvent: '',
+      cardTitle: 'initial',
       features: [
         {
           label: '1) TS 类型约束',
@@ -68,6 +77,10 @@ export default defineComponent({
       infoCard.emitChange()
       return true
     },
+    updateCardTitle(this: any) {
+      const panel = this.selectComponent('#tsx-editable-card')
+      panel.emitChange()
+    },
     backHome() {
       wx.redirectTo({ url: '/pages/jsx-basic/index' })
     },
@@ -94,11 +107,9 @@ export default defineComponent({
         {sharedFragment}
         {createSharedPanel('跨文件参数化 JSX factory')}
         {createDynamicBlock(() => (
-          <button id="tsx-island-button" className="btn" onTap={this.increaseIslandCount}>
-            dynamic island:
-            {' '}
-            {this.islandCount}
-          </button>
+          <IslandButton count={this.islandCount} onTap={this.increaseIslandCount}>
+            {{ label: (count: number) => `dynamic island: ${count}` }}
+          </IslandButton>
         ))}
         <view>
           {(this.features as FeatureItem[]).map((item, index) => (
@@ -111,6 +122,8 @@ export default defineComponent({
             </view>
           ))}
         </view>
+        <InfoCard id="tsx-editable-card" v-model:title={this.cardTitle} description="具名双向绑定" />
+        <text id="tsx-model-result">{this.cardTitle}</text>
         <button className="btn" onTap={this.backHome}>回到 JSX 首页</button>
       </view>
     )

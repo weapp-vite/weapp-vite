@@ -1,4 +1,4 @@
-import type { Scope, Visitor } from '@weapp-vite/ast/babelTraverse'
+import type { Scope } from '@weapp-vite/ast/babelTraverse'
 import type { WevuRuntimeCapabilityMetadata } from '../../../../runtimeCapabilities'
 import type { WevuDefaults } from '../../../../types/wevu'
 import type { CapabilityAccumulator } from './runtimeCapabilityOptions'
@@ -65,7 +65,14 @@ export function analyzeWevuRuntimeCalls(ast: t.File): WevuRuntimeCapabilityMetad
   if (!namedBindings.size && !namespaceSpecifiers.length) {
     return undefined
   }
-  const handledCallees = new Set<t.Identifier>()
+  // Babel 构建 Program 作用域时已收集引用；只分析实际指向导入的调用，避免再遍历所有子树。
+  let programScope: Scope | undefined
+  traverse(ast, {
+    Program(path) {
+      programScope = path.scope
+      path.stop()
+    },
+  })
   const safeBindingReferences = new Set<t.Identifier>()
   const accumulator = createCapabilityAccumulator()
 
@@ -75,21 +82,19 @@ export function analyzeWevuRuntimeCalls(ast: t.File): WevuRuntimeCapabilityMetad
     argumentUnknown: boolean
     scope: Scope
   }> = []
-  let programScope: Scope | undefined
-  const visitor: Visitor = {
-    Program(path) {
-      programScope = path.scope
-    },
-    CallExpression(path) {
-      if (!t.isIdentifier(path.node.callee)) {
-        return
+  for (const { api, specifier } of namedBindings.values()) {
+    const binding = programScope?.getBinding(specifier.local.name)
+    for (const reference of binding?.referencePaths ?? []) {
+      const path = reference.parentPath
+      if (binding?.path.node !== specifier || !path.isCallExpression() || path.node.callee !== reference.node) {
+        if (api === 'createWevuScopedSlotComponent') {
+          addScopedSlotCreatorCapabilities(accumulator)
+        }
+        else {
+          addConservativeCapabilities(accumulator, ['patchStrategy', 'setDataHighFrequencyWarning'])
+        }
+        continue
       }
-      const runtimeBinding = namedBindings.get(path.node.callee.name)
-      const binding = path.scope.getBinding(path.node.callee.name)
-      if (!runtimeBinding || binding?.path.node !== runtimeBinding.specifier) {
-        return
-      }
-      handledCallees.add(path.node.callee)
       const firstArgument = path.node.arguments[0]
       const argument = firstArgument && !t.isSpreadElement(firstArgument) && t.isExpression(firstArgument)
         ? firstArgument
@@ -98,14 +103,13 @@ export function analyzeWevuRuntimeCalls(ast: t.File): WevuRuntimeCapabilityMetad
         safeBindingReferences.add(argument)
       }
       calls.push({
-        api: runtimeBinding.api,
+        api,
         argument,
         argumentUnknown: Boolean(firstArgument && (t.isSpreadElement(firstArgument) || !t.isExpression(firstArgument))),
         scope: path.scope,
       })
-    },
+    }
   }
-  traverse(ast, visitor)
 
   for (const { api, argument, argumentUnknown, scope } of calls) {
     const context = { scope, safeBindingReferences }
@@ -120,18 +124,6 @@ export function analyzeWevuRuntimeCalls(ast: t.File): WevuRuntimeCapabilityMetad
     }
     else {
       analyzeRuntimeFactoryOptions(argument, context, accumulator)
-    }
-  }
-  for (const { api, specifier } of namedBindings.values()) {
-    const matchingBinding = programScope?.getBinding(specifier.local.name)
-    if (!matchingBinding?.referencePaths.some(reference => !handledCallees.has(reference.node as t.Identifier))) {
-      continue
-    }
-    if (api === 'createWevuScopedSlotComponent') {
-      addScopedSlotCreatorCapabilities(accumulator)
-    }
-    else {
-      addConservativeCapabilities(accumulator, ['patchStrategy', 'setDataHighFrequencyWarning'])
     }
   }
   for (const specifier of namespaceSpecifiers) {

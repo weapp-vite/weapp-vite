@@ -36,6 +36,16 @@ describe('template runtime', () => {
     }, { templateName: 'card' })).toBe('card')
   })
 
+  it('passes all shorthand fields regardless of the last field type and respects explicit grouping', () => {
+    const props = { id: 'amount' }
+    const events = { input: 'i0:1' }
+    const read = (data: string) => resolveTemplateData({ attribs: { data } }, { tag: 'input', props, events })
+    expect(read('{{tag,props,events}}')).toEqual({ tag: 'input', props, events })
+    expect(read('{{props,tag}}')).toEqual({ props, tag: 'input' })
+    expect(read('{{(props,events)}}')).toBe(events)
+    expect(read('{{props, ...events}}')).toEqual({ props, input: 'i0:1' })
+  })
+
   it('resolves WXML template data object syntax and direct object values', () => {
     const item = { label: 'ready' }
 

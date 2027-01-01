@@ -10,6 +10,38 @@ const commands = [
   { name: 'analyze', register: 'registerAnalyzeCommand' },
 ] as const
 
+it('keeps CLI help and plain build dispatch independent of IDE, serve and dashboard modules', async () => {
+  const cliUrl = new URL('../../cli.ts', import.meta.url).href
+  const actionUrl = new URL('./build/action.ts', import.meta.url).href
+  const routingUrl = new URL('../ide.ts', import.meta.url).href
+  // 用独立进程区分帮助、原生命令分派与构建动作求值，不实际启动构建。
+  const result = await runModuleLoadingProcess<{ help: string, forwarded: boolean, compiler: string[], optional: string[] }>(`
+    process.argv = ['node', 'weapp-vite', '--help']
+    const help = []
+    const originalInfo = console.info
+    console.info = (...values) => help.push(values.join(' '))
+    try { await import(${JSON.stringify(cliUrl)}) }
+    finally { console.info = originalInfo }
+    const { tryRunIdeCommand } = await import(${JSON.stringify(routingUrl)})
+    const forwarded = await tryRunIdeCommand(['build'])
+    const compiler = loadedModules().filter(url =>
+      url.endsWith('/src/cli/loadConfig.ts')
+      || url.endsWith('/src/createContext.ts')
+      || url.includes('/src/runtime/compilerSession/'))
+    await import(${JSON.stringify(actionUrl)})
+    const optional = loadedModules().filter(url =>
+      url.includes('/packages/weapp-ide-cli/dist/')
+      || url.includes('/node_modules/weapp-ide-cli/')
+      || url.endsWith('/src/cli/commands/serve/startup.ts')
+      || url.endsWith('/src/cli/analyze/dashboard.ts'))
+    process.stdout.write(JSON.stringify({ help: help.join('\\n'), forwarded, compiler, optional }))
+  `)
+  expect(result.help).toContain('build [root]')
+  expect(result.forwarded).toBe(false)
+  expect(result.compiler).toEqual([])
+  expect(result.optional).toEqual([])
+}, 20_000)
+
 interface LoadingResult {
   initial: string[]
   afterHelp: string[]

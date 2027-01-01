@@ -10,7 +10,6 @@ import type {
 import {
   WEVU_BINDING_MANIFEST_KEY,
   WEVU_INLINE_HANDLER,
-  WEVU_INLINE_MAP_KEY,
   WEVU_SCOPED_SLOT_OWNER_REQUIRED_KEY,
   WEVU_SLOT_OWNER_ID_KEY,
 } from '@weapp-core/constants'
@@ -18,7 +17,7 @@ import { version } from '../version'
 import { createRuntimeMount } from './app/mount'
 import { setPendingRuntimeAppRegistration } from './app/pending'
 import { resolveBindingManifest } from './bindingManifest'
-import { isSetDataHighFrequencyWarningRequested, requireRuntimeCapability } from './capabilities'
+import { hasInlineEvents, isSetDataHighFrequencyWarningRequested, requireRuntimeCapability } from './capabilities'
 import { applyWevuAppDefaults, INTERNAL_DEFAULTS_SCOPE_KEY } from './defaults'
 import { getCurrentMiniProgramGlobalObject } from './platform'
 import { ensureRuntimeAppProvides, setRuntimeAppProvidedValue } from './provideContext'
@@ -49,13 +48,8 @@ export function createApp<D extends object, C extends ComputedDefinitions, M ext
   const hasScopedSlotBindings = scopedSlotOwnerRequired === true
     || (Array.isArray(setDataOptions?.pick) && setDataOptions.pick.includes(WEVU_SLOT_OWNER_ID_KEY))
   const methodRecord = resolvedMethods as unknown as Record<string, unknown>
-  const inlineMap = methodRecord[WEVU_INLINE_MAP_KEY]
-  const hasInlineMetadata = Object.prototype.hasOwnProperty.call(methodRecord, WEVU_INLINE_MAP_KEY)
-    && inlineMap
-    && typeof inlineMap === 'object'
-    && Object.keys(inlineMap).length > 0
   if (
-    hasInlineMetadata
+    hasInlineEvents(methodRecord)
     && typeof methodRecord[WEVU_INLINE_HANDLER] !== 'function'
     && typeof (mpOptions as Record<string, unknown>)[WEVU_INLINE_HANDLER] !== 'function'
   ) {

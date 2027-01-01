@@ -1,36 +1,28 @@
-import type { CompileVueFileOptions, ResolvedUsingComponentPath, VueTransformResult } from '../vue/transform/compileVueFile/types'
-import { removeExtensionDeep } from '@weapp-core/shared'
+import type { File } from '@weapp-vite/ast/babelTypes'
+import type { EncodedSourceMapLike } from '../../utils/sourcemap'
+import type { CompileVueFileOptions, VueTransformResult } from '../vue/transform/compileVueFile/types'
 import path from 'pathe'
 import { mayContainPageDeclaration, stripPageDeclaration } from '../../pageDeclaration'
 import { createWevuRuntimeCapabilityMetadataFromBindingManifest } from '../../runtimeCapabilities'
+import { composeSourceMaps } from '../../utils/sourcemap'
+import { hyphenate } from '../../utils/text'
 import { isAutoImportCandidateTag } from '../../utils/vueTemplateTags'
 import { getMiniProgramTemplatePlatform } from '../vue/compiler/template'
+import { remapJsxBindingManifestLocations } from '../vue/transform/compileVueFile/bindingManifestLocations'
 import { isNativeDomCompilation } from '../vue/transform/compileVueFile/nativeDom'
 import { applyCompilerTemplateWrappers, mergeCompilerLayoutUsingComponents } from '../vue/transform/compileVueFile/pageLayout'
-import { extractJsonMacroFromScriptSetup, mayContainJsonMacro } from '../vue/transform/jsonMacros'
+import { extractJsonMacroFromScriptSetupWithSourceMap, mayContainJsonMacro } from '../vue/transform/jsonMacros'
+import { parseScriptSetupAst } from '../vue/transform/jsonMacros/parse'
 import { createJsonMerger } from '../vue/transform/jsonMerge'
 import { transformScript } from '../vue/transform/script'
 import { createJsxDiagnostics, reportJsxDiagnostics } from './compileJsx/diagnostics'
-import { injectDynamicIslandRuntime, stripRenderOptionFromScript } from './compileJsx/script'
+import { needsJsxTransform, prepareJsxScript } from './compileJsx/script'
 import { compileJsxTemplateAndCollectComponents } from './compileJsx/template'
+import { resolveJsxEntryTypes } from './resolveJsxProps'
 import { createJsxTemplateRegistrationSignature } from './templateRegistration'
 
 const LEADING_DOT_RE = /^\./
 const SETUP_CALL_RE = /\bsetup\s*\(/
-
-function normalizeUsingComponentFrom(value: ResolvedUsingComponentPath | undefined) {
-  if (!value) {
-    return undefined
-  }
-  return typeof value === 'string' ? value : value.from
-}
-
-function toMiniProgramComponentTag(name: string) {
-  return name
-    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
-    .toLowerCase()
-}
 
 /**
  * 编译 JSX/TSX 文件，输出 wevu 脚本与 WXML 模板。
@@ -43,27 +35,33 @@ export async function compileJsxFile(
   if (isNativeDomCompilation(options)) {
     throw new Error('[wevu] native-dom 暂只支持带 template 的 Vue SFC，不支持 JSX/TSX 入口')
   }
+  const sourceMaps = options?.sourceMap !== false
+  const originalSource = source
+  let inputMap: EncodedSourceMapLike | null = null
   if (options?.isPage && mayContainPageDeclaration(source)) {
-    source = stripPageDeclaration(source, filename)?.code ?? source
+    const stripped = stripPageDeclaration(source, filename)
+    source = stripped?.code ?? source
+    inputMap = sourceMaps ? stripped?.map ?? null : null
   }
+  const typed = resolveJsxEntryTypes(source, filename, sourceMaps, options?.warn)
+  source = typed.code
+  inputMap = composeSourceMaps(typed.map, inputMap)
+  const templateMap = inputMap
   const jsonKind = options?.json?.kind
     ?? (options?.isApp ? 'app' : options?.isPage ? 'page' : 'component')
   const jsonDefaults = options?.json?.defaults?.[jsonKind]
   const mergeJson = createJsonMerger(options?.json?.mergeStrategy, { filename, kind: jsonKind })
 
-  let scriptSource = source
-  let scriptMacroConfig: Record<string, any> | undefined
-  let scriptMacroHash: string | undefined
+  let parsed: File | undefined
+  let macros: Awaited<ReturnType<typeof extractJsonMacroFromScriptSetupWithSourceMap>> | undefined
   const scriptLang = path.extname(filename).replace(LEADING_DOT_RE, '') || undefined
 
   if (mayContainJsonMacro(source)) {
     try {
-      const extracted = await extractJsonMacroFromScriptSetup(source, filename, scriptLang, {
+      parsed = parseScriptSetupAst(source, filename)
+      macros = await extractJsonMacroFromScriptSetupWithSourceMap(source, filename, scriptLang, {
         merge: (target, incoming) => mergeJson(target, incoming, 'macro'),
-      })
-      scriptSource = extracted.stripped
-      scriptMacroConfig = extracted.config
-      scriptMacroHash = extracted.macroHash
+      }, sourceMaps ? { source, sourceFile: filename, offset: 0 } : undefined, parsed)
     }
     catch (error) {
       const message = error instanceof Error ? error.message : String(error)
@@ -72,6 +70,7 @@ export async function compileJsxFile(
   }
 
   const {
+    ast,
     template: rawTemplate,
     warnings: templateWarnings,
     warningDiagnostics,
@@ -79,43 +78,13 @@ export async function compileJsxFile(
     inlineExpressions,
     classStyleBindings,
     autoComponentContext,
+    registrations: autoUsingComponentsMap,
+    islandPlans,
     dynamicIslands,
     dependencies,
-  } = compileJsxTemplateAndCollectComponents(source, filename, options)
-
-  const autoUsingComponentsMap: Record<string, string> = {}
-  const localComponentAliases = new Map<string, string>()
-  if (options?.autoUsingComponents?.resolveUsingComponentPath && autoComponentContext.templateTags.size > 0) {
-    for (const imported of autoComponentContext.importedComponents) {
-      if (!autoComponentContext.templateTags.has(imported.localName)) {
-        continue
-      }
-
-      let resolved = normalizeUsingComponentFrom(await options.autoUsingComponents.resolveUsingComponentPath(
-        imported.importSource,
-        filename,
-        {
-          localName: imported.localName,
-          importedName: imported.importedName,
-          kind: imported.kind,
-        },
-      ))
-
-      if (!resolved && imported.importSource.startsWith('/')) {
-        resolved = removeExtensionDeep(imported.importSource)
-      }
-      if (!resolved) {
-        continue
-      }
-
-      const componentName = imported.importSource.startsWith('.') || imported.importSource.startsWith('/')
-        ? toMiniProgramComponentTag(imported.localName)
-        : imported.localName
-      autoUsingComponentsMap[componentName] = resolved
-      if (componentName !== imported.localName) {
-        localComponentAliases.set(imported.localName, componentName)
-      }
-    }
+  } = await compileJsxTemplateAndCollectComponents(source, filename, options, parsed)
+  if (templateMap) {
+    remapJsxBindingManifestLocations(bindingManifest, templateMap, originalSource, undefined, warningDiagnostics.values())
   }
 
   const autoImportTagsMap: Record<string, string> = {}
@@ -138,18 +107,11 @@ export async function compileJsxFile(
       }
 
       const resolvedName = resolved.name || tag
-      autoImportTagsMap[localComponentAliases.get(resolvedName) ?? resolvedName] = resolved.from
+      autoImportTagsMap[hyphenate(resolvedName)] = resolved.from
     }
   }
 
   let compiledTemplateStr = rawTemplate
-  for (const [from, to] of localComponentAliases) {
-    if (compiledTemplateStr) {
-      compiledTemplateStr = compiledTemplateStr
-        .replaceAll(`<${from}`, `<${to}`)
-        .replaceAll(`</${from}>`, `</${to}>`)
-    }
-  }
   if (compiledTemplateStr && (options?.pageLayout || options?.appShell)) {
     compiledTemplateStr = applyCompilerTemplateWrappers({
       template: compiledTemplateStr,
@@ -159,12 +121,29 @@ export async function compileJsxFile(
       appShell: options?.appShell,
     })
   }
-  const normalizedScriptSource = injectDynamicIslandRuntime(
-    stripRenderOptionFromScript(scriptSource, filename, templateWarnings),
-    dynamicIslands,
+  // 工具脚本保留原有格式；宏边界的注释需在剥离文本后重新附着。其余情况在脚本生成时直接移除节点。
+  const textRewrite = macros?.statements?.length && (!rawTemplate || macros.statements.some(node => node.leadingComments || node.trailingComments))
+    ? macros
+    : undefined
+  if (textRewrite) {
+    inputMap = composeSourceMaps(textRewrite.map, inputMap)
+  }
+  const prepared = prepareJsxScript(
+    textRewrite?.stripped ?? source,
+    filename,
+    islandPlans,
+    sourceMaps,
+    textRewrite ? undefined : ast,
+    templateWarnings,
+    options?.jsx?.componentEntry,
+    textRewrite ? undefined : macros?.statements,
   )
-  const { transformVueJsxScript } = await import('./vueJsxTransform')
-  const vueJsxTransformed = transformVueJsxScript(normalizedScriptSource, filename, options?.sourceMap !== false)
+  inputMap = composeSourceMaps(prepared.map, inputMap)
+  const vueJsxTransformed = needsJsxTransform(prepared.code, sourceMaps, inputMap)
+    ? (await import('./vueJsxTransform')).transformVueJsxScript(prepared.code, filename, sourceMaps, {
+        warn: message => templateWarnings.push(message),
+      })
+    : { code: prepared.code, map: null }
   const runtimeCapabilities = createWevuRuntimeCapabilityMetadataFromBindingManifest(bindingManifest)
   const transformedScript = transformScript(vueJsxTransformed.code, {
     skipComponentTransform: options?.skipComponentTransform ?? options?.isApp,
@@ -221,8 +200,8 @@ export async function compileJsxFile(
   if (jsonDefaults && Object.keys(jsonDefaults).length > 0) {
     configObj = mergeJson(configObj ?? {}, jsonDefaults, 'defaults')
   }
-  if (scriptMacroConfig && Object.keys(scriptMacroConfig).length > 0) {
-    configObj = mergeJson(configObj ?? {}, scriptMacroConfig, 'macro')
+  if (macros?.config && Object.keys(macros.config).length > 0) {
+    configObj = mergeJson(configObj ?? {}, macros.config, 'macro')
   }
   const config = mergeCompilerLayoutUsingComponents(
     configObj && Object.keys(configObj).length > 0
@@ -234,15 +213,15 @@ export async function compileJsxFile(
 
   const result: VueTransformResult = {
     script: transformedScript.code,
-    scriptMap: transformedScript.map ?? vueJsxTransformed.map,
+    scriptMap: composeSourceMaps(composeSourceMaps(transformedScript.map, vueJsxTransformed.map), inputMap),
     template: compiledTemplateStr,
     diagnostics,
     bindingManifest,
     config,
     meta: {
       hasScriptSetup: false,
-      hasSetupOption: SETUP_CALL_RE.test(normalizedScriptSource),
-      jsonMacroHash: scriptMacroHash,
+      hasSetupOption: SETUP_CALL_RE.test(prepared.code),
+      jsonMacroHash: macros?.macroHash,
       jsxDynamicIslands: dynamicIslands,
       templateRegistrationSignature: createJsxTemplateRegistrationSignature({
         template: compiledTemplateStr,

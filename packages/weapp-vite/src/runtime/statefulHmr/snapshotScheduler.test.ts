@@ -15,6 +15,35 @@ afterEach(() => {
 })
 
 describe('stateful hmr snapshot scheduler', () => {
+  it('settles only the captured refresh and cannot cancel a newer save of the same file', async () => {
+    vi.useFakeTimers()
+    const execute = vi.fn(async () => {})
+    const scheduler = new StatefulHmrSnapshotScheduler({ execute })
+    scheduler.request('refresh', ['page.tsx'])
+    const waiting = scheduler.whenSettled()
+    const release = scheduler.captureRefreshHandoff('page.tsx')!
+    release()
+    await waiting
+    scheduler.request('refresh', ['page.tsx'])
+    release()
+    await vi.advanceTimersByTimeAsync(40)
+    await scheduler.whenSettled()
+    expect(execute).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mode: 'refresh', files: ['page.tsx'] }))
+  })
+
+  it.each(['full', 'refresh'] as const)('keeps pending %s work when a patch covers only part of the batch', async (mode) => {
+    vi.useFakeTimers()
+    const execute = vi.fn(async () => {})
+    const scheduler = new StatefulHmrSnapshotScheduler({ execute })
+    scheduler.request('refresh', ['page.tsx'])
+    const handoff = scheduler.captureRefreshHandoff('page.tsx')!
+    scheduler.request(mode, ['other.tsx'])
+    handoff()
+    scheduler.captureRefreshHandoff('page.tsx')?.()
+    await vi.advanceTimersByTimeAsync(40)
+    expect(execute).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mode, files: ['page.tsx', 'other.tsx'] }))
+  })
+
   it('propagates an in-flight cleanup rejection awaited by close without retrying', async () => {
     vi.useFakeTimers()
     const pending = createDeferred()

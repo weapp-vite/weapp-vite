@@ -25,6 +25,8 @@ export function createJsxHmrSession() {
   let transport: ReturnType<typeof installStatefulHmrTransport> | undefined
   let miniProgram: Awaited<ReturnType<typeof launchAutomator>> | undefined
   let pageSource = ''
+  let menuSource = ''
+  let originalMenu = ''
   let sharedSource = ''
   let originalPage = ''
   let originalShared = ''
@@ -77,7 +79,8 @@ export function createJsxHmrSession() {
       }
     }, [WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY, WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY, WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY])
     const page = await miniProgram!.currentPage()
-    return { ...runtime, count: Number(await page!.data('islandCount', { fallback: false })) }
+    const count = runtime.route === JSX_HMR_ROUTE.slice(1) ? Number(await page!.data('islandCount', { fallback: false })) : undefined
+    return { ...runtime, count }
   }
 
   async function mark() {
@@ -91,6 +94,7 @@ export function createJsxHmrSession() {
     get miniProgram() { return miniProgram! },
     get dev() { return dev! },
     get originalPage() { return originalPage },
+    get originalMenu() { return originalMenu },
     get originalShared() { return originalShared },
     state,
     mark,
@@ -98,6 +102,8 @@ export function createJsxHmrSession() {
       fixture = await createWevuJsxHmrProject()
       const project = fixture.project
       pageSource = path.join(project, 'src/pages/tsx-basic/index.tsx')
+      menuSource = path.join(project, 'src/pages/vue-tsx/index.tsx')
+      originalMenu = await fs.readFile(menuSource, 'utf8')
       sharedSource = path.join(project, 'src/shared.tsx')
       originalPage = await fs.readFile(pageSource, 'utf8')
       originalShared = await fs.readFile(sharedSource, 'utf8')
@@ -131,10 +137,10 @@ export function createJsxHmrSession() {
       await expect.poll(async () => (await state()).initialReady, { timeout: 30_000 }).toBe(true)
       return page
     },
-    async saveScript(content: string) {
+    async saveScript(content: string, target: 'counter' | 'menu' = 'counter') {
       expect(publication!.stateful).toBe(true)
       const version = (await state()).version
-      await replaceFileByRename(pageSource, content)
+      await replaceFileByRename(target === 'menu' ? menuSource : pageSource, content)
       await expect.poll(async () => (await state()).version, { timeout: 30_000 }).toBeGreaterThan(version)
       expect(publication!.stateful).toBe(true)
       expect(dev!.getBuildErrors()).toEqual([])

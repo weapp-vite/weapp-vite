@@ -49,6 +49,40 @@ describe('reactivity (batch + effectScope)', () => {
     expect({ parentRuns, childRuns }).toEqual({ parentRuns: 2, childRuns: 1 })
   })
 
+  it('retires stopped subscriptions before a long-lived component scope is destroyed', () => {
+    const scope = effectScope()
+    const signal = ref(0)
+    const cleaned = vi.fn()
+    const active = vi.fn()
+    scope.run(() => {
+      watchSyncEffect(() => active(signal.value))
+      for (let i = 0; i < 5; i++) {
+        stop(effect(() => signal.value))
+        watchSyncEffect(onCleanup => onCleanup(cleaned))()
+        watch(signal, (_next, _old, onCleanup) => onCleanup(cleaned), { immediate: true })()
+      }
+    })
+    expect(scope.effects).toHaveLength(1)
+    expect(scope.cleanups).toEqual([])
+    signal.value++
+    expect(active.mock.calls).toEqual([[0], [1]])
+    scope.stop()
+    expect(cleaned).toHaveBeenCalledTimes(10)
+  })
+
+  it('still cleans the parent watcher when a nested cleanup fails', () => {
+    const scope = effectScope()
+    const parent = vi.fn()
+    scope.run(() => watchSyncEffect((onCleanup) => {
+      onCleanup(parent)
+      watchSyncEffect(clean => clean(() => {
+        throw new Error('child stop')
+      }))
+    }))
+    expect(() => scope.stop()).toThrow('child stop')
+    expect(parent).toHaveBeenCalledOnce()
+  })
+
   it('batch dedupes sync effects', () => {
     const state = reactive({ a: 0, b: 0 })
     let runs = 0

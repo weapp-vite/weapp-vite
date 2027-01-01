@@ -174,6 +174,147 @@ describe('stateful HMR host lifecycle tracking', () => {
     expect(activePage.setData).toHaveBeenLastCalledWith({ count: 1, input: 'held', label: 'first' })
   })
 
+  it('hands off a refreshed Wevu page to a new wrapper arriving after the first reconciliation', () => {
+    const page = () => Object.assign(createHost(), { route: 'pages/counter', __webviewId__: 10 })
+    let active = page()
+    const runtime = createRuntime({ getCurrentPages: () => [active] })
+    const receiver = page()
+    const register = () => runtime.bridge.trackWevuComponent({ onLoad() {} }, (instance) => {
+      instance.setData({ ...instance.data, label: 'updated' })
+    })
+    register().onLoad!.call(receiver)
+    receiver.data = { count: 4, input: 'held' }
+
+    runtime.bridge.beginUpdate()
+    register()
+    runtime.bridge.endUpdate()
+    expect(active.data).toEqual({ count: 4, input: 'held', label: 'updated' })
+    active = page()
+    runtime.runScheduledTimers()
+    expect(active.data).toEqual({ count: 4, input: 'held', label: 'updated' })
+  })
+
+  it('retains closure state when the IDE replaces the receiver before beginUpdate', () => {
+    const runtime = createRuntime()
+    const bindings = new Map([['item', 1]])
+    const original = Object.assign(createHost(), {
+      route: 'pages/counter',
+      __webviewId__: 4,
+      __wevu: { proxy: { __wevuCaptureJsxState: () => bindings } },
+    })
+    const refresh = vi.fn()
+    const definition = runtime.bridge.trackWevuComponent({ onLoad() {}, lifetimes: { created() {} } }, refresh)
+    definition.onLoad!.call(original)
+    const receiver = Object.assign(createHost(), { is: original.route, __wxWebviewId__: 4 })
+    definition.lifetimes!.created!.call(receiver)
+    expect(receiver.setData).not.toHaveBeenCalled()
+    expect(refresh).not.toHaveBeenCalled()
+    definition.lifetimes!.attached!.call(receiver)
+    expect(refresh).toHaveBeenCalledWith(receiver, original.data, bindings)
+  })
+
+  it('captures the latest closure before unload and consumes it only once', () => {
+    const runtime = createRuntime()
+    const refresh = vi.fn()
+    const definition = runtime.bridge.trackWevuComponent({ onLoad() {}, onUnload() {} }, refresh)
+    const page = () => Object.assign(createHost(), { route: 'pages/counter', __webviewId__: 5 })
+    const current = Object.assign(page(), { __wevu: { proxy: { __wevuCaptureJsxState: () => 'latest' } } })
+    definition.onLoad!.call(current)
+    definition.onUnload!.call(current)
+    const next = page()
+    definition.onLoad!.call(next)
+    expect(refresh.mock.calls[0]![2]).toBe('latest')
+    definition.onUnload!.call(next)
+    definition.onLoad!.call(page())
+    expect(refresh.mock.calls[1]![2]).toBeUndefined()
+  })
+
+  it.each(['patch', 'preserve', 'reconcile', 'reconcile-preserve', 'late-unload'])('keeps one receiver and its child state across %s handoff', (order) => {
+    const page = () => Object.assign(createHost(), { route: 'pages/counter', __webviewId__: 4 })
+    const receiver = page()
+    const runtime = createRuntime(order.startsWith('reconcile') ? { getCurrentPages: () => [receiver] } : {})
+    const original = Object.assign(page(), { __wevu: { proxy: { __wevuCaptureJsxState: () => 'current' } } })
+    const refresh = vi.fn()
+    const source = { onLoad() {}, onUnload() {} }
+    const dispose = vi.fn()
+    const definition = runtime.bridge.trackWevuComponent(source, refresh, dispose)
+    definition.onLoad!.call(original)
+    runtime.bridge.beginUpdate()
+    runtime.bridge.trackWevuComponent(source, refresh, dispose)
+    if (order === 'patch' || order === 'reconcile') {
+      definition.onUnload!.call(original)
+    }
+    runtime.bridge.endUpdate()
+    if (order.endsWith('preserve')) {
+      definition.onUnload!.call(original)
+    }
+    refresh.mockClear()
+    definition.lifetimes!.attached!.call(receiver)
+    if (order === 'late-unload') {
+      definition.onUnload!.call(original)
+    }
+    expect(runtime.instanceCount()).toBe(1)
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(receiver, expect.any(Object), 'current')
+    definition.lifetimes!.detached!.call(original)
+    expect(dispose).toHaveBeenCalledExactlyOnceWith(original)
+    runtime.runScheduledTimers()
+  })
+
+  it('hands closure state to the replacement page only for its own route and WebView', () => {
+    const runtime = createRuntime()
+    const bindings = new Map([['counter', 7]])
+    const original = Object.assign(createHost(), {
+      route: 'pages/counter',
+      __webviewId__: 5,
+      __wevu: { proxy: { __wevuCaptureJsxState: () => bindings } },
+    })
+    const refresh = vi.fn()
+    const source = { onLoad() {} }
+    const definition = runtime.bridge.trackWevuComponent(source, refresh)
+    definition.onLoad!.call(original)
+    runtime.bridge.beginUpdate()
+    runtime.bridge.trackWevuComponent(source, refresh)
+    runtime.finishUpdate()
+    refresh.mockClear()
+    for (const [id, is] of [[5, 'pages/counter'], [8, 'pages/counter'], [5, 'pages/other']] as const) {
+      const next = Object.assign(createHost(), { is, __wxWebviewId__: id })
+      definition.lifetimes!.attached!.call(next)
+    }
+    expect(refresh.mock.calls.map(call => call[2])).toEqual([bindings, undefined, undefined])
+    expect(refresh.mock.calls[0]![1]).not.toHaveProperty('counter')
+  })
+
+  it('does not replay an old island over a deferred render on a separate page wrapper', async () => {
+    const page = Object.assign(createHost(), { route: 'pages/counter', __webviewId__: 10 })
+    const receiver = Object.assign(createHost(), { is: page.route, __wxWebviewId__: 10 })
+    const runtime = createRuntime({ getCurrentPages: () => [page] })
+    const source = {
+      onLoad() {},
+      methods: {
+        increment(this: HostInstance) {
+          const count = this.data.count + 2
+          queueMicrotask(() => {
+            const data = { count, input: '', island: { text: `count: ${count}` } }
+            this.setData(data)
+            page.setData(data)
+          })
+        },
+      },
+    }
+    const register = () => runtime.bridge.trackWevuComponent(source, () => {})
+    const definition = register()
+    definition.onLoad!.call(receiver)
+    receiver.data = { count: 1, input: '', island: { text: 'count: 1' } }
+    runtime.bridge.beginUpdate()
+    register()
+    runtime.bridge.endUpdate()
+    expect(page.data.island.text).toBe('count: 1')
+    definition.methods!.increment!.call(receiver)
+    await Promise.resolve()
+    runtime.runScheduledTimers()
+    expect(page.data).toMatchObject({ count: 3, island: { text: 'count: 3' } })
+  })
+
   it.each(['native', 'wevu'] as const)('keeps %s event receiver state across consecutive updates with a stale page wrapper', (kind) => {
     const activePages: HostInstance[] = []
     const runtime = createRuntime({ getCurrentPages: () => activePages })

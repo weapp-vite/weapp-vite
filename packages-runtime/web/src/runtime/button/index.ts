@@ -1,4 +1,5 @@
 import type { FormConfig } from '../nativeComponents/form'
+import { createHostElement, readHostAttribute, resolveHostElementBase } from '../hostElement'
 import { setFormConfig } from '../nativeComponents/form'
 import { requestContainingFormAction } from '../nativeComponents/formControl'
 import {
@@ -14,7 +15,7 @@ import {
 import { ensureButtonStyle } from './style'
 
 const NAV_BUTTON_TAG = 'weapp-button'
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 export class WeappButton extends BaseElement {
   static observedAttributes = [
@@ -66,19 +67,16 @@ export class WeappButton extends BaseElement {
     if (this.#button) {
       return
     }
-    const button = document.createElement('button')
+    const button = createHostElement('button')
     button.type = 'button'
     button.className = 'weapp-btn'
     button.dataset.weappInternal = 'true'
-    const content = document.createElement('span')
-    content.className = 'weapp-btn__content'
+    const content = createHostElement('span', 'weapp-btn__content')
     content.dataset.weappInternal = 'true'
-    const loading = document.createElement('span')
-    loading.className = 'weapp-btn__loading'
+    const loading = createHostElement('span', 'weapp-btn__loading')
     loading.dataset.weappInternal = 'true'
     loading.setAttribute('hidden', '')
-    const text = document.createElement('span')
-    text.className = 'weapp-btn__text'
+    const text = createHostElement('span', 'weapp-btn__text')
     text.dataset.weappInternal = 'true'
     content.append(loading, text)
     button.append(content)
@@ -115,7 +113,7 @@ export class WeappButton extends BaseElement {
     }
     const type = normalizeType(this.getAttribute('type'))
     const plain = toBoolean(this.getAttribute('plain'))
-    const size = (this.getAttribute('size') ?? 'default').toLowerCase()
+    const size = readHostAttribute(this, 'size', 'default').toLowerCase()
     const loading = toBoolean(this.getAttribute('loading'))
     const disabled = toBoolean(this.getAttribute('disabled'))
     const openType = this.getAttribute('open-type')

@@ -1,4 +1,5 @@
 import { getNativeComponentDescriptor } from '../../../shared/nativeComponents'
+import { createHostElement, ensureOpenShadowRoot, readHostAttribute, resolveHostElementBase } from '../../hostElement'
 import { dispatchMiniProgramEvent, readBooleanAttribute, resolveContainingShadowRoot } from '../helpers'
 import { registerNativeMediaElement, unregisterNativeMediaElement } from '../mediaRegistry'
 import { ensureNativeComponentStyle } from '../style'
@@ -10,7 +11,7 @@ import {
 } from './helpers'
 import { VIDEO_SHADOW_STYLE } from './style'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 function readFiniteNumber(value: string | null) {
   if (value === null || value.trim() === '') {
@@ -66,10 +67,10 @@ export class WeappVideo extends BaseElement {
     if (this.#video || typeof document === 'undefined') {
       return
     }
-    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
+    const root = ensureOpenShadowRoot(this)
+    const style = createHostElement('style')
     style.textContent = VIDEO_SHADOW_STYLE
-    const video = document.createElement('video')
+    const video = createHostElement('video')
     for (const eventName of ['play', 'pause', 'ended', 'waiting'] as const) {
       video.addEventListener(eventName, (event) => {
         event.stopPropagation()
@@ -117,7 +118,7 @@ export class WeappVideo extends BaseElement {
     else {
       video.removeAttribute('src')
     }
-    video.poster = this.getAttribute('poster') ?? ''
+    video.poster = readHostAttribute(this, 'poster', '')
     video.autoplay = readBooleanAttribute(this, 'autoplay')
     video.loop = readBooleanAttribute(this, 'loop')
     video.muted = readBooleanAttribute(this, 'muted')

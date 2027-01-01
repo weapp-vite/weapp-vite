@@ -1,5 +1,31 @@
 export const nativePageHandoffSource = `
 const nativePageHandoffs = new Map();
+// 开发者工具热更新时会在同一 WebView 换掉页面接收者，局部闭包不属于可序列化的 data。
+const pendingWevuBindings = new WeakMap();
+function captureWevuBindings(instance) {
+  const owner = instance.__wevu?.proxy;
+  if (typeof owner?.__wevuCaptureJsxState !== 'function') return;
+  try {
+    const bindings = owner.__wevuCaptureJsxState();
+    if (bindings) return { bindings };
+  } catch (error) {
+    // 正常卸载不能抛出热更新诊断。只有同一 WebView 真正交接时才需要回退。
+    return { error };
+  }
+}
+function refreshWevuReceiver(refresh, instance, snapshot) {
+  const saved = pendingWevuBindings.get(instance);
+  pendingWevuBindings.delete(instance);
+  try {
+    if (saved?.error) throw saved.error;
+    if (saved) refresh(instance, snapshot, saved.bindings);
+    else refresh(instance, snapshot);
+  } catch (error) {
+    const client = currentHmrClient();
+    if (runtime.applyingPatch || error?.code !== unsupportedWevuState || !client?.requestClassicFallback) throw error;
+    client.requestClassicFallback({ reason: 'patch-failed', code: error.code, message: error.message });
+  }
+}
 function pageViewId(instance) {
   return instance.__wxWebviewId__ ?? instance.__webviewId__;
 }

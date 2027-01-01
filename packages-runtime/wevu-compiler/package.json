@@ -72,12 +72,12 @@
     "lint:fix": "eslint . --fix"
   },
   "dependencies": {
-    "@babel/core": "catalog:",
     "@jridgewell/remapping": "catalog:",
     "@jridgewell/trace-mapping": "catalog:",
-    "@vue/babel-plugin-jsx": "catalog:",
+    "@vue-jsx/compiler": "catalog:",
     "@vue/compiler-core": "catalog:",
     "@vue/compiler-dom": "catalog:",
+    "@vue/shared": "catalog:",
     "@weapp-core/constants": "workspace:*",
     "@weapp-core/shared": "workspace:*",
     "@weapp-vite/ast": "workspace:*",
@@ -86,6 +86,8 @@
     "lru-cache": "catalog:",
     "magic-string": "catalog:",
     "merge": "catalog:",
+    "oxc-parser": "catalog:",
+    "oxc-walker": "catalog:",
     "pathe": "catalog:",
     "postcss": "catalog:",
     "postcss-selector-parser": "catalog:",

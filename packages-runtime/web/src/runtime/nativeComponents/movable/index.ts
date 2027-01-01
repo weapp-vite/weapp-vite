@@ -1,5 +1,6 @@
 import type { MovablePosition } from './helpers'
 import { getNativeComponentDescriptor } from '../../../shared/nativeComponents'
+import { resolveHostElementBase } from '../../hostElement'
 import { dispatchMiniProgramEvent, readBooleanAttribute, resolveContainingShadowRoot } from '../helpers'
 import { watchNativePointerSession } from '../pointerSession'
 import { ensureNativeComponentStyle } from '../style'
@@ -10,7 +11,7 @@ import {
   resolveMovableNumber,
 } from './helpers'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 export class WeappMovableArea extends BaseElement {
   connectedCallback() {

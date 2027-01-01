@@ -1,4 +1,5 @@
 /// <reference types="miniprogram-api-typings" />
+import type * as Vue from 'vue'
 import {
   WEAPP_VITE_RUNTIME_REACTIVITY_VIRTUAL_ID,
   WEAPP_VITE_RUNTIME_TEMPLATE_VIRTUAL_ID,
@@ -154,11 +155,100 @@ export const WE_VU_INTERNAL_REACTIVITY_APIS = [
   'watchSyncEffect',
 ] as const
 
+export const WE_VU_JSX_VUE_NAMESPACE = 'virtual:weapp-vite/jsx-vue-namespace'
+
+/**
+ * JSX 只接管 Vue 和 Wevu 共有的接口，星号转发不得额外暴露 batch 等 Wevu 专属名称。
+ * @internal
+ */
+export const WE_VU_JSX_VUE_APIS = {
+  reactivity: [
+    'computed',
+    'customRef',
+    'effect',
+    'effectScope',
+    'getCurrentScope',
+    'isProxy',
+    'isReactive',
+    'isReadonly',
+    'isRef',
+    'markRaw',
+    'nextTick',
+    'onScopeDispose',
+    'reactive',
+    'readonly',
+    'ref',
+    'shallowReactive',
+    'shallowReadonly',
+    'shallowRef',
+    'stop',
+    'toRaw',
+    'toRef',
+    'toRefs',
+    'toValue',
+    'triggerRef',
+    'unref',
+    'watch',
+    'watchEffect',
+    'watchPostEffect',
+    'watchSyncEffect',
+  ],
+  render: [
+    'createCommentVNode',
+    'createSlots',
+    'createTextVNode',
+    'createVNode',
+    'Fragment',
+    'guardReactiveProps',
+    'isVNode',
+    'mergeProps',
+    'renderList',
+    'renderSlot',
+    'resolveComponent',
+    'resolveDirective',
+    'toDisplayString',
+    'toHandlers',
+    'useAttrs',
+    'useCssModule',
+    'useCssVars',
+    'useModel',
+    'useSlots',
+    'useTemplateRef',
+    'vModelCheckbox',
+    'vModelDynamic',
+    'vModelRadio',
+    'vModelSelect',
+    'vModelText',
+    'vShow',
+    'withDirectives',
+    'withKeys',
+    'withModifiers',
+  ],
+  template: ['normalizeProps', 'normalizeStyle'],
+  instance: [
+    'getCurrentInstance',
+    'inject',
+    'provide',
+    'onBeforeMount',
+    'onMounted',
+    'onBeforeUpdate',
+    'onUpdated',
+    'onBeforeUnmount',
+    'onUnmounted',
+  ],
+} as const satisfies {
+  reactivity: readonly ((typeof WE_VU_INTERNAL_REACTIVITY_APIS)[number] & keyof typeof Vue)[]
+  instance: readonly (keyof typeof Vue)[]
+  render: readonly (keyof typeof Vue)[]
+  template: readonly (keyof typeof Vue)[]
+}
+
 /**
  * wevu 内部模板工具 API 名称。
  */
 export const WE_VU_INTERNAL_TEMPLATE_APIS = [
   'normalizeClass',
+  'normalizeProps',
   'normalizeStyle',
   'resolvePropValue',
 ] as const

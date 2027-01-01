@@ -3,6 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Connection from './Connection'
 import MiniProgram from './MiniProgram'
 
+function withRegisteredPage(current: () => Promise<unknown>) {
+  return Object.assign(new EventEmitter(), {
+    send: vi.fn((method: string) => method === 'App.callFunction' ? Promise.resolve({ result: true }) : current()),
+  })
+}
+
 describe('MiniProgram bounded readiness probes', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -31,6 +37,23 @@ describe('MiniProgram bounded readiness probes', () => {
     ])
   })
 
+  it('does not query native metadata until AppService has a page, sharing the original deadline', async () => {
+    const connection = Object.assign(new EventEmitter(), {
+      send: vi.fn()
+        .mockResolvedValueOnce({ result: false })
+        .mockImplementationOnce(async () => {
+          vi.advanceTimersByTime(100)
+          return { result: true }
+        })
+        .mockResolvedValueOnce({ pageId: 3, path: 'pages/index/index' }),
+    })
+    const pending = new MiniProgram(connection as any).waitForAppReady(1_000)
+    await vi.advanceTimersByTimeAsync(500)
+    await pending
+    expect(connection.send.mock.calls.map(([method]) => method)).toEqual(['App.callFunction', 'App.callFunction', 'App.getCurrentPage'])
+    expect(connection.send).toHaveBeenLastCalledWith('App.getCurrentPage', {}, { timeout: 400 })
+  })
+
   it.each([
     null,
     undefined,
@@ -45,11 +68,9 @@ describe('MiniProgram bounded readiness probes', () => {
     { pageId: '1', path: 'pages/index/index' },
     { pageId: 1, path: '  ' },
   ])('does not deliver a session for an unready payload %j', async (payload) => {
-    const connection = Object.assign(new EventEmitter(), {
-      send: vi.fn()
-        .mockResolvedValueOnce(payload)
-        .mockResolvedValueOnce({ pageId: 1, path: 'pages/index/index' }),
-    })
+    const connection = withRegisteredPage(vi.fn()
+      .mockResolvedValueOnce(payload)
+      .mockResolvedValueOnce({ pageId: 1, path: 'pages/index/index' }))
     const miniProgram = new MiniProgram(connection as any)
     let ready = false
     const pending = miniProgram.waitForAppReady(1_000).then(() => {
@@ -58,12 +79,12 @@ describe('MiniProgram bounded readiness probes', () => {
 
     await vi.advanceTimersByTimeAsync(499)
     expect(ready).toBe(false)
-    expect(connection.send).toHaveBeenCalledTimes(1)
+    expect(connection.send).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(1)
     await pending
 
     expect(ready).toBe(true)
-    expect(connection.send.mock.calls).toEqual([
+    expect(connection.send.mock.calls.filter(([method]) => method === 'App.getCurrentPage')).toEqual([
       ['App.getCurrentPage', {}, { timeout: 1_000 }],
       ['App.getCurrentPage', {}, { timeout: 500 }],
     ])
@@ -76,14 +97,10 @@ describe('MiniProgram bounded readiness probes', () => {
     '__plugin__/provider/pages/index',
     'plugin://alias/page',
   ])('accepts a stable page id of zero and the native route %s', async (path) => {
-    const connection = Object.assign(new EventEmitter(), {
-      send: vi.fn().mockResolvedValue({ pageId: 0, path }),
-    })
+    const connection = withRegisteredPage(async () => ({ pageId: 0, path }))
 
     await expect(new MiniProgram(connection as any).waitForAppReady()).resolves.toBeUndefined()
-    expect(connection.send.mock.calls).toEqual([
-      ['App.getCurrentPage', {}, { timeout: 3_000 }],
-    ])
+    expect(connection.send).toHaveBeenLastCalledWith('App.getCurrentPage', {}, { timeout: 3_000 })
   })
 
   it.each([
@@ -91,14 +108,14 @@ describe('MiniProgram bounded readiness probes', () => {
     'timeout waiting for automator response',
     '[loader] unexpected current frame status timedout',
   ])('waits for page registration after %s within the same deadline', async (message) => {
-    const connection = Object.assign(new EventEmitter(), {
-      send: vi.fn().mockRejectedValueOnce(new Error(message)).mockResolvedValueOnce({ pageId: 2, path: 'pages/index/index' }),
-    })
+    const connection = withRegisteredPage(vi.fn()
+      .mockRejectedValueOnce(new Error(message))
+      .mockResolvedValueOnce({ pageId: 2, path: 'pages/index/index' }))
     const pending = new MiniProgram(connection as any).waitForAppReady(750)
 
     await vi.advanceTimersByTimeAsync(500)
     await expect(pending).resolves.toBeUndefined()
-    expect(connection.send.mock.calls).toEqual([
+    expect(connection.send.mock.calls.filter(([method]) => method === 'App.getCurrentPage')).toEqual([
       ['App.getCurrentPage', {}, { timeout: 750 }],
       ['App.getCurrentPage', {}, { timeout: 250 }],
     ])
@@ -106,7 +123,7 @@ describe('MiniProgram bounded readiness probes', () => {
 
   it('exhausts the original deadline when no page is registered', async () => {
     const connection = Object.assign(new EventEmitter(), {
-      send: vi.fn().mockResolvedValue({}),
+      send: vi.fn().mockResolvedValue({ result: false }),
     })
     const pending = new MiniProgram(connection as any).waitForAppReady(750)
     const result = expect(pending).rejects.toThrow('no ready page with a valid pageId and path')
@@ -114,20 +131,25 @@ describe('MiniProgram bounded readiness probes', () => {
     await vi.advanceTimersByTimeAsync(750)
     await result
     expect(connection.send.mock.calls).toEqual([
-      ['App.getCurrentPage', {}, { timeout: 750 }],
-      ['App.getCurrentPage', {}, { timeout: 250 }],
+      ['App.callFunction', expect.any(Object), { timeout: 750 }],
+      ['App.callFunction', expect.any(Object), { timeout: 250 }],
     ])
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('preserves non-readiness errors without another request', async () => {
-    const failure = new Error('unimplemented protocol method')
+  it.each(['App.callFunction', 'App.getCurrentPage'])('propagates a non-readiness error from %s without retry', async (method) => {
+    const failure = Object.assign(new Error('App initialization failed'), { method })
     const connection = Object.assign(new EventEmitter(), {
-      send: vi.fn().mockRejectedValue(failure),
+      send: vi.fn(async (request: string) => {
+        if (request === method) {
+          throw failure
+        }
+        return { result: true }
+      }),
     })
 
     await expect(new MiniProgram(connection as any).waitForAppReady()).rejects.toBe(failure)
-    expect(connection.send).toHaveBeenCalledTimes(1)
+    expect(connection.send).toHaveBeenCalledTimes(method === 'App.callFunction' ? 1 : 2)
     expect(vi.getTimerCount()).toBe(0)
   })
 

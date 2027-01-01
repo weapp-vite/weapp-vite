@@ -54,7 +54,7 @@ export async function compileVueLikeFile(options: {
     configService,
     compileOptionsState,
   } = options
-  if (configService.isDev && filename.endsWith('.vue')) {
+  if (configService.isDev) {
     // 自动路由内联属于生成步骤，拓扑基线始终使用条件编译后的源码。
     resolveVueEntryTopologySignature(configService, filename, options.topologySource ?? source)
   }

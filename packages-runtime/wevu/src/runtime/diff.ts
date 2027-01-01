@@ -1,3 +1,4 @@
+import { WEVU_JSX_ISLAND_DATA_KEY } from '@weapp-core/constants'
 import { getReactiveVersion, isReactive, toRaw, unref } from '../reactivity'
 import { hasOwn } from '../utils'
 import { isNoSetData } from './noSetData'
@@ -194,7 +195,9 @@ export function toPlain(value: any, seen = new WeakMap<object, any>(), options?:
   const functionPathSet = Array.isArray(options?.functionPaths) && options.functionPaths.length
     ? new Set(options.functionPaths)
     : undefined
-  return toPlainInternal(value, seen, new WeakSet(), options?.cache, options?.cacheEligibility, depth, budget, Boolean(options?.includeFunctions), functionPathSet, options?._path ?? '')
+  // JSX 投影每帧都是新对象；为每个节点递归判断可缓存性会重复遍历整棵子树。
+  const cache = options?._path === WEVU_JSX_ISLAND_DATA_KEY ? undefined : options?.cache
+  return toPlainInternal(value, seen, new WeakSet(), cache, options?.cacheEligibility, depth, budget, Boolean(options?.includeFunctions), functionPathSet, options?._path ?? '')
 }
 
 type DeepEqualCompare = (a: any, b: any) => boolean
@@ -245,13 +248,38 @@ function normalizeSetDataValue<T>(value: T): T | null {
   return value === undefined ? null : value
 }
 
+/** 只拆分编译器生成的稳定同序列表；用户数组、换位、增删和密集更新仍整体替换。 */
+function diffIslandRows(prev: any[], next: any[], path: string, output: Record<string, any>) {
+  const limit = Math.min(8, Math.floor(next.length / 3))
+  let changed: number[] | undefined
+  for (let i = 0; i < next.length; i++) {
+    if (next[i]?.key == null || prev[i]?.key !== next[i].key) {
+      output[path] = next
+      return
+    }
+    if (!isDeepEqual(prev[i], next[i])) {
+      if ((changed?.length ?? 0) >= limit) {
+        output[path] = next
+        return
+      }
+      ;(changed ??= []).push(i)
+    }
+  }
+  if (changed) {
+    for (const index of changed) {
+      // 微信宿主把 .0 当作对象字段，必须用 [0] 才能保留同数组的其他行。
+      output[`${path}[${index}]`] = next[index]
+    }
+  }
+}
+
 function assignNestedDiff(
   prev: any,
   next: any,
   path: string,
   output: Record<string, any>,
 ) {
-  if (isDeepEqual(prev, next)) {
+  if (Object.is(prev, next)) {
     return
   }
 
@@ -272,7 +300,10 @@ function assignNestedDiff(
   }
 
   if (Array.isArray(prev) && Array.isArray(next)) {
-    if (!isArrayEqual(prev, next, isDeepEqual)) {
+    if (prev.length === next.length && path.startsWith(`${WEVU_JSX_ISLAND_DATA_KEY}.`) && path.endsWith('.children')) {
+      diffIslandRows(prev, next, path, output)
+    }
+    else if (!isArrayEqual(prev, next, isDeepEqual)) {
       output[path] = normalizeSetDataValue(next)
     }
     return

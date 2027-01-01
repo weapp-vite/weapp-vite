@@ -1,6 +1,7 @@
 import type { ScrollPosition } from './helpers'
 import { getNativeComponentDescriptor } from '../../../shared/nativeComponents'
 import { registerControlledAttributeCommit } from '../../controlledAttributes/state'
+import { createHostElement, ensureOpenShadowRoot, resolveHostElementBase } from '../../hostElement'
 import { dispatchMiniProgramEvent, readBooleanAttribute, resolveContainingShadowRoot } from '../helpers'
 import { ensureNativeComponentStyle } from '../style'
 import { createScrollBoundaryTracker } from './boundaries'
@@ -12,7 +13,7 @@ import { scrollViewport } from './scroll'
 
 export { createScrollEventDetail } from './helpers'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 const SCROLL_END_DELAY = 150
 const POSITION_ATTRIBUTES = new Set(['scroll-into-view', 'scroll-into-view-offset', 'scroll-into-view-alignment', 'scroll-top', 'scroll-left', 'scroll-x', 'scroll-y'])
 const EVENT_OPTIONS = { bubbles: false, composed: false }
@@ -99,8 +100,8 @@ export class WeappScrollView extends BaseElement {
     if (this.#viewport || typeof document === 'undefined') {
       return
     }
-    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
+    const root = ensureOpenShadowRoot(this)
+    const style = createHostElement('style')
     style.textContent = `
       ${REFRESHER_STYLE}
       :host { min-width: 0; min-height: 0; }
@@ -119,9 +120,8 @@ export class WeappScrollView extends BaseElement {
       .viewport.no-scrollbar.scroll-x { scrollbar-width: auto; }
       .viewport.no-scrollbar::-webkit-scrollbar:vertical { display: none; width: 0; }
     `
-    const viewport = document.createElement('div')
-    viewport.className = 'viewport'
-    const slot = document.createElement('slot')
+    const viewport = createHostElement('div', 'viewport')
+    const slot = createHostElement('slot')
     slot.addEventListener('slotchange', () => this.#scrollIntoView(true))
     viewport.append(slot)
     viewport.addEventListener('scroll', (event) => {

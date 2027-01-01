@@ -1,4 +1,4 @@
-import type { Page } from '@weapp-vite/miniprogram-automator'
+import type { DomPage } from '../utils/domAcceptance/types'
 import { ok as assert } from 'node:assert'
 import { fs } from '@weapp-core/shared/node'
 import path from 'pathe'
@@ -17,14 +17,16 @@ import {
 const original = '/pages/issue-1592/index'
 const ranges = '/pages/issue-1592-ranges/index'
 
-async function texts(page: Page, selector: string) {
-  return Promise.all((await page.$$(selector)).map(async element => (await element.text()).trim()))
+async function texts(page: DomPage, selector: string) {
+  const elements = await page.$$(selector, { fallback: false, timeout: 5_000 })
+  return Promise.all(elements.map(async element => (await element.text()).trim()))
 }
 
 describe('e2e app: github-issues / issue #1592', { concurrent: false }, () => {
   beforeAll(async () => {
     await prepareGithubIssuesBuild()
-    const config = await fs.readJSON(path.join(DIST_ROOT, 'app.json'))
+    const config = await fs.readJSON<{ pages: string[] }>(path.join(DIST_ROOT, 'app.json'))
+    assert(config && Array.isArray(config.pages))
     for (const route of [original, ranges]) {
       expect(config.pages).toContain(route.slice(1))
       for (const ext of ['js', 'json', 'wxml']) {

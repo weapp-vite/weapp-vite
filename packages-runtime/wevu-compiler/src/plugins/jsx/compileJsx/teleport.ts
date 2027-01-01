@@ -9,7 +9,7 @@ import { normalizeInterpolationExpression, renderMustache } from './ast'
 import { compileJsxAttributes, readJsxAttributeExpression } from './attributes'
 import { recordJsxBinding } from './bindingManifest'
 import { addJsxDiagnostic } from './diagnostics'
-import { collectJsxDirectives } from './directives'
+import { collectJsxDirectives, recordDynamicJsxDirective } from './directives'
 
 const ROOT_PORTAL_TAG = 'root-portal'
 const TELEPORT_REMOVED_ATTRIBUTES = new Set(['to', 'defer', 'disabled', 'key'])
@@ -76,6 +76,63 @@ function hasTeleportClassOrStyle(attributes: JSXAttribute[]): boolean {
     && (attribute.name.name === 'class' || attribute.name.name === 'className' || attribute.name.name === 'style'))
 }
 
+function mapsToRootPortal(node: JSXElement, context: JsxCompileContext) {
+  if (!context.teleport.enabled) {
+    return false
+  }
+
+  const decision = resolveTeleportDecision({
+    supportsRootPortal: context.platform.supportsRootPortal === true,
+    to: resolveTeleportTarget(node),
+    spread: node.openingElement.attributes.some(attribute => t.isJSXSpreadAttribute(attribute)),
+  })
+  if (decision.kind === 'degrade') {
+    addJsxDiagnostic(context, node, TELEPORT_DEGRADE_CODES[decision.reason], decision.message, context.teleport.unsupported === 'error' ? 'error' : 'warning')
+    return false
+  }
+  return true
+}
+
+function reportPortalHints(node: JSXElement, context: JsxCompileContext, attrs: JSXAttribute[]) {
+  // 版本满足时不提示；无法确认版本时同一次构建只提示一次门槛。
+  if (consumeBaseLibraryHint(context.baseLibrary, {
+    topic: ROOT_PORTAL_BASE_LIBRARY_HINT_TOPIC,
+    minimum: ROOT_PORTAL_ENABLE_MIN_SDK_VERSION,
+  })) {
+    addJsxDiagnostic(context, node, 'WV1010', ROOT_PORTAL_BASE_LIBRARY_HINT_MESSAGE)
+  }
+
+  if (hasTeleportClassOrStyle(attrs)) {
+    addJsxDiagnostic(context, node, 'WV1009', '<Teleport> 的 class/style 会落在 root-portal 宿主节点上，可能无法按预期作用于内部弹层，建议把样式写在内层节点。')
+  }
+}
+
+/** 条件岛中的 Teleport 也要在 JSX 降级前确定宿主；保留控制流，让隐藏分支不执行子组件。 */
+export function lowerIslandTeleport(node: JSXElement, context: JsxCompileContext) {
+  const mapped = mapsToRootPortal(node, context)
+  const name = mapped ? ROOT_PORTAL_TAG : 'Fragment'
+  const attrs = node.openingElement.attributes.filter((attr): attr is JSXAttribute => {
+    if (!t.isJSXAttribute(attr) || !t.isJSXIdentifier(attr.name)) {
+      return false
+    }
+    const key = attr.name.name
+    return key === 'key' || key === 'v-if' || key === 'v-else-if' || key === 'v-else'
+      || (mapped && !TELEPORT_REMOVED_ATTRIBUTES.has(key))
+  })
+  if (mapped) {
+    reportPortalHints(node, context, attrs)
+    const disabled = findJsxAttribute(node, 'disabled')
+    const value = disabled && readJsxAttributeExpression(disabled.value)
+    const enable = value ? t.unaryExpression('!', value) : t.booleanLiteral(!disabled)
+    attrs.push(t.jsxAttribute(t.jsxIdentifier('enable'), t.jsxExpressionContainer(enable)))
+  }
+  node.openingElement.name = t.jsxIdentifier(name)
+  node.openingElement.attributes = attrs
+  if (node.closingElement) {
+    node.closingElement.name = t.jsxIdentifier(name)
+  }
+}
+
 export function compileJsxTeleport(
   node: JSXElement,
   context: JsxCompileContext,
@@ -95,42 +152,15 @@ export function compileJsxTeleport(
       value => renderMustache(value, context),
     )
   }
-  if (!context.teleport.enabled) {
+  if (!mapsToRootPortal(node, context)) {
     return wrapIf(compileJsxChildren(node.children, context))
   }
 
-  const decision = resolveTeleportDecision({
-    supportsRootPortal: context.platform.supportsRootPortal === true,
-    to: resolveTeleportTarget(node),
-    spread: node.openingElement.attributes.some(attribute => t.isJSXSpreadAttribute(attribute)),
-  })
-  if (decision.kind === 'degrade') {
-    addJsxDiagnostic(context, node, TELEPORT_DEGRADE_CODES[decision.reason], decision.message, context.teleport.unsupported === 'error' ? 'error' : 'warning')
-    return wrapIf(compileJsxChildren(node.children, context))
+  if (recordDynamicJsxDirective(directives, context)) {
+    return registerDynamicIsland(node, context, 'closure')
   }
-
-  const dynamicDirective = ['v-for', 'v-slots', 'v-model', 'v-models'].find(name => directives.has(name))
-  if (dynamicDirective) {
-    if (dynamicDirective === 'v-model' || dynamicDirective === 'v-models') {
-      context.bindingManifest.features.model = true
-    }
-    context.warnings.push(`JSX ${dynamicDirective} 无法直接映射当前静态 WXML，已生成 dynamic island。`)
-    return registerDynamicIsland(node as unknown as Expression, context, 'closure')
-  }
-
-  // 版本满足时不提示；无法确认版本时同一次构建只提示一次门槛。
-  if (consumeBaseLibraryHint(context.baseLibrary, {
-    topic: ROOT_PORTAL_BASE_LIBRARY_HINT_TOPIC,
-    minimum: ROOT_PORTAL_ENABLE_MIN_SDK_VERSION,
-  })) {
-    addJsxDiagnostic(context, node, 'WV1010', ROOT_PORTAL_BASE_LIBRARY_HINT_MESSAGE)
-  }
-
   const passthroughAttributes = resolveTeleportPassthroughAttributes(node)
-  if (hasTeleportClassOrStyle(passthroughAttributes)) {
-    addJsxDiagnostic(context, node, 'WV1009', '<Teleport> 的 class/style 会落在 root-portal 宿主节点上，可能无法按预期作用于内部弹层，建议把样式写在内层节点。')
-  }
-
+  reportPortalHints(node, context, passthroughAttributes)
   const attrs = [
     `enable="${resolveTeleportEnable(node, context)}"`,
     ...compileJsxAttributes(passthroughAttributes, context, { isComponent: false, tagName: ROOT_PORTAL_TAG }),

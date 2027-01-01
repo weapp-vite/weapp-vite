@@ -3,14 +3,14 @@ import type { EncodedSourceMapLike } from '../../../../utils/sourcemap'
 import * as t from '@weapp-vite/ast/babelTypes'
 import MagicString from 'magic-string'
 import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse, parseJsLike, traverse } from '../../../../utils/babel'
-import { JSON_MACROS } from './parse'
+import { assertSingleMacro, JSON_MACROS } from './parse'
 
 /**
  * 移除 `<script setup>` 中的 JSON 宏语句，返回剥离后的代码与宏源码片段。
  */
 export function stripScriptSetupMacroStatements(
   content: string,
-  ast: { program?: { body?: Statement[] } },
+  ast: File,
   filename: string,
   sourceMap?: {
     source: string
@@ -19,16 +19,16 @@ export function stripScriptSetupMacroStatements(
   },
 ): {
   stripped: string
+  statements: Statement[]
+  calls: Set<t.CallExpression>
   macroStatementSources: string[]
   map?: EncodedSourceMapLike
 } {
-  const ms = sourceMap
-    ? new MagicString(sourceMap.source, { offset: sourceMap.offset })
-    : new MagicString(content)
+  const statements: Statement[] = []
+  const calls = new Set<t.CallExpression>()
   const macroStatementSources: string[] = []
 
-  const body: Statement[] = ast.program?.body ?? []
-  for (const statement of body) {
+  for (const statement of ast.program.body) {
     if (!t.isExpressionStatement(statement)) {
       continue
     }
@@ -40,33 +40,64 @@ export function stripScriptSetupMacroStatements(
     if (!JSON_MACROS.has(name)) {
       continue
     }
-    if (expr.arguments.length !== 1) {
-      throw new Error(`${name}() 在 ${filename} 中必须且只能传 1 个参数。`)
-    }
+    calls.add(expr)
 
     if (typeof statement.start === 'number' && typeof statement.end === 'number') {
       macroStatementSources.push(content.slice(statement.start, statement.end))
-    }
-
-    if (typeof statement.start === 'number' && typeof statement.end === 'number') {
-      ms.remove(statement.start, statement.end)
+      statements.push(statement)
     }
   }
 
-  const stripped = sourceMap ? ms.slice(0, content.length) : ms.toString()
-  const result = { stripped, macroStatementSources }
-  if (!sourceMap || stripped === content) {
-    return result
+  // 静态提取只需验证调用位置。仍检查所有子树（包括宏的参数），动态求值才构建绑定和 NodePath。
+  const names = new Set<string>()
+  t.traverseFast(ast, (node) => {
+    if (t.isCallExpression(node) && t.isIdentifier(node.callee) && JSON_MACROS.has(node.callee.name)) {
+      if (!calls.has(node)) {
+        throw new Error(`${node.callee.name}() 必须在 <script setup> 顶层语句中使用（${filename}）。`)
+      }
+      names.add(node.callee.name)
+    }
+  })
+  const macroName = assertSingleMacro(names, filename)
+  for (const call of calls) {
+    if (call.arguments.length !== 1) {
+      throw new Error(`${macroName}() 在 ${filename} 中必须且只能传 1 个参数。`)
+    }
   }
-  const sourceFile = sourceMap.sourceFile
+
+  // JSX 入口直接消费已确认的语句节点；只有需要剥离文本或位置映射时才构造 MagicString。
+  let rewritten: MagicString | undefined
+  function rewrite() {
+    if (!rewritten) {
+      rewritten = sourceMap
+        ? new MagicString(sourceMap.source, { offset: sourceMap.offset })
+        : new MagicString(content)
+      for (const statement of statements) {
+        rewritten.remove(statement.start!, statement.end!)
+      }
+    }
+    return rewritten
+  }
+  let stripped: string | undefined
   let map: EncodedSourceMapLike | undefined
   return {
-    ...result,
+    statements,
+    calls,
+    macroStatementSources,
+    get stripped() {
+      if (!statements.length) {
+        return content
+      }
+      return stripped ??= sourceMap ? rewrite().slice(0, content.length) : rewrite().toString()
+    },
     get map() {
-      return map ??= ms.generateMap({
+      if (!sourceMap || !statements.length) {
+        return undefined
+      }
+      return map ??= rewrite().generateMap({
         hires: true,
         includeContent: true,
-        source: sourceFile,
+        source: sourceMap.sourceFile,
       }) as EncodedSourceMapLike
     },
   }

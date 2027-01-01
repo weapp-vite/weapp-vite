@@ -9,6 +9,8 @@ export interface MiniProgramIntrinsicElementBaseAttributes {
   hidden?: boolean
   key?: string | number
   onTap?: MiniProgramIntrinsicEventHandler
+  onTapCapture?: MiniProgramIntrinsicEventHandler
+  onClickCapture?: MiniProgramIntrinsicEventHandler
   catchTap?: MiniProgramIntrinsicEventHandler
   captureBindTap?: MiniProgramIntrinsicEventHandler
   captureCatchTap?: MiniProgramIntrinsicEventHandler

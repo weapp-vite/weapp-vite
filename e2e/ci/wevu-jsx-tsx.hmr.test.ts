@@ -7,6 +7,7 @@ import { cleanupResidualDevProcesses } from '../utils/dev-process-cleanup'
 import { createDevProcessEnv } from '../utils/dev-process-env'
 import { replaceFileByRename, waitForFileContains } from '../utils/hmr-helpers'
 import {
+  collectGeneratedScripts,
   WEVU_JSX_APP_ROOT,
   WEVU_JSX_CLI_PATH,
   WEVU_JSX_DIST_ROOT,
@@ -86,6 +87,14 @@ describe('wevu JSX/TSX disk HMR', { concurrent: false }, () => {
     await devProcess?.stop(5_000)
     devProcess = undefined
     await cleanupResidualDevProcesses()
+  })
+
+  it('does not install a second Vue HMR runtime in the mini-program development bundle', async () => {
+    const scripts = await collectGeneratedScripts()
+    expect(scripts.some(file => file.relativePath === 'pages/tsx-basic/index.js')).toBe(true)
+    for (const file of scripts) {
+      expect(file.code, file.relativePath).not.toContain('__VUE_HMR_RUNTIME__')
+    }
   })
 
   it('propagates entry, shared module and SFC JSX/TSX changes through one watcher', async () => {

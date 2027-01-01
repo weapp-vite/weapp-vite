@@ -86,7 +86,8 @@ export async function compileHmrBatch(options: CompileHmrBatchOptions) {
         if (asset.type !== 'asset' || !asset.fileName.endsWith(`.${extension}`)) {
           continue
         }
-        let code = Buffer.from(asset.source).toString('utf8')
+        const source = asset.source
+        let code = typeof source === 'string' ? source : Buffer.from(source).toString('utf8')
         for (const preparation of preparations) {
           const result = await preparation.transformTemplate?.({ fileName: asset.fileName, code })
           if (result) {

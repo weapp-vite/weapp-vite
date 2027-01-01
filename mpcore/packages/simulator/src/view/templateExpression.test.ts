@@ -22,6 +22,18 @@ describe('template expression', () => {
     expect(resolveTemplateExpression(source, 'index + 1')).toBe(2)
   })
 
+  it('preserves fractions and quoted text alongside numeric WXML paths (#852)', () => {
+    const source = { rows: [[1.5, 2]], item2: [4] }
+    expect(resolveTemplateExpression(source, '{{1050.95}}')).toBe(1050.95)
+    expect(resolveTemplateExpression(source, '[.5, -1.25, 1.5e2, rows.0.1 + .5, item2.0]'))
+      .toEqual([0.5, -1.25, 150, 2.5, 4])
+    expect(resolveTemplateExpression(source, `\`v.1 \${rows.0.0} \${"release.2 notes"}\``)).toBe('v.1 1.5 release.2 notes')
+    expect(resolveTemplateExpression(source, 'rows[0].1')).toBe(2)
+    for (const invalid of ['[rows .5]', 'rows.0 +', '1.2.3 || "bad"', '!(1e2.3)', '!(0x11.1)']) {
+      expect(resolveTemplateExpression(source, invalid), invalid).toBeUndefined()
+    }
+  })
+
   it('does not execute calls or expose constructor chains', () => {
     const callback = vi.fn(() => 'called')
     const source = { callback, value: {} }

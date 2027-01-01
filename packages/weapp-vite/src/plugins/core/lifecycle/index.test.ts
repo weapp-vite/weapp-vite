@@ -1,7 +1,9 @@
 import type { ResolvedConfig, ViteDevServer } from 'vite'
 import type { CorePluginState } from '../helpers'
+import { rolldown } from 'rolldown'
 import { describe, expect, it, vi } from 'vitest'
-import { createLogicalEntryId } from '../../../moduleGraph/protocol'
+import { callPluginHook } from '../../../../test/pluginHook'
+import { createLogicalEntryId, createLogicalEntrySpecifier, createSidecarSourceSpecifier } from '../../../moduleGraph/protocol'
 import { createModuleGraphService } from '../../../moduleGraph/service'
 import { createWebRuntimeNativeInject, getWebRuntimeGlobalResolvedId, getWebRuntimeGlobalVirtualId, WEB_RUNTIME_INJECT_RESOLVED_ID } from '../../../runtime/config/internal/injectRequestGlobals/nativeInject'
 import { beginHmrStyleUpdatePlan, createHmrStyleUpdatePlan, getHmrStyleUpdatePlan, recordHmrStyleUpdate, settleHmrStyleUpdatePlan, withHmrStyleUpdatePlan } from '../../../runtime/hmrStyleUpdate'
@@ -80,8 +82,45 @@ describe('createCoreLifecyclePlugin', () => {
     expect(globalBridge.code).not.toContain('virtual:unrelated-user-global')
     expect(globalBridge.code).not.toContain('installWebRuntime')
 
-    const resolved = await (plugin.resolveId as (id: string) => Promise<{ id: string }>)(getWebRuntimeGlobalVirtualId('fetch'))
+    const resolved = await callPluginHook(plugin.resolveId as any, {}, getWebRuntimeGlobalVirtualId('fetch'))
     expect(resolved.id).toBe(getWebRuntimeGlobalResolvedId('fetch'))
+  })
+
+  it('retains a logical page and its encoded sidecar even when unreferenced imports are tree-shaken', async () => {
+    const { plugin } = createStyleLifecycle()
+    const page = '/src/pages/home.tsx'
+    const logical = createLogicalEntrySpecifier(page, 'page')
+    const sidecar = createSidecarSourceSpecifier(page, '/src/pages/home.json', 'json').replaceAll('weapp-vite-', '%77eapp-vite-')
+    const bundle = await rolldown({
+      input: 'root.js',
+      treeshake: { moduleSideEffects: false },
+      plugins: [
+        { name: plugin.name, resolveId: plugin.resolveId },
+        {
+          name: 'page-inputs',
+          resolveId: id => id,
+          load(id) {
+            if (id === 'root.js') {
+              return `import ${JSON.stringify(logical)}; import "unused.js";`
+            }
+            if (id === createLogicalEntryId(page, 'page')) {
+              return `import ${JSON.stringify(sidecar)}; Page({});`
+            }
+            return id === sidecar ? 'registerMetadata();' : 'unused();'
+          },
+        },
+      ],
+    })
+    try {
+      const { output } = await bundle.generate({ format: 'esm' })
+      const code = output.filter(item => item.type === 'chunk').map(item => item.code).join('\n')
+      expect(code).toContain('registerMetadata()')
+      expect(code).toContain('Page(')
+      expect(code).not.toContain('unused()')
+    }
+    finally {
+      await bundle.close()
+    }
   })
 
   it('clears native ownership before an early build failure and releases each completed generation', async () => {

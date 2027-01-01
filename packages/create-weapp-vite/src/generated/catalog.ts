@@ -45,7 +45,7 @@ export const TEMPLATE_CATALOG = {
   '@vitejs/devtools': '0.9.3',
   '@vitejs/devtools-kit': '0.9.3',
   '@vitejs/plugin-vue': '^6.1.2',
-  '@vue/babel-plugin-jsx': '3.0.0',
+  '@vue-jsx/compiler': '3.3.0-rc.8',
   '@vue/compiler-core': '^3.5.48',
   '@vue/compiler-dom': '^3.5.48',
   '@vue/language-core': '~3.4.5',

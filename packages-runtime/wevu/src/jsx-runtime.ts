@@ -26,6 +26,8 @@ export type WevuJsxHostAttributes = {
   hidden?: boolean
   key?: number | string
   onTap?: WevuJsxEventHandler
+  onTapCapture?: WevuJsxEventHandler
+  onClickCapture?: WevuJsxEventHandler
   catchTap?: WevuJsxEventHandler
   captureBindTap?: WevuJsxEventHandler
   captureCatchTap?: WevuJsxEventHandler

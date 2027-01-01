@@ -17,6 +17,14 @@ type HostCompilationMeta = NonNullable<VueTransformResult['meta']> & {
 export const componentResolutionDependencies = new WeakMap<CompileVueFileOptions, Set<string>>()
 
 const compilerScriptModules = new Set([WEVU_CLASS_STYLE_RUNTIME_MODULE])
+const graphsWithJsxInputs = new WeakSet<CompilerContext['moduleGraphService']>()
+
+/** 没有 JSX 展开的工程跳过反查；删除、替换后的真实归属始终以当前依赖图为准。 */
+export function collectJsxTemplateOwners(graph: CompilerContext['moduleGraphService'], file: string) {
+  return graphsWithJsxInputs.has(graph) && /\.[cm]?[jt]sx?$/.test(file)
+    ? graph.collectAffectedEntries(file, 'jsx')
+    : undefined
+}
 
 /** 宿主解析输入独立保存，JSON-only 刷新可以替换编译器自己的外部块依赖。 */
 export function applyComponentResolutionDependencies(result: VueTransformResult, options: CompileVueFileOptions, filename: string) {
@@ -78,9 +86,12 @@ export function syncVueCompilationDependencies(options: {
 
   const jsxDependencies = result.meta?.jsxDependencies ?? []
   addNormalizedWatchFiles(pluginCtx, jsxDependencies)
-  ctx.moduleGraphService.replaceEntryDependencies(filename, 'jsx', jsxDependencies)
+  const sources = getCompilerSourceSnapshot(configService)
+  if (jsxDependencies.length) {
+    graphsWithJsxInputs.add(ctx.moduleGraphService)
+  }
+  ctx.moduleGraphService.replaceEntryDependencies(filename, 'jsx', jsxDependencies, id => compilerSnapshotSourceId(sources, id))
   const scriptDependencies = getVueCompilationDependencies(result)
   addNormalizedWatchFiles(pluginCtx, scriptDependencies)
-  const sources = getCompilerSourceSnapshot(configService)
   ctx.moduleGraphService.replaceEntryDependencies(filename, 'script', scriptDependencies, id => compilerSnapshotSourceId(sources, id))
 }

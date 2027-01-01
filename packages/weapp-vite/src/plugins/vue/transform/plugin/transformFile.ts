@@ -120,11 +120,6 @@ export async function transformVueLikeFile(options: {
       isDev: configService.isDev,
       readFileCached,
     }))
-    if (configService.isDev && filename.endsWith('.vue')) {
-      // 与增量构建共用已准备输入；完整扫描提交拓扑时只读取事实，不重新解析整个闭包。
-      resolveVueEntryTopologySignature(configService, filename, source)
-    }
-
     const { isPage, isApp } = await measureStage('matchPageEntry', async () => await resolveTransformEntryFlags({
       pageMatcher,
       setPageMatcher,
@@ -155,12 +150,31 @@ export async function transformVueLikeFile(options: {
           source: transformedSource,
         }))
       : undefined
+    const resolveOptions = () => createCompileVueFileOptions(
+      ctx,
+      pluginCtx,
+      filename,
+      isPage,
+      isApp,
+      configService,
+      {
+        reExportResolutionCache,
+        classStyleRuntimeWarned,
+        compileOptionsCache,
+        componentMetaCache,
+        nativeSlotContextCache,
+      },
+      resolvedPageLayoutPlan,
+      appShell,
+    )
+    const jsxOptions = /\.[jt]sx$/.test(filename) ? resolveOptions() : undefined
     const pageLayoutSignature = createCompilerPageLayoutPlanSignature(resolvedPageLayoutPlan)
     const appShellSignature = createCompilerAppShellSignature(isPage && !isApp ? appShell : undefined)
     if (
       cachedCompilation
       && (
-        cachedCompilation.pageLayoutSignature !== pageLayoutSignature
+        cachedCompilation.jsxComponentEntry !== jsxOptions?.jsx?.componentEntry
+        || cachedCompilation.pageLayoutSignature !== pageLayoutSignature
         || cachedCompilation.appShellSignature !== appShellSignature
       )
     ) {
@@ -169,10 +183,8 @@ export async function transformVueLikeFile(options: {
     }
     const dirtyVueEntryIds = ctx.runtimeState?.build?.hmr?.dirtyVueEntryIds
     const dirtyEntryId = resolveDirtyVueEntryId(dirtyVueEntryIds, filename)
-    const isJsxTemplateDependencyDirty = Boolean(
-      dirtyEntryId
-      && /\.(?:jsx|tsx)$/.test(ctx.runtimeState?.build?.hmr?.profile?.file ?? ''),
-    )
+    // 脏入口已由依赖图按整个批次计算；profile.file 只描述其中一个文件，不能判定缓存可用。
+    const isJsxTemplateDependencyDirty = Boolean(dirtyEntryId && cachedCompilation?.result.meta?.jsxDependencies?.length)
     const isCssImporterDirty = isVueCssImporterDirtyReasonSummary(
       ctx.runtimeState?.build?.hmr?.profile?.dirtyReasonSummary,
     )
@@ -217,23 +229,12 @@ export async function transformVueLikeFile(options: {
       }
     }
     const { currentStyleIndependentSignature } = reuseResult
-    const compileOptions = createCompileVueFileOptions(
-      ctx,
-      pluginCtx,
-      filename,
-      isPage,
-      isApp,
-      configService,
-      {
-        reExportResolutionCache,
-        classStyleRuntimeWarned,
-        compileOptionsCache,
-        componentMetaCache,
-        nativeSlotContextCache,
-      },
-      resolvedPageLayoutPlan,
-      appShell,
-    )
+    const compileOptions = jsxOptions ?? resolveOptions()
+
+    if (configService.isDev && compileOptions.jsx?.componentEntry !== false) {
+      // 只登记真实入口，工具模块的默认导出不能改变组件注册拓扑。
+      resolveVueEntryTopologySignature(configService, filename, source)
+    }
 
     const jsonOnlyResult = await measureVueHmrStage('refreshJsonConfig', 'vueCompileMs', async () => {
       return await tryRefreshJsonOnlyVueCompilation({
@@ -333,6 +334,7 @@ export async function transformVueLikeFile(options: {
     })
     const finalized = compilationCache.get(filename)
     if (finalized) {
+      finalized.jsxComponentEntry = jsxOptions?.jsx?.componentEntry
       options.validatedCompilations?.add(finalized.result)
     }
 

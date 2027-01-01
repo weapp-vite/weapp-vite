@@ -311,7 +311,15 @@ export async function compileVueFile(
     result.template = wrapInitialSetupTemplate(result.template, platform)
   }
 
-  result.meta!.templateRegistrationSignature = createTemplateRegistrationSignature(parsed.descriptor, result.template)
+  const signature = createTemplateRegistrationSignature(parsed.descriptor, result.template)
+  if (scriptPhase.jsx) {
+    result.meta!.jsxDependencies = scriptPhase.jsx.dependencies
+    result.meta!.jsxDynamicIslands = scriptPhase.jsx.dynamicIslands
+    result.meta!.templateRegistrationSignature = `${signature}:${scriptPhase.jsx.signature}`
+  }
+  else {
+    result.meta!.templateRegistrationSignature = signature
+  }
 
   return result
 }

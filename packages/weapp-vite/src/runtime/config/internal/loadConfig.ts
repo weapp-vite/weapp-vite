@@ -293,6 +293,8 @@ export function createLoadConfig(options: LoadConfigFactoryOptions) {
     } = configureBuildAndPlugins({
       config,
       pluginOnly,
+      wevuJsx: Boolean(packageJson.dependencies?.wevu || packageJson.devDependencies?.wevu)
+        && config.weapp?.vue?.enable !== false && !config.weapp?.react && !pluginOnly,
       oxcRolldownPlugin,
       oxcVitePlugin,
       injectBuiltinAliases,

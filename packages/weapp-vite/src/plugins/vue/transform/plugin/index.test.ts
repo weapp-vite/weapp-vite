@@ -150,7 +150,7 @@ describe('createVueTransformPlugin lifecycle', () => {
     })
   })
 
-  it('invalidates dirty vue entry caches with normalized path keys', async () => {
+  it('prefers exact dirty entry keys even after falling back to normalized paths', async () => {
     normalizeFsResolvedIdMock.mockImplementation((id: string) => id.replace(/\\/g, '/'))
     const { invalidateDirtyVueEntryCaches } = await import('./index')
     const compilationCache = new Map<string, any>([
@@ -158,9 +158,14 @@ describe('createVueTransformPlugin lifecycle', () => {
         source: '<script setup />',
         refreshToken: 0,
       }],
+      ['D:/project/src/page.tsx', { refreshToken: 1 }],
+      ['D:\\project\\src\\page.tsx', { refreshToken: 0 }],
     ])
 
-    invalidateDirtyVueEntryCaches(new Set(['D:/project/src/app.vue']), compilationCache)
+    invalidateDirtyVueEntryCaches(new Set(['D:/project/src/app.vue', 'D:/project/src/page.tsx']), compilationCache)
+
+    expect(compilationCache.get('D:/project/src/page.tsx').refreshToken).toBe(2)
+    expect(compilationCache.get('D:\\project\\src\\page.tsx').refreshToken).toBe(0)
 
     expect(compilationCache.get('D:\\project\\src\\app.vue')).toEqual({
       source: '<script setup />',
@@ -427,7 +432,6 @@ describe('createVueTransformPlugin lifecycle', () => {
 
     expect(plugin.transform).toEqual(expect.any(Function))
     expect(plugin.load).toEqual(expect.any(Function))
-    expect(plugin.resolveId).toEqual(expect.any(Function))
 
     const transform = getHookHandler(plugin.transform as any)
     const load = getHookHandler(plugin.load as any)

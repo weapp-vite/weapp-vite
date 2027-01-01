@@ -8,6 +8,7 @@ import type { JsonConfig, JsonMergeContext, JsonMergeStrategy } from '../../../.
 import type { CompilerAppShell, CompilerPageLayoutPlan } from '../../../../types/pageLayout'
 import type { WevuDefaults } from '../../../../types/wevu'
 import type { EncodedSourceMapLike } from '../../../../utils/sourcemap'
+import type { JsxDynamicIslandMetadata } from '../../../jsx/compileJsx/types'
 import type { ResolveSfcBlockSrcOptions } from '../../../utils/vueSfc'
 import type { TemplateCompileOptions, TemplateCompileResult } from '../../compiler/template'
 import type { NativeSlotContextAnalysisCache } from './nativeSlotContext/index'
@@ -70,12 +71,7 @@ export interface VueTransformResult {
       autoImportTagsMap?: Record<string, string>
       autoUsingComponentsMap: Record<string, string>
     }
-    jsxDynamicIslands?: Array<{
-      id: string
-      expression: string
-      reason: 'closure' | 'dynamic-component' | 'dynamic-spread' | 'spread-child' | 'unsupported-import' | 'unsupported-call'
-      captures: string[]
-    }>
+    jsxDynamicIslands?: JsxDynamicIslandMetadata[]
     /**
      * JSX 模板静态展开时读取的源码依赖。
      *
@@ -197,7 +193,11 @@ export interface CompileVueFileOptions {
   sfcSrc?: ResolveSfcBlockSrcOptions
   /** JSX/TSX 跨文件静态展开的同步源码读取；未提供时读取磁盘。 */
   jsx?: {
-    readFile: (filename: string) => string
+    readFile?: (filename: string) => string
+    /** 宿主选定的真实源码路径；虚拟模块和运行时依赖不参与静态展开。 */
+    resolveId?: (source: string, importer: string) => Promise<string | undefined>
+    /** 仅在宿主明确识别为工具模块时关闭默认导出的组件入口转换。 */
+    componentEntry?: boolean
   }
   wevuDefaults?: WevuDefaults
   /**

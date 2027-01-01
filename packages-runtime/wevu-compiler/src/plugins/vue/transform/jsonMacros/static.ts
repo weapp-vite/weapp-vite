@@ -57,16 +57,14 @@ export function resolveStaticLiteralValue(node: t.Expression): unknown {
 }
 
 export function resolveStaticJsonMacroConfig(
-  macroStatements: any[],
+  calls: Iterable<t.CallExpression>,
   options?: {
     merge?: (target: Record<string, any>, source: Record<string, any>) => Record<string, any> | void
   },
 ) {
   let accumulator: Record<string, any> = {}
-  for (const statementPath of macroStatements) {
-    const callPath = statementPath.get('expression')
-    const argPath = callPath.get('arguments.0')
-    const arg = argPath?.node
+  for (const call of calls) {
+    const arg = call.arguments[0]
     if (!arg || !t.isExpression(arg)) {
       return undefined
     }

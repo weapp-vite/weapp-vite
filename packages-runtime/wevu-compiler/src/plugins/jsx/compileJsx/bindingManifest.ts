@@ -32,7 +32,8 @@ export function recordJsxBinding(
   kind: WevuBindingKind,
   outputPath?: string,
 ) {
-  const expression = normalizeInterpolationExpression(node, context)
+  // 动态岛的表达式由注入的 computed 执行，宿主只订阅它的结果，不生成第二个 WXML 求值器。
+  const expression = outputPath ?? normalizeInterpolationExpression(node, context)
   const sourceFile = resolveBindingSourceFile(context, node.loc?.filename)
   const sourceLocation = node.loc && node.start != null && node.end != null
     ? {

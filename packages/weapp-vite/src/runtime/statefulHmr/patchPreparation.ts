@@ -23,14 +23,18 @@ export async function prepareHmrPatch(
 ): Promise<PreparedHmrCode> {
   const transformed = await transformHmrPatch(patch, preparations, sourcemap)
   let { code, map } = transformed
-  code = transformStatefulHmrPatchImports(code, {
-    ...imports,
-    onMap: sourcemap
-      ? (value) => {
-          map = composeSourceMaps(value, map)
-        }
-      : undefined,
-  })
+  // 失效通知与多数工厂补丁没有模块声明；此时不需要解析绑定或创建恒等映射。
+  // 必须在 provider 转换之后判断，含模块关键字的代码仍经完整的导入与导出检查。
+  if (/\b(?:import|export)\b/.test(code)) {
+    code = transformStatefulHmrPatchImports(code, {
+      ...imports,
+      onMap: sourcemap
+        ? (value) => {
+            map = composeSourceMaps(value, map)
+          }
+        : undefined,
+    })
+  }
   const result = await transformWithOxc(code, patch.filename, {
     assumptions: { setPublicClassFields: true },
     lang: 'js',
@@ -48,6 +52,9 @@ export async function prepareHmrPatch(
 
 /** 合并补丁同时映射闭包和传输包装；只在最终文件末尾输出一个 inline map。 */
 export function bundleHmrCode(parts: PreparedHmrCode[], prefix = '', suffix = ''): string {
+  if (!parts.some(part => part.map)) {
+    return prefix + parts.map(part => `(() => {\n${part.code}\n})();`).join('\n') + suffix
+  }
   const bundle = new Bundle({ separator: '\n', intro: prefix })
   const maps = new Map<string, EncodedSourceMapLike>()
   for (const part of parts) {
@@ -60,9 +67,6 @@ export function bundleHmrCode(parts: PreparedHmrCode[], prefix = '', suffix = ''
   }
   bundle.append(suffix)
   const code = bundle.toString()
-  if (!maps.size) {
-    return code
-  }
   const generated = bundle.generateMap({ hires: true, includeContent: true })
   const map = remapping(generated as any, (source, context) => context.depth === 1 ? maps.get(source) as any ?? null : null)
   return `${code}\n//# sourceMappingURL=data:application/json;charset=utf-8;base64,${Buffer.from(JSON.stringify(map)).toString('base64')}`

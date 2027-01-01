@@ -17,7 +17,7 @@ export function mayContainJsonMacro(content: string) {
 
 export function parseScriptSetupAst(content: string, filename: string): BabelFile {
   try {
-    return babelParse(content, BABEL_TS_MODULE_PARSER_OPTIONS) as BabelFile
+    return babelParse(content, { ...BABEL_TS_MODULE_PARSER_OPTIONS, sourceFilename: filename }) as BabelFile
   }
   catch (error) {
     const message = error instanceof Error ? error.message : String(error)

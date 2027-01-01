@@ -13,7 +13,7 @@ import type {
   WatchStopHandle,
 } from './watch/types'
 import { getCurrentInstance, setCurrentInstance } from '../runtime/hooks'
-import { effect, onScopeDispose, stop } from './core'
+import { effect, stop } from './core'
 import { applyDeepWatchGetter, createWatchGetter, dispatchScheduledJob } from './watch/helpers'
 
 export type {
@@ -131,6 +131,10 @@ export function watch(
   }
 
   runner = effect(() => getter(), {
+    onStop() {
+      cleanup?.()
+      cleanup = undefined
+    },
     scheduler: () => {
       if (paused) {
         return
@@ -140,11 +144,7 @@ export function watch(
     lazy: true,
   })
 
-  const doStop = () => {
-    cleanup?.()
-    cleanup = undefined
-    stop(runner)
-  }
+  const doStop = () => stop(runner)
   stopHandle = doStop as WatchStopHandle
   stopHandle.stop = doStop
   stopHandle.pause = () => {
@@ -167,7 +167,6 @@ export function watch(
   else {
     oldValue = runner()
   }
-  onScopeDispose(stopHandle)
   return stopHandle
 }
 
@@ -218,6 +217,10 @@ export function watchEffect(
     },
     {
       lazy: true,
+      onStop() {
+        cleanup?.()
+        cleanup = undefined
+      },
       scheduler: () => {
         if (paused) {
           return
@@ -228,11 +231,7 @@ export function watchEffect(
   )
   scheduleJob(true)
 
-  const doStop = () => {
-    cleanup?.()
-    cleanup = undefined
-    stop(runner)
-  }
+  const doStop = () => stop(runner)
   const stopHandle = doStop as WatchStopHandle
   stopHandle.stop = doStop
   stopHandle.pause = () => {
@@ -248,7 +247,6 @@ export function watchEffect(
     paused = false
     scheduleJob(true)
   }
-  onScopeDispose(stopHandle)
   return stopHandle
 }
 

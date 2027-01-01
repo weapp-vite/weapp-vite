@@ -52,6 +52,25 @@ export class StatefulHmrSnapshotScheduler {
     }
   }
 
+  /** 捕获尚未启动的单文件刷新；只有同一代交付真正开始构建快照时才能接管。 */
+  captureRefreshHandoff(file: string): (() => void) | undefined {
+    if (!this.timer || this.pendingMode !== 'refresh' || this.pendingFiles.size !== 1 || !this.pendingFiles.has(file)) {
+      return
+    }
+    const revision = this.revision
+    return () => {
+      // 等待 provider 时可能已有新保存（即使路径相同）、完整重建或定时器到期。
+      if (!this.timer || this.revision !== revision) {
+        return
+      }
+      clearTimeout(this.timer)
+      this.timer = undefined
+      this.pendingMode = undefined
+      this.pendingFiles.clear()
+      this.notifyChanged()
+    }
+  }
+
   isPending(): boolean {
     // 失败后保留的批次处于暂停状态，后续变更仍可主动请求重试。
     return Boolean(this.timer || this.runningPromise)

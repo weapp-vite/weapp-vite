@@ -32,7 +32,8 @@ import { prepareOutputOwnership } from '../../plugins/outputFinalizer/ownership'
 import { resolveReactEntryType } from '../../plugins/react/entry'
 import { isReactHmrTemplateSource, resolveReactTemplateHmrCapability } from '../../plugins/react/hmr'
 import { setTailwindStyleOwners } from '../../plugins/tailwindcss/styleOwners'
-import { readCompilerInputSync } from '../../plugins/utils/sourceSnapshot'
+import { compilerSnapshotSourceId, readCompilerInputSync } from '../../plugins/utils/sourceSnapshot'
+import { collectJsxTemplateOwners } from '../../plugins/vue/transform/componentResolutionDependencies'
 import { resolveOutputExtensions } from '../../utils/outputExtensions'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
 import { bindHostLifecycle } from '../../vite/lifecycle'
@@ -82,6 +83,7 @@ import {
   shouldRestartStatefulHmrServer,
   shouldUseStatefulHmrSnapshotOnly,
   stampStatefulHmrFullBuild,
+  withStatefulHmrOutputFormat,
 } from './sessionHelpers'
 import { createStatefulHmrSnapshotDiagnostics } from './snapshotDiagnostics'
 import { offerStatefulHmrSnapshot } from './snapshotHandoff'
@@ -117,29 +119,6 @@ interface ActiveSnapshotBatch {
   isSuperseded: () => boolean
   outputTasks: Promise<void>[]
   snapshot: StatefulHmrSnapshot
-}
-
-/**
- * DevEngine 在创建时就会校验 experimental.devMode 的输出格式。
- * Vite 的共享构建配置默认使用小程序宿主需要的 CJS，必须在创建 bundled-dev
- * server 之前切换为 ESM；适配器后续仍会重复校验并强制保持该格式。
- */
-function withStatefulHmrOutputFormat(buildOptions: InlineConfig): InlineConfig {
-  const rolldownOptions = buildOptions.build?.rolldownOptions
-  const configuredOutput = rolldownOptions?.output
-  const output = Array.isArray(configuredOutput)
-    ? configuredOutput.map(item => ({ ...item, format: 'esm' as const }))
-    : { ...(configuredOutput ?? {}), format: 'esm' as const }
-  return {
-    ...buildOptions,
-    build: {
-      ...(buildOptions.build ?? {}),
-      rolldownOptions: {
-        ...(rolldownOptions ?? {}),
-        output,
-      },
-    },
-  }
 }
 
 interface PreparedStatefulHost {
@@ -856,10 +835,7 @@ class StatefulHmrSession {
       // 同批次的视觉资产由原生更新回调交付，不能提前启动独立快照。
       return
     }
-    if (requiresStatefulHmrSnapshot(
-      normalizedFile,
-      dirtyReasonSummary,
-    )) {
+    if (requiresStatefulHmrSnapshot(normalizedFile, dirtyReasonSummary) || collectJsxTemplateOwners(this.ctx.moduleGraphService, normalizedFile)?.size) {
       if (!this.snapshotScheduler.isPending()) {
         logger.info('HMR 更新：正在同步模板、样式与静态资源...')
       }
@@ -1058,7 +1034,9 @@ class StatefulHmrSession {
       this.clearRestoredNativeScripts(new Map(this.unpersistedNativeScripts), sources)
       files = files.filter((file) => {
         const nativeVisualChange = isCompilerNativeVue(file) && compilerHmrHost.hasVisualChanges([file])
+        // 桶文件的导出改指可能只影响静态模板，DevEngine 没有可交付的脚本差量。
         return nativeVisualChange || isCompilerDependency(file)
+          || (!this.snapshotScheduler.isPending() && collectJsxTemplateOwners(this.ctx.moduleGraphService, file)?.size)
       })
     }
     if (files.length === 0) {
@@ -1121,8 +1099,11 @@ class StatefulHmrSession {
     }
     this.diagnostics?.delivery('captured', input.revision, files)
     // 编译器扫描依赖不代表接管了原生资产写出；非脚本资源仍走固定输入快照。
-    const needsSnapshot = needsNativeVueSnapshot || files.some(file => requiresStatefulHmrSnapshot(file)) || (!getCompilerHmrHost(this.ctx).enabled && allowCompilerContentPatch) || (dirtyReasonSummary.some(reason => reason.startsWith('entry-mixed-asset:'))
-      && (!getCompilerHmrHost(this.ctx).enabled || getCompilerHmrHost(this.ctx).hasVisualChanges(files, input)))
+    const needsSnapshot = needsNativeVueSnapshot
+      || files.some(file => requiresStatefulHmrSnapshot(file) || collectJsxTemplateOwners(this.ctx.moduleGraphService, file)?.size)
+      || (!compilerHmrHost.enabled && allowCompilerContentPatch)
+      || (dirtyReasonSummary.some(reason => reason.startsWith('entry-mixed-asset:'))
+        && (!compilerHmrHost.enabled || compilerHmrHost.hasVisualChanges(files, input)))
     const patches = (compilerOnly && !files.some(file => /\.module\.[^.]+$/.test(file)) ? [] : updates).filter(item => item.update.type === 'Patch').map(item => ({ ...item, update: { ...item.update } }))
     let scriptFacts: ReturnType<StatefulHmrViteAdapter['captureGlassEaselScriptUpdates']> | undefined
     try {
@@ -1139,6 +1120,12 @@ class StatefulHmrSession {
       this.buildEvents.emitEvent({ code: 'ERROR', error: failure, result: undefined as never })
       return false
     }
+    // 同一次入口保存会先排入 watcher 刷新，再收到原生 Patch。交付本身仍完整构建、
+    // 核验注册并提交资产；无 Patch、共享依赖或不含该入口原始源码时保留独立刷新。
+    const entry = files.length === 1 && patches.length ? files[0] : undefined
+    const handoff = entry && /\.[jt]sx$/.test(entry) && this.entryIds.has(entry) && compilerHmrHost.isRawInput(entry)
+      ? this.snapshotScheduler.captureRefreshHandoff(entry)
+      : undefined
     let preparation: ReturnType<ReturnType<typeof getCompilerHmrHost>['prepare']> | undefined
     const prepareProviders = () => {
       preparation ??= getCompilerHmrHost(this.ctx).prepare(input).catch((error) => {
@@ -1161,7 +1148,17 @@ class StatefulHmrSession {
             needsSnapshot,
             patches,
             prepareProviders,
-            rebuild: (files, sources) => sources ? this.snapshots.rebuild(files, sources) : this.snapshots.rebuild(files),
+            rebuild: (changed, sources) => {
+              if (handoff && entry && sources) {
+                const capturedId = compilerSnapshotSourceId(sources, entry)
+                const source = sources.get(capturedId)
+                // 等待期间软链可能改指；即使内容相同，新目标也不能由旧快照接管。
+                if (typeof source === 'string' && capturedId === compilerSourceId(entry) && source === compilerHmrHost.readSource(entry)) {
+                  handoff()
+                }
+              }
+              return sources ? this.snapshots.rebuild(changed, sources) : this.snapshots.rebuild(changed)
+            },
             sourcemap: Boolean(this.server.config.build.sourcemap),
             onPreparationStage: this.diagnostics
               ? observation => this.diagnostics!.preparation(input.revision, files, observation)

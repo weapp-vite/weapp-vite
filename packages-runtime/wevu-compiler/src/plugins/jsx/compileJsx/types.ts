@@ -1,4 +1,4 @@
-import type { Expression, JSXElement, JSXFragment } from '@weapp-vite/ast/babelTypes'
+import type { Expression, File, FunctionDeclaration, JSXElement, JSXFragment } from '@weapp-vite/ast/babelTypes'
 import type { WevuBindingManifestV1 } from '../../../types/bindingManifest'
 import type { CompilerDiagnostic } from '../../../types/diagnostics'
 import type { BaseLibraryCompileContext } from '../../../utils/baseLibrary'
@@ -7,12 +7,14 @@ import type { ClassStyleBinding, ForParseResult, InlineExpressionAsset, Resolved
 export interface JsxModuleExport {
   expression: Expression | JSXElement | JSXFragment
   params: string[]
+  factory: boolean
 }
 
 export interface JsxModuleResolver {
   getDependencies: () => string[]
   resolveExport: (filename: string, localName: string) => JsxModuleExport | undefined
-  resolveImport: (filename: string, source: string, importedName: string) => JsxModuleExport | undefined
+  resolveImport: (filename: string, source: string, importedName: string, members?: string[]) => JsxModuleExport | undefined
+  prepare?: (expression: Expression, context: JsxCompileContext) => Promise<void>
 }
 
 export interface JsxDynamicIslandMetadata {
@@ -20,9 +22,17 @@ export interface JsxDynamicIslandMetadata {
   expression: string
   reason: 'closure' | 'dynamic-component' | 'dynamic-spread' | 'spread-child' | 'unsupported-import' | 'unsupported-call'
   captures: string[]
+  maxDepth?: number
 }
 
 export type JsxDynamicIslandReason = JsxDynamicIslandMetadata['reason']
+
+/** 只在本轮编译内持有 AST；公开元数据和 HMR 签名不包含节点或位置信息。 */
+export interface JsxIslandPlan {
+  root: Expression
+  script: Expression
+  metadata: JsxDynamicIslandMetadata
+}
 
 export interface JsxCompileContext {
   platform: NonNullable<TemplateCompileOptions['platform']>
@@ -38,6 +48,13 @@ export interface JsxCompileContext {
   inlineExpressionSeed: number
   scopeStack: string[]
   setupRefBindings?: Set<string>
+  setupRender?: boolean
+  jsxModule?: File
+  localComponents?: Set<string>
+  /** setup() 内声明的局部 const / function 绑定，供动态岛检查局部函数式组件。 */
+  setupLocalBindings?: Map<string, Expression | FunctionDeclaration>
+  islandPlans?: JsxIslandPlan[]
+  hostComponents?: Map<string, string>
   bindingScopeStack: Array<{
     locals: string[]
     sourceExpression: string

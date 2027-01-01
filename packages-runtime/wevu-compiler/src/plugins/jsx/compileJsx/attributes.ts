@@ -20,6 +20,7 @@ import {
   unwrapTsExpression,
 } from './ast'
 import { recordJsxBinding } from './bindingManifest'
+import { warnUnsupportedJsxModels } from './diagnostics'
 
 const ON_EVENT_RE = /^on[A-Z]/
 const CATCH_EVENT_RE = /^catch[A-Z]/
@@ -65,7 +66,7 @@ function resolveMappedEventName(rawName: string, context: JsxCompileContext, isC
   return resolveEvent(rawName.slice('on'.length))
 }
 
-function toEventBindingName(rawName: string, context: JsxCompileContext, isComponent: boolean, tagName?: string) {
+export function toEventBindingName(rawName: string, context: JsxCompileContext, isComponent: boolean, tagName?: string) {
   const eventName = resolveMappedEventName(rawName, context, isComponent)
   if (ON_EVENT_RE.test(rawName) && !isComponent) {
     const sourceEventName = lowerFirstEventName(rawName.slice('on'.length))
@@ -235,7 +236,7 @@ function compileNamedAttribute(
   if (name === 'v-if' || name === 'v-show' || name === 'v-text' || name === 'v-for') {
     return []
   }
-  if (name === 'v-slots' || name === 'v-model' || name === 'v-models') {
+  if (name === 'v-slots' || name === 'v-model') {
     context.warnings.push(`JSX ${name} 需要 Wevu runtime 语义，已生成确定性诊断。`)
     return []
   }
@@ -300,6 +301,13 @@ export function compileJsxAttributes(
     }
 
     const name = attr.name.name
+    if (name === 'v-models') {
+      // 当前脚本已在模板提取前诊断；跨文件静态展开的 JSX 不在该语法树中。
+      if (attr.name.loc?.filename !== context.filename) {
+        warnUnsupportedJsxModels(context, attr.name)
+      }
+      continue
+    }
     output.push(...compileNamedAttribute(name, attr.value, context, isComponent, options?.tagName))
   }
   return output

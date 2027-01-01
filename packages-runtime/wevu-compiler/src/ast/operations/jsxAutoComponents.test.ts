@@ -13,6 +13,9 @@ const page = defineWevuComponent({
     return <view>
       <TButton />
       {ok ? <TCard /> : <text />}
+      <TCard v-slots={{ title: () => <TitleCard /> }} />
+      <TCard>{{ default: () => <BodyCard /> }}</TCard>
+      {rows.map(ok => { if (ok) return <RowCard />; return null })}
     </view>
   },
 })
@@ -24,7 +27,7 @@ export default page
     const oxcResult = collectJsxAutoComponentsFromCode(source, { astEngine: 'oxc' })
 
     expect(babelResult).toEqual(oxcResult)
-    expect([...oxcResult.templateTags]).toEqual(['TButton', 'TCard'])
+    expect([...oxcResult.templateTags]).toEqual(['TButton', 'TCard', 'TitleCard', 'BodyCard', 'RowCard'])
     expect(oxcResult.importedComponents).toEqual([
       {
         localName: 'defineWevuComponent',

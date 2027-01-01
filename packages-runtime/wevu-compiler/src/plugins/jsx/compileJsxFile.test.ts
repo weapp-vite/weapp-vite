@@ -28,6 +28,75 @@ describe('compileJsxFile', () => {
     expect(warnings.length).toBeGreaterThan(1)
   })
 
+  it.each([
+    ['jsx', 'export const render = () => <Panel v-models={[[foo, "foo"], [bar, "bar"]]} />'],
+    ['tsx', 'export default { render() { return <Panel v-models={[[foo, "foo"], [bar, "bar"]]} /> } }'],
+  ])('warns once at the legacy v-models attribute without generating setters in %s', async (lang, source) => {
+    const warnings: string[] = []
+    const filename = `/project/src/legacy.${lang}`
+    const result = await compileJsxFile(source, filename, { warn: message => warnings.push(message) })
+    const diagnostics = result.diagnostics?.filter(item => item.message.includes('v-models'))
+    expect(diagnostics).toMatchObject([{
+      source: 'jsx',
+      severity: 'warning',
+      filename,
+      message: expect.stringContaining('v-model:foo={foo} v-model:bar={bar}'),
+      loc: { start: { offset: source.indexOf('v-models') }, end: { offset: source.indexOf('v-models') + 'v-models'.length } },
+    }])
+    expect(warnings.filter(message => message.includes('v-models'))).toEqual(diagnostics?.map(item => item.message))
+    expect(result.script).not.toMatch(/onUpdate:(foo|bar)/)
+    expect(result.meta?.jsxDynamicIslands).toEqual([])
+  })
+
+  it('reports each original v-models location once when expanding a shared JSX factory twice', async () => {
+    const shared = `export const panel = value => <Panel v-models={[[value, 'foo']]} />`
+    const source = `import { panel } from './shared.tsx'
+export default { render() { return <view>{panel(foo)}{panel(bar)}<Panel v-models={[[bar, 'bar']]} /></view> } }`
+    const result = await compileJsxFile(source, '/project/src/page.tsx', { jsx: { readFile: () => shared } })
+    const diagnostics = result.diagnostics?.filter(item => item.message.includes('v-models'))
+    expect(diagnostics?.map(item => item.loc?.start.offset).sort()).toEqual([
+      source.indexOf('v-models'),
+      shared.indexOf('v-models'),
+    ].sort())
+  })
+
+  it('retains original JSX diagnostic offsets and macro config when the prepared script has a different length', async () => {
+    const source = `import { definePageJson } from 'weapp-vite'
+definePageJson({ navigationBarTitleText: '标题' })
+export const view = <Panel v-models={[[value, 'name']]} />
+export default { render() { return <view>ready</view> } }`
+    const result = await compileJsxFile(source, 'page.tsx', { isPage: true })
+    expect(JSON.parse(result.config!)).toMatchObject({ navigationBarTitleText: '标题' })
+    expect(result.diagnostics?.filter(item => item.message.includes('v-models'))).toMatchObject([
+      { filename: 'page.tsx', loc: { start: { offset: source.indexOf('v-models') } } },
+    ])
+    expect(result.template).toContain('<view>ready</view>')
+    expect(result.script).not.toMatch(/definePageJson|onUpdate:name/)
+  })
+
+  it('removes an unimported JSON macro even if no JSX needs lowering', async () => {
+    const source = `definePageJson({ navigationBarTitleText: 'Home' })
+export default { render() { return 'hello' } } as const`
+    const result = await compileJsxFile(source, '/src/Home.tsx', { isPage: true })
+    expect(result.script).toContain('hello')
+    expect(JSON.parse(result.config!)).toMatchObject({ navigationBarTitleText: 'Home' })
+    expect(result.script).not.toContain('definePageJson')
+  })
+
+  it('keeps named models dynamic without treating text or other directives as legacy models', async () => {
+    const source = `let foo = 1, bar = 2
+export default { render() { return <view>
+  <text v-custom={foo}>v-models</text>
+  <Panel v-model:foo={foo} v-model:bar={bar} />
+</view> } }`
+    const result = await compileJsxFile(source, '/project/src/named.tsx')
+    expect(result.template).toContain('data-wv-jsx-island')
+    expect(result.script).toContain('onUpdate:foo')
+    expect(result.script).toContain('onUpdate:bar')
+    expect(result.diagnostics?.some(item => item.message.includes('v-custom'))).toBe(true)
+    expect(result.diagnostics?.some(item => item.message.includes('v-models'))).toBe(false)
+  })
+
   it('includes resolver-cycle warnings in JSX diagnostics', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'wevu-jsx-warning-cycle-'))
     const entry = path.join(root, 'page.tsx')
@@ -121,6 +190,15 @@ export default defineComponent({
       { kind: 'root', depth: 0 },
       { kind: 'for', depth: 1, locals: ['row', 'index'] },
     ])
+  })
+
+  it('does not reuse a loop-local dependency filter outside its scope', async () => {
+    const source = `export default {render() {
+      return <view>{rows.map(row => <text>{row.title}</text>)}<text>{row.title}</text></view>
+    }}`
+    const { bindingManifest } = await compileJsxFile(source, '/src/list.tsx')
+    const text = bindingManifest!.bindings.filter(binding => binding.kind === 'text')
+    expect(text.map(binding => binding.sourcePaths)).toEqual([['rows'], ['row.title']])
   })
 
   it('keeps outer loop dependencies when nested JSX locals shadow their roots', async () => {
@@ -695,7 +773,7 @@ export default defineComponent({
     expect(JSON.parse(result.config!)).toEqual({
       usingComponents: {
         't-cell-group': 'tdesign-miniprogram/cell-group/cell-group',
-        'TButton': 'tdesign-miniprogram/button/button',
+        't-button': 'tdesign-miniprogram/button/button',
       },
     })
     expect(resolveUsingComponentPath).toHaveBeenCalledWith(
@@ -743,7 +821,8 @@ export default defineComponent({
     })
 
     expect(result.config).toBeTruthy()
-    expect(JSON.parse(result.config!).usingComponents.TButton).toBe('tdesign-miniprogram/button/button-from-import')
+    expect(result.template).toContain('<t-button ')
+    expect(JSON.parse(result.config!).usingComponents['t-button']).toBe('tdesign-miniprogram/button/button-from-import')
     expect(autoUsingWarn).toHaveBeenCalledTimes(1)
   })
 
@@ -778,7 +857,7 @@ export default page
     expect(result.config).toBeTruthy()
     expect(JSON.parse(result.config!)).toEqual({
       usingComponents: {
-        TButton: 'tdesign-miniprogram/button/button',
+        't-button': 'tdesign-miniprogram/button/button',
       },
     })
     expect(resolveUsingComponentPath).toHaveBeenCalledWith(

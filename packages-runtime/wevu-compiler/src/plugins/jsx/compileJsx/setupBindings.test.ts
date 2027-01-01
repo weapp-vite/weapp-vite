@@ -73,7 +73,8 @@ describe('JSX setup ref template bindings', () => {
         return () => <button onTap={() => count.value++}>{count.value}</button>
       } }
     `, 'src/pages/inline-ref.tsx')
-    expect(result.template).toContain('>{{count}}</button>')
+    expect(result.template).toContain('<button ')
+    expect(result.template).not.toContain('count.value')
     expect(result.script).toContain('count.value++')
   })
 

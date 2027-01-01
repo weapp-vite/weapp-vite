@@ -1,14 +1,11 @@
 import type { CAC } from 'cac'
 import type { GlobalCLIOptions } from '../types'
 import process from 'node:process'
-import { withWechatDevtoolsSelection } from 'weapp-ide-cli'
 import { detectAiDevelopmentEnvironment } from '../../aiEnvironment'
 import { getBackendForCapability } from '../../backends'
 import logger from '../../logger'
 import { readLatestHmrProfileSummary } from '../hmrProfileSummary'
-import { maybeStartDetachedMcpServer } from '../mcpDetached'
 import { applyMcpCliOptions } from '../mcpOptions'
-import { openIde, resolveIdeCommandContext, resolveIdeProjectRoot } from '../openIde'
 import { filterDuplicateOptions, resolveConfigFile } from '../options'
 import { resolveRuntimeTargets } from '../runtime'
 
@@ -32,6 +29,8 @@ export function registerOpenCommand(cli: CAC) {
       if (!ideBackend) {
         throw new Error('`weapp-vite open` 当前仅支持小程序平台。')
       }
+      // 注册 open 时不加载 IDE 及其后台进程依赖。
+      const { openIde, resolveIdeCommandContext, resolveIdeProjectRoot } = await import('../openIde')
       const { cwd, platform, projectPath, mpDistRoot, weappViteConfig } = await resolveIdeCommandContext({
         configFile,
         mode: options.mode ?? 'development',
@@ -50,6 +49,7 @@ export function registerOpenCommand(cli: CAC) {
       const cwdForMcp = cwd ?? process.cwd()
       const aiEnvironment = await detectAiDevelopmentEnvironment()
       const openSelected = async () => {
+        const { maybeStartDetachedMcpServer } = await import('../mcpDetached')
         await maybeStartDetachedMcpServer({
           agentName: aiEnvironment.agentName,
           cwd: cwdForMcp,
@@ -67,6 +67,7 @@ export function registerOpenCommand(cli: CAC) {
         })
       }
       if (platform === 'weapp') {
+        const { withWechatDevtoolsSelection } = await import('weapp-ide-cli')
         await withWechatDevtoolsSelection({}, openSelected)
       }
       else {

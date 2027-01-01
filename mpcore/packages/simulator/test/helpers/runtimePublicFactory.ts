@@ -11,6 +11,8 @@ export async function createRuntimePublicFactoryFiles(): Promise<Array<[string, 
     tsconfig: false,
     input: path.join(fixtureRoot, 'pages/index/index.ts'),
     transform: { define: {
+      // 与小程序 npm 构建一致，在打包时选择 @vue/shared 的生产入口，宿主没有 Node process。
+      'process.env.NODE_ENV': JSON.stringify('production'),
       'import.meta.env.PLATFORM': '"weapp"',
       'import.meta': JSON.stringify({ env: { PLATFORM: 'weapp' } }),
     } },

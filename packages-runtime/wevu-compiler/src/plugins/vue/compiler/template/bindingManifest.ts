@@ -16,6 +16,7 @@ import {
   WEVU_SLOT_SCOPE_KEY,
 } from '@weapp-core/constants'
 import * as t from '@weapp-vite/ast/babelTypes'
+import { LRUCache } from 'lru-cache'
 import { traverse } from '../../../../utils/babel'
 import { INLINE_GLOBALS } from './expression/inlineShared'
 import { parseBabelExpressionFile } from './expression/parse'
@@ -105,7 +106,6 @@ function resolveMemberDependency(node: t.Expression): BindingDependency | null {
 function collectDependencies(
   expression: string,
   context?: TransformContext,
-  additionalLocals?: Iterable<string>,
 ): { dependencies: BindingDependency[], snapshotFallback: boolean } | null {
   const normalized = context
     ? normalizeWxmlExpressionWithContext(expression, context)
@@ -120,9 +120,6 @@ function collectDependencies(
     for (const name of scope) {
       localNames.add(name)
     }
-  }
-  for (const name of additionalLocals ?? []) {
-    localNames.add(name)
   }
   const dependencies = new Map<string, BindingDependency>()
   let snapshotFallback = false
@@ -280,8 +277,39 @@ function resolveBindingScopes(
   return scopes
 }
 
+// 合成绑定已经规范化，不带模板上下文。只复用与作用域无关的分析，
+// 循环局部变量在每次使用时过滤，不能缓存最终清单或来源位置。
+type DependencyAnalysis = NonNullable<ReturnType<typeof collectDependencies>>
+const syntheticDependencies = new LRUCache<string, DependencyAnalysis>({
+  max: 512,
+  maxSize: 64 * 1024,
+  sizeCalculation: (_, expression) => expression.length || 1,
+})
+
+function collectSyntheticDependencies(expression: string, locals?: Iterable<string>) {
+  let analysis = syntheticDependencies.get(expression)
+  if (!analysis) {
+    const parsed = collectDependencies(expression)
+    if (!parsed) {
+      return null
+    }
+    analysis = parsed
+    syntheticDependencies.set(expression, parsed)
+  }
+  if (locals && analysis.dependencies.length) {
+    const names = Array.isArray(locals) ? locals : [...locals]
+    if (names.length) {
+      return {
+        dependencies: analysis.dependencies.filter(dependency => !names.includes(dependency.root)),
+        snapshotFallback: analysis.snapshotFallback,
+      }
+    }
+  }
+  return analysis
+}
+
 function mergeBindingScopeDependencies(
-  analysis: NonNullable<ReturnType<typeof collectDependencies>>,
+  analysis: DependencyAnalysis,
   scopeDependencies: Array<{
     expression: string
     locals: string[]
@@ -295,7 +323,7 @@ function mergeBindingScopeDependencies(
   analysis.dependencies.forEach(addDependency)
   let snapshotFallback = analysis.snapshotFallback
   for (const scope of scopeDependencies) {
-    const scopeAnalysis = collectDependencies(scope.expression, undefined, scope.locals)
+    const scopeAnalysis = collectSyntheticDependencies(scope.expression, scope.locals)
     if (!scopeAnalysis) {
       snapshotFallback = true
       continue
@@ -315,7 +343,9 @@ function recordBindingManifestExpression(
   context?: TransformContext,
   additionalLocals?: Iterable<string>,
 ) {
-  const initialAnalysis = collectDependencies(options.expression, context, additionalLocals)
+  const initialAnalysis = context
+    ? collectDependencies(options.expression, context)
+    : collectSyntheticDependencies(options.expression, additionalLocals)
   const analysis = initialAnalysis && options.scopeDependencies?.length
     ? mergeBindingScopeDependencies(initialAnalysis, options.scopeDependencies)
     : initialAnalysis

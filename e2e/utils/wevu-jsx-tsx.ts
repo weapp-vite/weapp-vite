@@ -1,22 +1,16 @@
+import type { MpPlatform } from '@weapp-core/shared'
 import type { TestJsFormat } from './jsFormat'
+import { getMiniProgramPlatformDescriptor } from '@weapp-core/shared'
 import { fs } from '@weapp-core/shared/node'
 import path from 'pathe'
 import { runWeappViteBuildWithLogCapture } from './buildLog'
-
-export type WevuJsxRuntimePlatform = 'alipay' | 'tt' | 'weapp'
 
 export const WEVU_JSX_APP_ROOT = path.resolve(import.meta.dirname, '../../apps/wevu-jsx-tsx-demo')
 export const WEVU_JSX_CLI_PATH = path.resolve(import.meta.dirname, '../../packages/weapp-vite/bin/weapp-vite.js')
 export const WEVU_JSX_DIST_ROOT = path.join(WEVU_JSX_APP_ROOT, 'dist')
 
-const TEMPLATE_EXTENSIONS: Record<WevuJsxRuntimePlatform, string> = {
-  alipay: 'axml',
-  tt: 'ttml',
-  weapp: 'wxml',
-}
-
 export async function buildWevuJsxApp(
-  platform: WevuJsxRuntimePlatform,
+  platform: MpPlatform,
   jsFormat?: TestJsFormat,
 ) {
   await fs.remove(WEVU_JSX_DIST_ROOT)
@@ -33,12 +27,12 @@ export async function buildWevuJsxApp(
 
 export function resolveWevuJsxPageOutput(
   route: string,
-  platform: WevuJsxRuntimePlatform,
+  platform: MpPlatform,
 ) {
   return {
     config: path.join(WEVU_JSX_DIST_ROOT, `${route}.json`),
     script: path.join(WEVU_JSX_DIST_ROOT, `${route}.js`),
-    template: path.join(WEVU_JSX_DIST_ROOT, `${route}.${TEMPLATE_EXTENSIONS[platform]}`),
+    template: path.join(WEVU_JSX_DIST_ROOT, `${route}.${getMiniProgramPlatformDescriptor(platform).outputExtensions.wxml}`),
   }
 }
 

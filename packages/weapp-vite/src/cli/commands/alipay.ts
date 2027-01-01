@@ -2,7 +2,6 @@ import type { CAC } from 'cac'
 import type { GlobalCLIOptions } from '../types'
 import path from 'pathe'
 import logger from '../../logger'
-import { resolveIdeCommandContext } from '../openIde'
 import { filterDuplicateOptions, resolveConfigFile } from '../options'
 import { spawnMinidev } from './alipayExecute'
 
@@ -87,6 +86,8 @@ export async function runAlipayCommand(action: string | undefined, root: string 
 
   filterDuplicateOptions(options)
   const configFile = resolveConfigFile(options)
+  // 仅在有效的支付宝命令中加载 IDE 项目解析器。
+  const { resolveIdeCommandContext } = await import('../openIde')
   const resolved = await resolveIdeCommandContext({
     configFile,
     mode: options.mode ?? (normalizedAction === 'upload' ? 'production' : 'development'),

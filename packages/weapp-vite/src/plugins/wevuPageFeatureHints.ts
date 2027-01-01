@@ -22,7 +22,11 @@ const PAGE_FEATURE_HOOK_HINTS = [
   'onSaveExitState',
 ]
 
+// 普通依赖占多数；合并字面量匹配，避免为每个候选分别扫描整个模块。
+const PAGE_FEATURE_RE = new RegExp([...WEVU_RUNTIME_MODULE_HINTS, ...PAGE_FEATURE_HOOK_HINTS]
+  .map(hint => hint.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  .join('|'))
+
 export function mayNeedWevuPageFeatureAnalysis(code: string) {
-  return WEVU_RUNTIME_MODULE_HINTS.some(hint => code.includes(hint))
-    || PAGE_FEATURE_HOOK_HINTS.some(hint => code.includes(hint))
+  return PAGE_FEATURE_RE.test(code)
 }

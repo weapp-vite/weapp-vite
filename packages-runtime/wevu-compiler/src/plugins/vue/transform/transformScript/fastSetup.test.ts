@@ -188,6 +188,13 @@ definePageMeta({ runtime: true })
 export default {}
     `.trim(), { sourceMap: false })
 
+    const escaped = transformScript(String.raw`
+import { definePage\u004deta as page } from 'wevu'
+page({ layout: false })
+export default { data: () => ({ label: 'kept' }) }
+    `.trim(), { sourceMap: false })
+    expect(escaped.code).not.toContain('layout')
+    expect(escaped.code).toContain('kept')
     expect(canonical.code).not.toContain('definePageMeta')
     expect(canonical.code).not.toContain('pageMeta')
     expect(canonical.code).toContain('ref(0)')

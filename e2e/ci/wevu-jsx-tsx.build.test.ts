@@ -1,6 +1,8 @@
+import type { MpPlatform } from '@weapp-core/shared'
 import type { TestJsFormat } from '../utils/jsFormat'
 import { fs } from '@weapp-core/shared/node'
 import { describe, expect, it } from 'vitest'
+import { BUILD_VERIFICATION_CAPABILITIES } from '../platforms/verification'
 import { resolvePlatformMatrix } from '../utils/platform-matrix'
 import {
   buildWevuJsxApp,
@@ -9,20 +11,28 @@ import {
   WEVU_JSX_DIST_ROOT,
 } from '../utils/wevu-jsx-tsx'
 
-const PLATFORM_CASES = [
-  { directive: 'wx:for', format: 'esm' as TestJsFormat, platform: 'weapp' as const },
-  { directive: 'wx:for', format: 'cjs' as TestJsFormat, platform: 'weapp' as const },
-  { directive: 'a:for', format: undefined, platform: 'alipay' as const },
-  { directive: 'tt:for', format: undefined, platform: 'tt' as const },
-]
-
-const enabledPlatforms = resolvePlatformMatrix(['weapp', 'alipay', 'tt'], {
+const forDirectives: Record<MpPlatform, string> = {
+  weapp: 'wx:for',
+  alipay: 'a:for',
+  tt: 'tt:for',
+  swan: 's-for',
+  jd: 'wx:for',
+  xhs: 'wx:for',
+}
+const enabledPlatforms = resolvePlatformMatrix(BUILD_VERIFICATION_CAPABILITIES.map(item => item.id), {
   localDefault: 'weapp',
 })
-const enabledCases = PLATFORM_CASES.filter(item => enabledPlatforms.includes(item.platform))
+const enabledCases = BUILD_VERIFICATION_CAPABILITIES.flatMap(({ expectation }) => {
+  const { platform } = expectation
+  if (!enabledPlatforms.includes(platform)) {
+    return []
+  }
+  const formats: Array<TestJsFormat | undefined> = platform === 'weapp' ? ['esm', 'cjs'] : [undefined]
+  return formats.map(format => ({ ...expectation, format, directive: forDirectives[platform] }))
+})
 
 describe('wevu JSX/TSX build outputs', { concurrent: false }, () => {
-  it.each(enabledCases)('builds $platform $format JSX/TSX outputs', async ({ directive, format, platform }) => {
+  it.each(enabledCases)('builds $platform $format JSX/TSX outputs', async ({ directive, eventAttr, format, platform, templateExt }) => {
     await buildWevuJsxApp(platform, format)
 
     const appConfig = JSON.parse(await fs.readFile(`${WEVU_JSX_DIST_ROOT}/app.json`, 'utf8')) as {
@@ -50,6 +60,9 @@ describe('wevu JSX/TSX build outputs', { concurrent: false }, () => {
       fs.readFile(sfcSetupOutput.script, 'utf8'),
     ])
 
+    expect(tsxOutput.template).toMatch(`index.${templateExt}`)
+    // JSX 模板输出使用紧凑事件名，原生基线中的 bind:tap 对应 bindtap。
+    expect(tsxTemplate).toContain(`${eventAttr.replace(':', '')}="__weapp_vite_jsx_island"`)
     expect(tsxTemplate).toContain(`${directive}="{{features}}"`)
     expect(tsxTemplate).toContain('data-wv-jsx-island="i0"')
     expect(tsxTemplate).toContain('template name="__wv_jsx_node"')
@@ -66,6 +79,20 @@ describe('wevu JSX/TSX build outputs', { concurrent: false }, () => {
     expect(sfcJsxTemplate).toContain('SFC script JSX')
     expect(sfcSetupScript).toContain('setup-tsx-ready')
     expect(sfcSetupScript).not.toContain('<text')
+    const functional = resolveWevuJsxPageOutput('components/functional-card/index', platform)
+    const model = resolveWevuJsxPageOutput('pages/vue-tsx/index', platform)
+    const modelTemplate = await fs.readFile(model.template, 'utf8')
+    expect(await fs.readJSON(sfcSetupOutput.config)).toMatchObject({
+      usingComponents: { 'functional-card': '/components/functional-card/index' },
+    })
+    expect(await fs.readFile(functional.template, 'utf8')).toContain('id="functional-label"')
+    expect(modelTemplate).toContain('<scroll-view ')
+    expect(modelTemplate).toContain('scroll-y="{{props.scrollY}}"')
+    const input = modelTemplate.match(/<input\b[^>]+>/)?.[0]
+    expect(input).toContain('data-wv-jsx-handler="{{events}}"')
+    expect(modelTemplate.match(/<input\b/g)).toHaveLength(1)
+    expect(input).toContain(`${platform === 'alipay' ? 'onInput' : 'bindinput'}="__weapp_vite_jsx_island"`)
+    expect(input).toContain(`${platform === 'alipay' ? 'onConfirm' : 'bindconfirm'}="__weapp_vite_jsx_island"`)
 
     const scripts = await collectGeneratedScripts()
     expect(scripts.length).toBeGreaterThan(0)

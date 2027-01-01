@@ -1,9 +1,11 @@
+import type { WevuJsxIslandNode } from '@/runtime/jsxIsland'
 import type { StatefulHmrRegistrationInputs } from '@/runtime/register/component/hmrRegistration'
 import type { InternalRuntimeState } from '@/runtime/types'
 import {
   WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY,
   WEAPP_VITE_STATEFUL_HMR_REGISTRATION_CONTRACT_VERSION,
   WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE,
+  WEVU_JSX_ISLAND_DATA_KEY,
   WEVU_LAYOUT_HOSTS_KEY,
   WEVU_NATIVE_SLOT_CONTEXT_KEY,
   WEVU_NATIVE_SLOT_PARENT_METHOD,
@@ -16,10 +18,13 @@ import {
 } from '@weapp-core/constants'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, defineComponent, defineStore, nextTick, onAttached, onUnload, reactive, ref, setActivePinia, storeToRefs } from '@/index'
+import { normalizeClass, normalizeStyle } from '@/internal-template'
+import { onScopeDispose, shallowReactive, shallowRef } from '@/reactivity'
 import { createApp } from '@/runtime/app'
 import { applySnapshotUpdate } from '@/runtime/app/setData/snapshot'
 import { useCssVars } from '@/runtime/css'
 import { installLayout } from '@/runtime/features/layout'
+import { createVNode, normalizeJsxIsland, runJsxIslandHandler } from '@/runtime/jsxIsland'
 import { inject, provide } from '@/runtime/provide'
 import { mountRuntimeInstance, registerComponent, teardownRuntimeInstance } from '@/runtime/register'
 
@@ -356,6 +361,123 @@ describe('runtime: stateful HMR', () => {
       themeColor: 'blue',
       __wv_css_vars_style: '--themeColor:blue',
     })
+  })
+
+  it.each([
+    ['ref', () => ref(0)],
+    ['shallowRef', () => shallowRef(0)],
+    ['reactive', () => reactive({ value: 0 })],
+    ['shallowReactive', () => shallowReactive({ value: 0 })],
+  ] as const)('restores keyed island closure refs (%s) only for an active stateful refresh and binds the new handlers', async (_, createCount) => {
+    const mounted: string[] = []
+    const stopped: string[] = []
+    const defineRuntime = (delta: number) => {
+      const Counter = {
+        props: ['row'],
+        setup({ row }: { row: string }) {
+          const count = createCount()
+          mounted.push(row)
+          onScopeDispose(() => stopped.push(row))
+          return () => createVNode('button', {
+            onTap() {
+              count.value += delta
+            },
+          }, `${row}:${count.value}`)
+        },
+      }
+      registerComponent(createApp({
+        data: () => ({ rows: ['a', 'b'] }),
+        computed: {
+          [WEVU_JSX_ISLAND_DATA_KEY](this: { rows: string[] }) {
+            const rows = this.rows.map(row => createVNode(Counter, { key: row, row }))
+            return normalizeJsxIsland.call(this, rows, 'rows', { normalizeClass, normalizeStyle })
+          },
+        },
+      }), {}, undefined, undefined, {})
+    }
+    const data: { [WEVU_JSX_ISLAND_DATA_KEY]?: WevuJsxIslandNode } = {}
+    const instance: InternalRuntimeState = {
+      data,
+      properties: {},
+      setData(payload: Record<string, unknown>, done?: () => void) {
+        for (const [key, value] of Object.entries(payload)) {
+          applySnapshotUpdate(data, key, value, 'set')
+        }
+        done?.()
+      },
+    }
+    const buttons = () => data[WEVU_JSX_ISLAND_DATA_KEY]!.children!
+    const rendered = () => buttons().map(button => button.children![0]!.text)
+    const tap = (index: number) => runJsxIslandHandler(instance, {
+      type: 'tap',
+      currentTarget: { dataset: { wvJsxHandler: buttons()[index]!.events } },
+    })
+    defineRuntime(1)
+    registeredDefinition!.lifetimes.attached.call(instance)
+    try {
+      tap(0)
+      await nextTick()
+      expect(rendered()).toEqual(['a:1', 'b:0'])
+      instance.__wevu!.state.rows = ['b', 'a']
+      await nextTick()
+      expect(rendered()).toEqual(['b:0', 'a:1'])
+
+      applying = true
+      defineRuntime(3)
+      refresh!(instance, { ...data })
+      applying = false
+      expect(rendered()).toEqual(['b:0', 'a:1'])
+      expect(mounted).toEqual(['a', 'b', 'b', 'a'])
+      expect(stopped.sort()).toEqual(['a', 'b'])
+      tap(1)
+      await nextTick()
+      expect(rendered()).toEqual(['b:0', 'a:4'])
+
+      defineRuntime(5)
+      registeredDefinition!.lifetimes.attached.call(instance)
+      expect(rendered()).toEqual(['b:0', 'a:0'])
+    }
+    finally {
+      teardownRuntimeInstance(instance)
+    }
+  })
+
+  it('requests a classic rebuild before retiring an island with function-valued local state', () => {
+    const stopped = vi.fn()
+    const Counter = {
+      setup() {
+        const label = ref(() => 'current')
+        onScopeDispose(stopped)
+        return () => createVNode('text', null, label.value())
+      },
+    }
+    registerComponent(createApp({
+      computed: {
+        [WEVU_JSX_ISLAND_DATA_KEY]() {
+          return normalizeJsxIsland.call(this, createVNode(Counter), 'label', { normalizeClass, normalizeStyle })
+        },
+      },
+    }), {}, undefined, undefined, {})
+    const data = {}
+    const instance: InternalRuntimeState = {
+      data,
+      setData(payload: Record<string, unknown>, done?: () => void) {
+        Object.assign(data, payload)
+        done?.()
+      },
+    }
+    registeredDefinition!.lifetimes.attached.call(instance)
+    try {
+      applying = true
+      expect(() => refresh!(instance, { ...data })).toThrow(expect.objectContaining({
+        code: WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE,
+      }))
+      expect(stopped).not.toHaveBeenCalled()
+    }
+    finally {
+      teardownRuntimeInstance(instance)
+    }
+    expect(stopped).toHaveBeenCalledTimes(1)
   })
 
   it('refreshes a classic HMR instance when the host reuses it for a new runtime app', async () => {

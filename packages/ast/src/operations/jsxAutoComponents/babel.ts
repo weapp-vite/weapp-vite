@@ -6,7 +6,7 @@ import type {
   JsxBabelModuleAnalysisOptions,
 } from './types'
 import * as babelTypes from '@babel/types'
-import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse, traverse } from '../../babel'
+import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse } from '../../babel'
 import { getObjectPropertyByKey, resolveRenderableExpression } from '../../babelNodes'
 import {
   createJsxImportedComponent,
@@ -73,31 +73,18 @@ export function collectJsxImportedComponentsAndDefaultExportFromBabelAst(
   const defineComponentAliases = new Set<string>(['defineComponent', '_defineComponent'])
   const defineComponentDecls = new Map<string, ObjectExpression>()
   const imports = new Map<string, ReturnType<typeof createJsxImportedComponent>>()
-  let exportDefaultExpression: Expression | null = null
+  let declaration: t.ExportDefaultDeclaration['declaration'] | undefined
 
-  traverse(ast, {
-    ImportDeclaration(path) {
-      const source = path.node.source.value
+  // 只收集模块作用域，不能让 setup 局部的同名变量替换默认组件。
+  for (const node of ast.program.body) {
+    if (babelTypes.isImportDeclaration(node)) {
+      const source = node.source.value
 
-      if (resolvedOptions.isDefineComponentSource(source)) {
-        for (const specifier of path.node.specifiers) {
-          if (isJsxDefineComponentImportSpecifier(specifier)) {
-            const localName = getJsxImportLocalName(specifier)
-            if (localName) {
-              defineComponentAliases.add(localName)
-            }
-          }
-        }
+      if (node.importKind === 'type') {
+        continue
       }
-
-      if (path.node.importKind === 'type') {
-        return
-      }
-      if (!babelTypes.isStringLiteral(path.node.source)) {
-        return
-      }
-      const importSource = path.node.source.value
-      for (const specifier of path.node.specifiers) {
+      const vue = resolvedOptions.isDefineComponentSource(source)
+      for (const specifier of node.specifiers) {
         if ('importKind' in specifier && specifier.importKind === 'type') {
           continue
         }
@@ -105,52 +92,54 @@ export function collectJsxImportedComponentsAndDefaultExportFromBabelAst(
         if (!localName) {
           continue
         }
+        if (vue && isJsxDefineComponentImportSpecifier(specifier)) {
+          defineComponentAliases.add(localName)
+        }
+        else {
+          defineComponentAliases.delete(localName)
+        }
         if (babelTypes.isImportDefaultSpecifier(specifier)) {
-          imports.set(localName, createJsxImportedComponent(localName, importSource, 'default'))
+          imports.set(localName, createJsxImportedComponent(localName, source, 'default'))
           continue
         }
         if (!babelTypes.isImportSpecifier(specifier)) {
           continue
         }
-        imports.set(localName, createJsxImportedComponent(localName, importSource, 'named', specifier.imported))
+        imports.set(localName, createJsxImportedComponent(localName, source, 'named', specifier.imported))
       }
-    },
-    VariableDeclarator(path) {
-      if (!babelTypes.isIdentifier(path.node.id) || !path.node.init) {
-        return
+    }
+    else if (babelTypes.isExportDefaultDeclaration(node) && !babelTypes.isDeclaration(node.declaration)) {
+      declaration = node.declaration
+    }
+    else {
+      const variable = babelTypes.isExportNamedDeclaration(node) ? node.declaration : node
+      if ((babelTypes.isFunctionDeclaration(variable) || babelTypes.isClassDeclaration(variable)) && variable.id) {
+        defineComponentAliases.delete(variable.id.name)
       }
-      if (babelTypes.isObjectExpression(path.node.init)) {
-        defineComponentDecls.set(path.node.id.name, babelTypes.cloneNode(path.node.init, true))
-        return
+      if (!babelTypes.isVariableDeclaration(variable)) {
+        continue
       }
-      if (!babelTypes.isCallExpression(path.node.init)) {
-        return
+      for (const item of variable.declarations) {
+        if (!babelTypes.isIdentifier(item.id)) {
+          continue
+        }
+        defineComponentAliases.delete(item.id.name)
+        const init = item.init
+        const value = babelTypes.isCallExpression(init) && babelTypes.isIdentifier(init.callee) && defineComponentAliases.has(init.callee.name)
+          ? init.arguments[0]
+          : init
+        if (babelTypes.isObjectExpression(value)) {
+          defineComponentDecls.set(item.id.name, value)
+        }
       }
-      const callee = path.node.init.callee
-      if (!babelTypes.isIdentifier(callee) || !defineComponentAliases.has(callee.name)) {
-        return
-      }
-      const first = path.node.init.arguments[0]
-      if (babelTypes.isObjectExpression(first)) {
-        defineComponentDecls.set(path.node.id.name, babelTypes.cloneNode(first, true))
-      }
-    },
-    ExportDefaultDeclaration(path) {
-      const declaration = path.node.declaration
-      if (babelTypes.isDeclaration(declaration)) {
-        return
-      }
-      exportDefaultExpression = resolvedOptions.resolveBabelComponentExpression(
-        declaration,
-        defineComponentDecls,
-        defineComponentAliases,
-      )
-    },
-  })
+    }
+  }
 
   return {
     importedComponents: [...imports.values()],
-    exportDefaultExpression,
+    exportDefaultExpression: declaration
+      ? resolvedOptions.resolveBabelComponentExpression(declaration, defineComponentDecls, defineComponentAliases)
+      : null,
   }
 }
 
@@ -160,81 +149,20 @@ export function collectJsxTemplateTagsFromBabelExpression(
 ) {
   const tags = new Set<string>()
 
-  function walk(node: t.Node) {
-    if (babelTypes.isJSXElement(node)) {
-      const { name } = node.openingElement
-      if (!babelTypes.isJSXMemberExpression(name)) {
-        let tag: string | null = null
-        if (babelTypes.isJSXIdentifier(name)) {
-          tag = name.name
-        }
-        else if (babelTypes.isJSXNamespacedName(name)) {
-          tag = `${name.namespace.name}:${name.name.name}`
-        }
-        if (tag && isCollectableTag(tag)) {
-          tags.add(tag)
-        }
-      }
-      for (const child of node.children) {
-        walk(child)
-      }
+  // 与 Oxc 一致遍历完整表达式，包含属性中的具名插槽和回调中的条件返回。
+  babelTypes.traverseFast(renderExpression, (node) => {
+    if (!babelTypes.isJSXOpeningElement(node)) {
       return
     }
-    if (babelTypes.isJSXFragment(node)) {
-      for (const child of node.children) {
-        walk(child)
-      }
+    const { name } = node
+    if (babelTypes.isJSXMemberExpression(name)) {
       return
     }
-    if (babelTypes.isJSXExpressionContainer(node) && !babelTypes.isJSXEmptyExpression(node.expression)) {
-      walk(node.expression)
-      return
+    const tag = babelTypes.isJSXIdentifier(name) ? name.name : `${name.namespace.name}:${name.name.name}`
+    if (isCollectableTag(tag)) {
+      tags.add(tag)
     }
-    if (babelTypes.isConditionalExpression(node)) {
-      walk(node.consequent)
-      walk(node.alternate)
-      return
-    }
-    if (babelTypes.isLogicalExpression(node)) {
-      walk(node.left)
-      walk(node.right)
-      return
-    }
-    if (babelTypes.isCallExpression(node)) {
-      for (const arg of node.arguments) {
-        if (babelTypes.isExpression(arg)) {
-          walk(arg)
-        }
-      }
-      return
-    }
-    if (babelTypes.isArrowFunctionExpression(node) || babelTypes.isFunctionExpression(node)) {
-      if (babelTypes.isBlockStatement(node.body)) {
-        for (const stmt of node.body.body) {
-          if (babelTypes.isReturnStatement(stmt) && stmt.argument) {
-            walk(stmt.argument)
-          }
-        }
-      }
-      else {
-        walk(node.body)
-      }
-      return
-    }
-    if (babelTypes.isArrayExpression(node)) {
-      for (const element of node.elements) {
-        if (element && babelTypes.isExpression(element)) {
-          walk(element)
-        }
-      }
-      return
-    }
-    if (babelTypes.isParenthesizedExpression(node) || babelTypes.isTSAsExpression(node) || babelTypes.isTSSatisfiesExpression(node) || babelTypes.isTSNonNullExpression(node)) {
-      walk((node as t.ParenthesizedExpression).expression)
-    }
-  }
-
-  walk(renderExpression)
+  })
   return tags
 }
 

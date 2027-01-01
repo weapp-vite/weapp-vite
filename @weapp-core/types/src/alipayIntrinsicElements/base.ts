@@ -9,6 +9,8 @@ export interface AlipayIntrinsicElementBaseAttributes {
   hidden?: boolean
   key?: string | number
   onTap?: AlipayIntrinsicEventHandler
+  onTapCapture?: AlipayIntrinsicEventHandler
+  onClickCapture?: AlipayIntrinsicEventHandler
   catchTap?: AlipayIntrinsicEventHandler
   captureBindTap?: AlipayIntrinsicEventHandler
   captureCatchTap?: AlipayIntrinsicEventHandler

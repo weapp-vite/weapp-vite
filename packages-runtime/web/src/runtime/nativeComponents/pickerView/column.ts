@@ -1,4 +1,5 @@
 import { getNativeComponentDescriptor } from '../../../shared/nativeComponents'
+import { createHostElement, ensureOpenShadowRoot, resolveHostElementBase } from '../../hostElement'
 import { resolveContainingShadowRoot } from '../helpers'
 import { ensureNativeComponentStyle } from '../style'
 import {
@@ -9,7 +10,7 @@ import {
 } from './helpers'
 import { PICKER_VIEW_COLUMN_SHADOW_STYLE } from './style'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 export class WeappPickerViewColumn extends BaseElement {
   static observedAttributes = [...getNativeComponentDescriptor('picker-view-column')!.attributes]
@@ -75,16 +76,13 @@ export class WeappPickerViewColumn extends BaseElement {
     if (this.#scroller || typeof document === 'undefined') {
       return
     }
-    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
+    const root = ensureOpenShadowRoot(this)
+    const style = createHostElement('style')
     style.textContent = PICKER_VIEW_COLUMN_SHADOW_STYLE
-    const scroller = document.createElement('div')
-    scroller.className = 'scroller'
-    const leading = document.createElement('div')
-    leading.className = 'spacer'
-    const slot = document.createElement('slot')
-    const trailing = document.createElement('div')
-    trailing.className = 'spacer'
+    const scroller = createHostElement('div', 'scroller')
+    const leading = createHostElement('div', 'spacer')
+    const slot = createHostElement('slot')
+    const trailing = createHostElement('div', 'spacer')
     scroller.append(leading, slot, trailing)
     root.append(style, scroller)
     slot.addEventListener('slotchange', () => this.#syncMetrics())

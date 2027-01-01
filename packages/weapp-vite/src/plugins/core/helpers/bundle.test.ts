@@ -700,6 +700,33 @@ describe('core helper bundle', () => {
     expect(runtimeFileNames.get('wevu/internal-template')).toBe('weapp-vendors/wevu-template.js')
   })
 
+  it('resolves a JSX spread helper in a partial rebuild when only its template vendor export was emitted', () => {
+    const runtimeFileNames = new Map<string, string>()
+    const vendor = 'weapp-vendors/wevu-tpl-abc.js'
+    rewriteWevuInternalRuntimeImports({
+      [vendor]: {
+        type: 'chunk',
+        fileName: vendor,
+        code: 'Object.defineProperty(exports, "normalizeProps", { get: function() { return normalizeProps; } });',
+        imports: [],
+      },
+    } as any, {
+      onRuntimeModuleFileName(moduleId, fileName) {
+        runtimeFileNames.set(moduleId, fileName)
+      },
+    })
+
+    const page = {
+      type: 'chunk',
+      fileName: 'pages/index/index.js',
+      code: 'import { normalizeProps as props } from "virtual:weapp-vite/runtime/template";props(data);',
+      imports: [],
+    }
+    rewriteWevuInternalRuntimeImports({ [page.fileName]: page } as any, { runtimeFileNames })
+    expect(page.code).toContain('const { normalizeProps: props } = require("../../weapp-vendors/wevu-tpl-abc.js");')
+    expect(page.imports).toContain(vendor)
+  })
+
   it('indexes preserved wevu entry modules before export marker fallback', () => {
     const runtimeFileNames = new Map<string, string>()
     const bundle = {

@@ -1,10 +1,11 @@
 import { getNativeComponentDescriptor } from '../../shared/nativeComponents'
+import { createHostElement, ensureOpenShadowRoot, readHostAttribute, resolveHostElementBase } from '../hostElement'
 import { connectFormControl, disconnectFormControl } from './formControl'
 import { dispatchMiniProgramEvent, readBooleanAttribute, resolveContainingShadowRoot, resolveMaxLength } from './helpers'
 import { createInputEventDetail } from './input'
 import { ensureNativeComponentStyle } from './style'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 export function createTextareaLineChangeDetail(textarea: Pick<HTMLTextAreaElement, 'scrollHeight' | 'value'>) {
   const height = textarea.scrollHeight
@@ -25,7 +26,7 @@ export class WeappTextarea extends BaseElement {
   #lastHeight = 0
 
   get value() {
-    return this.#textarea?.value ?? this.getAttribute('value') ?? ''
+    return this.#textarea?.value ?? readHostAttribute(this, 'value', '')
   }
 
   set value(value: string) {
@@ -33,7 +34,7 @@ export class WeappTextarea extends BaseElement {
   }
 
   get formControlName() {
-    return this.getAttribute('name') ?? ''
+    return readHostAttribute(this, 'name', '')
   }
 
   get formControlValue() {
@@ -47,7 +48,7 @@ export class WeappTextarea extends BaseElement {
   connectedCallback() {
     ensureNativeComponentStyle(resolveContainingShadowRoot(this))
     if (!this.#initialValueCaptured) {
-      this.#initialValue = this.getAttribute('value') ?? ''
+      this.#initialValue = readHostAttribute(this, 'value', '')
       this.#initialValueCaptured = true
     }
     const initializeValue = !this.#textarea
@@ -92,8 +93,8 @@ export class WeappTextarea extends BaseElement {
     if (this.#textarea || typeof document === 'undefined') {
       return
     }
-    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
+    const root = ensureOpenShadowRoot(this)
+    const style = createHostElement('style')
     style.textContent = `
       :host { cursor: text; }
       textarea {
@@ -113,7 +114,7 @@ export class WeappTextarea extends BaseElement {
         line-height: inherit;
       }
     `
-    const textarea = document.createElement('textarea')
+    const textarea = createHostElement('textarea')
     textarea.addEventListener('input', (event) => {
       event.stopPropagation()
       dispatchMiniProgramEvent(this, 'input', createInputEventDetail(textarea))
@@ -138,11 +139,11 @@ export class WeappTextarea extends BaseElement {
     if (!this.#textarea) {
       return
     }
-    const value = this.getAttribute('value') ?? ''
+    const value = readHostAttribute(this, 'value', '')
     if (syncValue && this.#textarea.value !== value) {
       this.#textarea.value = value
     }
-    this.#textarea.placeholder = this.getAttribute('placeholder') ?? ''
+    this.#textarea.placeholder = readHostAttribute(this, 'placeholder', '')
     this.#textarea.disabled = readBooleanAttribute(this, 'disabled')
     const maxlength = resolveMaxLength(this.getAttribute('maxlength'))
     if (maxlength === undefined) {

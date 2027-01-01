@@ -1,6 +1,7 @@
 import type { File, Node } from '@weapp-vite/ast/babelTypes'
 import * as t from '@weapp-vite/ast/babelTypes'
 import { BABEL_TS_MODULE_PARSER_OPTIONS, generate, getVisitorKeys, parse } from '../../../utils/babel'
+import { isAutoImportCandidateTag } from '../../../utils/vueTemplateTags'
 
 const topologyFields = new Set(['pages', 'subPackages', 'subpackages', 'usingComponents', 'componentGenerics', 'component', 'tabBar', 'appBar', 'plugins'])
 const jsonMacro = /^define(?:App|Page|Component|Sitemap|Theme)Json$/
@@ -62,7 +63,7 @@ function selectPageLayout(node: Node) {
 }
 
 /** 只记录引用结构和静态声明依赖，不执行 JSON、页面元信息或选项宏。 */
-export function collectVueScriptTopology(scripts: readonly string[], componentNames: Set<string>, dynamicExpressions: readonly string[]) {
+export function collectVueScriptTopology(scripts: readonly string[], componentNames: Set<string>, dynamicExpressions: readonly string[], jsx = false) {
   const programs: File[] = scripts.filter(Boolean).map(source => parse(source, BABEL_TS_MODULE_PARSER_OPTIONS))
   const bindings = new Map<string, Node>()
   const imports = new Map<string, { source: string, imported: string }>()
@@ -118,6 +119,13 @@ export function collectVueScriptTopology(scripts: readonly string[], componentNa
   }
   for (const ast of programs) {
     walk(ast, (node) => {
+      if (jsx && t.isJSXOpeningElement(node)) {
+        const tag = t.isJSXIdentifier(node.name) ? node.name.name : compact(node.name)
+        if (imports.has(tag) || isAutoImportCandidateTag(tag) || t.isJSXMemberExpression(node.name)) {
+          componentNames.add(tag)
+          roots.add(tag.split('.')[0]!)
+        }
+      }
       if (t.isObjectProperty(node) && keyName(node) === 'components') {
         if (t.isObjectExpression(node.value)) {
           record(t.objectExpression(node.value.properties.filter(property => t.isSpreadElement(property) || componentNames.has(keyName(property) ?? ''))))

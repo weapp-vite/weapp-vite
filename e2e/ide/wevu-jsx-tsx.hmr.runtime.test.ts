@@ -61,6 +61,33 @@ describe('wevu JSX/TSX capability HMR in real WeChat DevTools', { concurrent: fa
     }
   }, 180_000)
 
+  it('preserves keyed child closure state across a handler edit and restore in the same WebView', async (context) => {
+    const route = '/pages/vue-tsx/index'
+    const selector = '#vue-tsx-tea'
+    const dom = createDomAcceptance(context, 'apps/wevu-jsx-tsx-demo', [1, 3, 4].map(count => ({
+      route,
+      id: `menu:${count}`,
+      action: `确认局部数量为 ${count} 且同级按钮仍在`,
+      nodes: [
+        { selector, text: `Breakfast 1. tea × ${count}` },
+        { selector: '#vue-tsx-coffee', text: 'Breakfast 2. coffee × 0' },
+      ],
+    })))
+    const first = await session.miniProgram.reLaunch(route)
+    const tap = async (count: number) => {
+      const current = await session.miniProgram.currentPage()
+      expect(current!.pageId).toBe(first!.pageId)
+      await (await current!.$(selector, { fallback: false }))!.tap()
+      await dom.check(`menu:${count}`, session.miniProgram, current)
+    }
+    const original = session.originalMenu
+    await tap(1)
+    await session.saveScript(original.replace('quantity.value += 1', 'quantity.value += 2'), 'menu')
+    await tap(3)
+    await session.saveScript(original, 'menu')
+    await tap(4)
+  }, 180_000)
+
   it('automatically reloads shared and page TSX template changes through sticky classic', async (context) => {
     context.onTestFailed(() => {
       process.stdout.write(session.dev.getOutput().slice(-16_000))

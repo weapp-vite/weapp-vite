@@ -81,6 +81,28 @@ void fragment
     expect(warnings).not.toContainEqual(expect.stringContaining('移除 render 选项'))
   })
 
+  it('preserves the v-models migration warning for residual JSX alongside an SFC template', async () => {
+    const source = `<script setup lang="tsx">
+let foo = 1, bar = 2
+const fragment = <Panel v-models={[[foo, 'foo'], [bar, 'bar']]} />
+</script>
+<template><view>ready</view></template>`
+    const warnings: string[] = []
+    const result = await compileVueFile(source, '/project/src/legacy.vue', {
+      sourceMap: true,
+      warn: message => warnings.push(message),
+    })
+
+    expect(result.template).toContain('<view>ready</view>')
+    expect(result.script).not.toMatch(/onUpdate:(foo|bar)/)
+    expect(result.diagnostics?.filter(item => item.source === 'jsx')).toMatchObject([{
+      severity: 'warning',
+      message: expect.stringContaining('v-model:foo={foo} v-model:bar={bar}'),
+      loc: { start: { offset: source.indexOf('v-models') } },
+    }])
+    expect(warnings.filter(message => message.includes('v-models'))).toHaveLength(1)
+  })
+
   it('skips props-derived analysis when compiled script has no props', () => {
     expect(resolveEffectivePropsDerivedKeys(
       {

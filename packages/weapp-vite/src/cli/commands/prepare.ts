@@ -1,9 +1,7 @@
 import type { CAC } from 'cac'
 import type { GlobalCLIOptions } from '../types'
 import path from 'pathe'
-import { createCompilerContext } from '../../createContext'
 import logger from '../../logger'
-import { syncProjectSupportFiles } from '../../runtime/supportFiles'
 import { filterDuplicateOptions, resolveConfigFile } from '../options'
 
 function resolvePrepareRoot(input: string[] | undefined) {
@@ -37,6 +35,9 @@ export function registerPrepareCommand(cli: CAC) {
         filterDuplicateOptions(options)
         const cwd = path.resolve(resolvePrepareRoot(input))
         const cliPlatform = resolvePreparePlatform(options)
+        // 注册 prepare 和输出帮助时无需初始化编译器依赖。
+        const { createCompilerContext } = await import('../../createContext')
+        const { syncProjectSupportFiles } = await import('../../runtime/supportFiles')
         const ctx = await createCompilerContext({
           cwd,
           isDev: false,

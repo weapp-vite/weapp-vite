@@ -8,6 +8,7 @@ import type {
 } from '../types'
 import {
   WEVU_BINDING_MANIFEST_KEY,
+  WEVU_JSX_ISLAND_DATA_KEY,
   WEVU_SCOPED_SLOT_OWNER_REQUIRED_KEY,
   WEVU_SETUP_READY_KEY,
 } from '@weapp-core/constants'
@@ -67,7 +68,10 @@ export function createRuntimeComponentDefinition(
     options.watch,
     setup,
     options.mpOptions,
-    { registerNative },
+    {
+      registerNative,
+      compiledJsxIslands: options.bindingManifest ? Boolean(options.computed?.[WEVU_JSX_ISLAND_DATA_KEY]) : undefined,
+    },
   )
 
   return {

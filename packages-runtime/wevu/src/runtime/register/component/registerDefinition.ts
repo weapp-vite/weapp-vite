@@ -474,11 +474,13 @@ export function registerComponentDefinition<D extends object, C extends Computed
     const definition = statefulHmrBridge.trackWevuComponent(componentDefinition, (
       instance: InternalRuntimeState,
       stateSnapshot?: Record<string, any>,
+      refreshState?: unknown,
     ) => {
       refreshRuntimeInstance(instance, runtimeApp, watch, setup, {
+        refreshState,
         snapshotOmitKeys: directPropsDerivedKeys,
         stateSnapshot,
-        attached: !pendingAttachment.has(instance),
+        attached: refreshState !== undefined || !pendingAttachment.has(instance),
       })
       syncWevuPropsFromInstance(instance)
       attachPageLayoutSetter(instance)

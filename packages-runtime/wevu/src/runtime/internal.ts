@@ -1,3 +1,8 @@
+/** 在新建的运行时对象上挂接可重新定义、但不可枚举的内部字段。 */
+export function defineRuntimeField(target: object, key: PropertyKey, value: unknown, writable = false) {
+  Object.defineProperty(target, key, { configurable: true, enumerable: false, value, writable })
+}
+
 export function setComputedValue(
   setters: Record<string, (value: any) => void>,
   key: string,

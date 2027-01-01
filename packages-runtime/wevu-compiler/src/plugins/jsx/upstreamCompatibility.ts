@@ -57,7 +57,7 @@ export const UPSTREAM_COMPATIBILITY_CASES: UpstreamCompatibilityCase[] = [
   { category: 'v-model', mode: 'runtime', source: '<input v-model={value} />', upstream: 'babel-plugin-jsx/v-model' },
   { category: 'named-v-model', mode: 'dynamic-island', source: '<Panel v-model:visible={visible} />', upstream: 'babel-plugin-jsx/v-model' },
   { category: 'modified-v-model', mode: 'dynamic-island', source: '<Panel v-model:visible_trim={[visible, ["trim"]]} />', upstream: 'babel-plugin-jsx/v-model' },
-  { category: 'v-models', mode: 'dynamic-island', source: '<Panel v-models={[[foo, "foo"], [bar, "bar"]]} />', upstream: 'babel-plugin-jsx/v-models' },
+  { category: 'v-models', mode: 'unsupported-diagnostic', source: '<Panel v-models={[[foo, "foo"], [bar, "bar"]]} />', upstream: 'babel-plugin-jsx/v-models' },
   { category: 'dynamic-class-object', mode: 'dynamic-island', source: '<view class={{ active: ready }} />', upstream: 'babel-plugin-jsx/index' },
   { category: 'dynamic-style-object', mode: 'dynamic-island', source: '<view style={{ color }} />', upstream: 'babel-plugin-jsx/index' },
   { category: 'unknown-render-call', mode: 'dynamic-island', source: 'renderContent(value)', upstream: 'babel-plugin-jsx/index' },

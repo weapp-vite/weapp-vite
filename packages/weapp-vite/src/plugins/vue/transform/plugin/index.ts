@@ -7,8 +7,10 @@ import type { createPageEntryMatcher } from '../../../wevu'
 import type { ResolvedAppShell } from '../appShell'
 import type { AppShellRuntimeModule } from '../appShellRuntime'
 import type { CompileVueFileResolvedOptions } from '../compileOptions'
+import type { JsxDependencyGraph } from './jsxDependencies'
 import { WEVU_APP_SHELL_VIRTUAL_PREFIX } from '@weapp-core/constants'
 import { fs } from '@weapp-core/shared/fs'
+import { WE_VU_COMPILER_REACTIVITY_MODULE_ID, WE_VU_COMPILER_RUNTIME_MODULE_ID, WE_VU_COMPILER_TEMPLATE_MODULE_ID, WE_VU_JSX_VUE_APIS, WE_VU_JSX_VUE_NAMESPACE } from 'wevu/compiler'
 import { parseSidecarSourceMetadata } from '../../../../moduleGraph/protocol'
 import { normalizeSourceId } from '../../../../moduleGraph/traversal'
 import { createHmrProfileEventId, recordHmrProfileDuration, recordHmrProfileOperation } from '../../../../utils/hmrProfile'
@@ -25,6 +27,7 @@ import { invalidateResolvedPageLayoutsCache, isLayoutFile } from '../pageLayout'
 import { loadScopedSlotModule, resolveScopedSlotVirtualId } from '../scopedSlot'
 import { findFirstResolvedVueLikeEntry } from '../shared'
 import { parseWeappVueStyleRequest } from '../styleRequest'
+import { canScopeJsxDependency, createJsxDependencyGraph, isProjectScript, JSX_DEPENDENCY_RE } from './jsxDependencies'
 import { handleTransformLayoutInvalidation, handleTransformVueFileInvalidation, invalidatePageLayoutCaches, isVueLikeId, loadTransformStyleBlock, preloadNativeLayoutEntries } from './shared'
 import { transformVueLikeFile } from './transformFile'
 import { invalidateExternalSfcCompilation } from './transformFile/externalDependencies'
@@ -32,6 +35,7 @@ import { invalidateExternalSfcCompilation } from './transformFile/externalDepend
 const VUE_TRANSFORM_FILTER_RE = /\.(?:vue|tsx|jsx)(?:\?.*)?$/
 const VUE_LOAD_FILTER_RE = /^(?:\0weapp-vite:scoped-slot:|.*[?&]weapp-vite-vue(?:[=&]|$))/
 const SCOPED_SLOT_VIRTUAL_ID_RE = /^\0weapp-vite:scoped-slot:/
+const JSX_DEPENDENCY_QUERY = 'weapp-vite-jsx-dependency'
 
 export function invalidateDirtyVueEntryCaches(
   dirtyVueEntryIds: Set<string> | undefined,
@@ -41,13 +45,18 @@ export function invalidateDirtyVueEntryCaches(
     return
   }
 
-  const cachedEntriesByNormalizedId = new Map<string, { source?: string, refreshToken?: number }>()
-  for (const [cachedId, cached] of compilationCache.entries()) {
-    cachedEntriesByNormalizedId.set(normalizeFsResolvedId(cachedId), cached)
-  }
-
+  let cachedEntriesByNormalizedId: typeof compilationCache | undefined
   for (const entryId of dirtyVueEntryIds) {
-    const cached = compilationCache.get(entryId) ?? cachedEntriesByNormalizedId.get(normalizeFsResolvedId(entryId))
+    let cached = compilationCache.get(entryId)
+    if (!cached) {
+      if (!cachedEntriesByNormalizedId) {
+        cachedEntriesByNormalizedId = new Map()
+        for (const [cachedId, entry] of compilationCache) {
+          cachedEntriesByNormalizedId.set(normalizeFsResolvedId(cachedId), entry)
+        }
+      }
+      cached = cachedEntriesByNormalizedId.get(normalizeFsResolvedId(entryId))
+    }
     if (!cached) {
       continue
     }
@@ -88,9 +97,11 @@ export function createVueTransformPlugin(ctx: CompilerContext, options: { react?
   const emittedScopedSlotChunks = new Set<string>()
   const classStyleRuntimeWarned = { value: false }
   let validatedCompilations = new WeakSet<VueTransformResult>()
+  let jsxDependencies: JsxDependencyGraph | undefined
 
   function releaseHookContexts() {
     paths.close()
+    jsxDependencies = undefined
     // 编译选项包含 warn/resolve/emitFile，生命周期只能到当前 bundle 结束。
     compileOptionsCache.clear()
     componentMetaCache.clear()
@@ -119,6 +130,9 @@ export function createVueTransformPlugin(ctx: CompilerContext, options: { react?
   function invalidateSourceFile(file: string) {
     return withRealpathScope(() => {
       const normalizedId = normalizeFsResolvedId(file)
+      if (jsxDependencies?.tracks(normalizedId)) {
+        jsxDependencies = undefined
+      }
       invalidateComponentMetaCache(componentMetaCache, normalizedId)
       const sourceId = normalizeSourceId(file)
       for (const key of nativeSlotContextCache.keys()) {
@@ -162,6 +176,7 @@ export function createVueTransformPlugin(ctx: CompilerContext, options: { react?
 
     async buildStart() {
       paths.close()
+      jsxDependencies = undefined
       appShellRuntimeModule = undefined
       if (ctx.runtimeState?.build?.hmr?.fullEntryScan) {
         // 完整入口扫描重新建立可达图，历史编译结果不能继续作为独立资产入口。
@@ -208,25 +223,62 @@ export function createVueTransformPlugin(ctx: CompilerContext, options: { react?
       }
     },
 
-    resolveId(id) {
-      if (id.startsWith(WEVU_APP_SHELL_VIRTUAL_PREFIX)) {
-        return id
-      }
-      if (!SCOPED_SLOT_VIRTUAL_ID_RE.test(id)) {
-        return null
-      }
-      const startedAt = performance.now()
-      try {
-        return resolveScopedSlotVirtualId(id)
-      }
-      finally {
-        const profile = ctx.runtimeState?.build?.hmr?.profile
-        recordHmrProfileDuration(profile, 'pluginResolveMs', performance.now() - startedAt)
-        recordHmrProfileOperation(profile, 'resolveCount')
-      }
+    resolveId: {
+      order: 'pre',
+      handler(id, importer, resolveOptions) {
+        if (id === WE_VU_JSX_VUE_NAMESPACE) {
+          return `\0${id}`
+        }
+        if (id.startsWith(WEVU_APP_SHELL_VIRTUAL_PREFIX)) {
+          return id
+        }
+        if (SCOPED_SLOT_VIRTUAL_ID_RE.test(id)) {
+          const startedAt = performance.now()
+          try {
+            return resolveScopedSlotVirtualId(id)
+          }
+          finally {
+            const profile = ctx.runtimeState?.build?.hmr?.profile
+            recordHmrProfileDuration(profile, 'pluginResolveMs', performance.now() - startedAt)
+            recordHmrProfileOperation(profile, 'resolveCount')
+          }
+        }
+        const config = ctx.configService
+        if (!config || !importer || options.react || id.startsWith('\0') || id.startsWith('virtual:')
+          || id === 'vue' || id === 'wevu' || id.startsWith('wevu/') || JSX_DEPENDENCY_RE.test(id)) {
+          return null
+        }
+        const jsx = JSX_DEPENDENCY_RE.test(importer) || /\.[jt]sx(?:[?#]|$)/.test(importer)
+          || (/\.vue(?:[?#]|$)/.test(importer) && compilationCache.get(normalizeFsResolvedId(importer))?.result.meta?.jsxDependencies)
+        if (!jsx || !isProjectScript(importer, config)) {
+          return null
+        }
+        // 让 Vite 决定别名、扩展名和原始 query。只隔离 JSX 的本地脚本分支，
+        // 同一模块从普通 Vue 入口导入时不能因解析顺序不同而共享错误的响应式实现。
+        return this.resolve(id, importer, { ...resolveOptions, skipSelf: true }).then(async (resolved) => {
+          if (!resolved || resolved.external || !canScopeJsxDependency(resolved.id, config)) {
+            return resolved
+          }
+          jsxDependencies ??= createJsxDependencyGraph()
+          if (!await jsxDependencies.needsAdapter(resolved.id, config, this)) {
+            return resolved
+          }
+          const hash = resolved.id.indexOf('#')
+          const file = hash < 0 ? resolved.id : resolved.id.slice(0, hash)
+          const suffix = hash < 0 ? '' : resolved.id.slice(hash)
+          return { ...resolved, id: `${file}${file.includes('?') ? '&' : '?'}${JSX_DEPENDENCY_QUERY}${suffix}` }
+        })
+      },
     },
 
     async load(id) {
+      if (id === `\0${WE_VU_JSX_VUE_NAMESPACE}`) {
+        // 星号转发保留 Vue 的其余出口，外层模块的显式同名导出仍按 ESM 规则优先。
+        return `export * from 'vue'
+          export { ${WE_VU_JSX_VUE_APIS.reactivity.join(', ')} } from '${WE_VU_COMPILER_REACTIVITY_MODULE_ID}'
+          export { ${WE_VU_JSX_VUE_APIS.template.join(', ')} } from '${WE_VU_COMPILER_TEMPLATE_MODULE_ID}'
+          export { ${[...WE_VU_JSX_VUE_APIS.instance, ...WE_VU_JSX_VUE_APIS.render].join(', ')} } from '${WE_VU_COMPILER_RUNTIME_MODULE_ID}'`
+      }
       if (id === appShellRuntimeModule?.id) {
         for (const dependency of appShellRuntimeModule.dependencies) {
           this.addWatchFile(dependency)
@@ -254,6 +306,10 @@ export function createVueTransformPlugin(ctx: CompilerContext, options: { react?
     },
 
     async transform(code, id) {
+      if (JSX_DEPENDENCY_RE.test(id) && !options.react && ctx.configService && isProjectScript(id, ctx.configService)) {
+        jsxDependencies ??= createJsxDependencyGraph()
+        return jsxDependencies.transform(code, id, ctx.configService)
+      }
       if (options.react && /\.(?:jsx|tsx)(?:\?.*)?$/.test(id)) {
         return null
       }
@@ -331,6 +387,10 @@ export function createVueTransformPlugin(ctx: CompilerContext, options: { react?
       paths.close()
       const startedAt = performance.now()
       const normalizedId = normalizeFsResolvedId(id)
+      // 新建或删除文件可能改变无扩展名请求的解析优先级。
+      if (change?.event !== 'update' && /\.[cm]?[jt]sx?$/.test(normalizedId)) {
+        jsxDependencies = undefined
+      }
       invalidateSourceFile(normalizedId)
       invalidateDirtyVueEntryCaches(ctx.runtimeState?.build?.hmr?.dirtyVueEntryIds, compilationCache)
       const profile = ctx.runtimeState?.build?.hmr?.profile

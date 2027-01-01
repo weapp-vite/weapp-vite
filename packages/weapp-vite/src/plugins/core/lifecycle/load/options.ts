@@ -271,13 +271,14 @@ export function createOptionsHook(state: CorePluginState) {
     }
 
     const logicalInput: Record<string, string> = {}
+    const entryResolveOptions = createCachedEntryResolveOptions(configService, { kind: 'default' })
     for (const [name, source] of Object.entries(scannedInput)) {
       const selected = source.type === 'page' ? getSelectedAutoRouteSource(ctx, source.input) : undefined
       const sourceId = await resolveLogicalInput(
         this,
         selected ? { ...source, input: selected } : source,
         state.ctx.scanService.appEntry?.path,
-        createCachedEntryResolveOptions(configService, { kind: 'default' }),
+        entryResolveOptions,
       )
       if (!sourceId) {
         continue

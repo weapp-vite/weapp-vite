@@ -1,5 +1,6 @@
 import type { PickerViewColumnChangeDetail } from './helpers'
 import { getNativeComponentDescriptor } from '../../../shared/nativeComponents'
+import { createHostElement, ensureOpenShadowRoot, readHostAttribute, resolveHostElementBase } from '../../hostElement'
 import { dispatchMiniProgramEvent, readBooleanAttribute, resolveContainingShadowRoot } from '../helpers'
 import { ensureNativeComponentStyle } from '../style'
 import { WeappPickerViewColumn } from './column'
@@ -12,7 +13,7 @@ import {
 } from './helpers'
 import { PICKER_VIEW_SHADOW_STYLE } from './style'
 
-const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+const BaseElement = resolveHostElementBase()
 
 function parsePickerViewValue(value: string | null) {
   if (!value) {
@@ -79,18 +80,14 @@ export class WeappPickerView extends BaseElement {
     if (this.#slot || typeof document === 'undefined') {
       return
     }
-    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
+    const root = ensureOpenShadowRoot(this)
+    const style = createHostElement('style')
     style.textContent = PICKER_VIEW_SHADOW_STYLE
-    const viewport = document.createElement('div')
-    viewport.className = 'viewport'
-    const slot = document.createElement('slot')
-    const topMask = document.createElement('div')
-    topMask.className = 'mask mask--top'
-    const bottomMask = document.createElement('div')
-    bottomMask.className = 'mask mask--bottom'
-    const indicator = document.createElement('div')
-    indicator.className = 'indicator'
+    const viewport = createHostElement('div', 'viewport')
+    const slot = createHostElement('slot')
+    const topMask = createHostElement('div', 'mask mask--top')
+    const bottomMask = createHostElement('div', 'mask mask--bottom')
+    const indicator = createHostElement('div', 'indicator')
     viewport.append(slot, topMask, bottomMask, indicator)
     root.append(style, viewport)
     slot.addEventListener('slotchange', () => this.#syncColumns())
@@ -118,10 +115,10 @@ export class WeappPickerView extends BaseElement {
     if (!this.#indicator) {
       return
     }
-    this.#indicator.style.cssText = this.getAttribute('indicator-style') ?? ''
-    this.#indicator.className = `indicator ${this.getAttribute('indicator-class') ?? ''}`.trim()
-    const maskStyle = this.getAttribute('mask-style') ?? ''
-    const maskClass = this.getAttribute('mask-class') ?? ''
+    this.#indicator.style.cssText = readHostAttribute(this, 'indicator-style', '')
+    this.#indicator.className = `indicator ${readHostAttribute(this, 'indicator-class', '')}`.trim()
+    const maskStyle = readHostAttribute(this, 'mask-style', '')
+    const maskClass = readHostAttribute(this, 'mask-class', '')
     this.#masks.forEach((mask, index) => {
       mask.style.cssText = maskStyle
       mask.className = `mask mask--${index === 0 ? 'top' : 'bottom'} ${maskClass}`.trim()

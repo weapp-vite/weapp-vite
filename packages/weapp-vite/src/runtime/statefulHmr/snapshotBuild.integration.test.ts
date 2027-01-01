@@ -18,6 +18,7 @@ import { createSharedBuildConfig } from '../sharedBuildConfig'
 import { syncProjectSupportFiles } from '../supportFiles'
 import { buildStatefulHmrSnapshot } from './snapshotBuild'
 import { validateSnapshotInputs } from './snapshotInputs'
+import { resolveTemplateRegistrationFallback } from './templateRegistration'
 
 const temporaryRoots: string[] = []
 
@@ -64,6 +65,60 @@ function readComponentJson(outputs: Array<OutputChunk | OutputAsset>) {
 }
 
 describe('stateful snapshot component metadata', () => {
+  it('publishes an extensionless uni-app SFC import as a TSX component and tracks its aliased template inputs', async () => {
+    const root = await createProject()
+    const src = path.join(root, 'src')
+    const component = path.join(src, 'components/wevu-leaf/MyComponent.tsx')
+    const barrel = path.join(src, 'parts.ts')
+    const shared = path.join(src, 'label.tsx')
+    await fs.writeFile(path.join(root, 'vite.config.ts'), `export default {
+      resolve: { alias: { '@': ${JSON.stringify(src)} } },
+      weapp: { srcRoot: 'src', uniApp: { include: [] } }
+    }`)
+    await fs.writeFile(path.join(src, 'components/wevu-leaf/index.vue'), `
+      <script setup lang="ts">
+        import MyComponent from './MyComponent'
+      </script>
+      <template><MyComponent /></template>`)
+    const source = `import label from '@/parts'
+      export function MyComponent(props: { value: number }) { return <view>{label}{props.value}</view> }
+      export default MyComponent`
+    await fs.writeFile(component, source)
+    await fs.writeFile(barrel, `export { default } from './label'`)
+    await fs.writeFile(shared, `const label = <text>first-label</text>; export default label`)
+
+    const options = { cwd: root, isDev: true, mode: 'development' }
+    const initial = await buildStatefulHmrSnapshot(options)
+    const outputs = Array.isArray(initial.output) ? initial.output.flatMap(item => item.output) : 'output' in initial.output ? initial.output.output : []
+    const target = 'components/wevu-leaf/MyComponent'
+    const json = readComponentJson(outputs) as { usingComponents: Record<string, string> }
+    const tag = Object.keys(json.usingComponents).find(key => json.usingComponents[key] === `/${target}`)
+    expect(tag).toBeDefined()
+    const asset = (name: string) => String((outputs.find(item => item.fileName === name) as OutputAsset).source)
+    expect(asset('components/wevu-leaf/index.wxml')).toContain(`<${tag}`)
+    expect(asset(`${target}.wxml`)).toContain('first-label')
+    expect(JSON.parse(asset(`${target}.json`))).toMatchObject({ component: true })
+    const script = outputs.find(item => item.type === 'chunk' && item.fileName === `${target}.js`) as OutputChunk
+    expect(script.code).toMatch(/props:\s*\{\s*value:\s*\{\s*type:\s*Number/)
+    expect([...initial.getDelegatedComponentEntryIds()]).toContain(component)
+    expect(initial.getEntryIds().has(shared)).toBe(false)
+    expect(initial.getInputFiles()).toEqual(expect.arrayContaining([barrel, shared]))
+
+    const signatures = initial.getTemplateRegistrationSignatures()
+    expect(signatures.get(component)).toEqual(expect.any(String))
+    await fs.writeFile(component, `export const marker = 2;
+${source}`)
+    const scriptOnly = await buildStatefulHmrSnapshot(options)
+    expect(resolveTemplateRegistrationFallback(signatures, {
+      templateRegistrationSignatures: scriptOnly.getTemplateRegistrationSignatures(),
+    })).toBeUndefined()
+    await fs.writeFile(shared, `export default <text>second-label</text>`)
+    const changed = await buildStatefulHmrSnapshot(options)
+    expect(resolveTemplateRegistrationFallback(signatures, {
+      templateRegistrationSignatures: changed.getTemplateRegistrationSignatures(),
+    })).toMatchObject({ code: 'native-registration', files: [component] })
+  })
+
   it('collects JSX registration and signs the frozen shared template before a later save', async () => {
     const root = await createProject()
     await fs.writeFile(path.join(root, 'vite.config.ts'), 'export default { esbuild: { jsx: "preserve" }, weapp: { srcRoot: "src" } }')

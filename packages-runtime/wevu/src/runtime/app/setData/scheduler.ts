@@ -1,6 +1,7 @@
 import type { WevuRuntimeBindingManifestV1 } from '@weapp-core/constants'
 import type { SetDataScheduler } from '../../capabilities'
 import type { SetDataDebugInfo } from '../../types'
+import type { RenderPort } from '../renderFrame'
 import type { CommitAwareSetDataAdapter, PreparedSetDataUpdate, SetDataCommitFailure, SetDataCommitTracker, SetDataSnapshot } from './commitTracker'
 import { getReactiveVersion, isReactive, isRef, toRaw } from '../../../reactivity'
 import { hasOwn } from '../../../utils'
@@ -12,6 +13,7 @@ import { createSetDataObservation } from './observation'
 import { collectSnapshot } from './snapshot'
 
 export interface SetDataSchedulerOptions {
+  renderHost?: RenderPort
   state: Record<string, any>
   setupState?: Record<string, any>
   snapshotOmitKeys?: Set<string>
@@ -313,6 +315,10 @@ export function createSetDataScheduler(options: SetDataSchedulerOptions): SetDat
       }
     },
   })
+
+  if (options.renderHost) {
+    options.renderHost.ledger = commitTracker.state
+  }
 
   const recordFlushForLoopWarning = (
     pendingPatchKeys = 0,

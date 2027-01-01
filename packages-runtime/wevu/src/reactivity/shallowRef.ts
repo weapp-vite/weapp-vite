@@ -1,5 +1,5 @@
 import type { Ref } from './ref'
-import { triggerEffects } from './core'
+import { captureSetupBinding, triggerEffects } from './core'
 import { customRef, isRef } from './ref'
 
 const ShallowRefFlag = '__v_isShallow' as const
@@ -34,7 +34,7 @@ export function shallowRef<T>(value: T, defaultValue: T): Ref<T>
  * ```
  */
 export function shallowRef<T>(value: T, defaultValue?: T): Ref<T> {
-  return markAsShallowRef(customRef<T>(
+  return captureSetupBinding(markAsShallowRef(customRef<T>(
     (track, trigger) => ({
       get() {
         track()
@@ -49,7 +49,7 @@ export function shallowRef<T>(value: T, defaultValue?: T): Ref<T> {
       },
     }),
     defaultValue,
-  )) as Ref<T>
+  ))) as Ref<T>
 }
 
 /**

@@ -347,6 +347,7 @@
   "dependencies": {
     "@vue/reactivity": "catalog:",
     "@vue/runtime-core": "catalog:",
+    "@vue/shared": "catalog:",
     "@weapp-core/constants": "workspace:*",
     "@weapp-core/shared": "workspace:*",
     "@weapp-core/types": "workspace:*",
