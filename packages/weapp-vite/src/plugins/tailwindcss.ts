@@ -537,6 +537,19 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
     const scriptSourceMap = Boolean(resolvedConfig?.build.sourcemap)
     checkpoint('tailwindGenerateMs')
 
+    // 输出重映射只在本次生成内稳定。下一轮需重新核对根目录、链接和入口归属。
+    const plannedEntries = Array.from({ length: generatedEntries.length }, (_, index) => {
+      const expected = !contextualSlots.has(index) && typeof ctx.configService.relativeOutputPath === 'function'
+        ? ctx.configService.relativeOutputPath(changeFileExtension(resolved.cssEntries[index]!, styleExtension))
+        : undefined
+      return {
+        index,
+        marker: createManagedTailwindcssEntryMarker(index),
+        outputMarker: createManagedTailwindcssOutputMarker(index),
+        canonical: expected === undefined ? undefined : normalizeManagedTailwindcssEntryPath(expected),
+      }
+    })
+
     for (const output of Object.values(bundle)) {
       if (output.type !== 'asset') {
         continue
@@ -544,20 +557,21 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       let source = outputAssetSource(output)
       let hasManagedEntry = false
       let isMainChunk = output.fileName === `app.${styleExtension}`
-      for (let index = 0; index < generatedEntries.length; index++) {
-        const marker = createManagedTailwindcssEntryMarker(index)
-        const outputMarker = createManagedTailwindcssOutputMarker(index)
+      let physicalOutput: string | undefined
+      for (const { index, marker, outputMarker, canonical } of plannedEntries) {
         const hasEntryMarker = source.includes(marker)
         const hasOutputMarker = source.includes(outputMarker)
-        const expectedOutputFile = typeof ctx.configService.relativeOutputPath === 'function'
-          ? ctx.configService.relativeOutputPath(
-              changeFileExtension(resolved.cssEntries[index]!, styleExtension),
-            )
-          : undefined
-        const isCanonicalOutput = !contextualSlots.has(index) && expectedOutputFile !== undefined
-          && normalizeManagedTailwindcssEntryPath(expectedOutputFile) === normalizeManagedTailwindcssEntryPath(output.fileName)
-        if (!hasEntryMarker && !hasOutputMarker && !isCanonicalOutput) {
-          continue
+        if (!hasEntryMarker && !hasOutputMarker) {
+          if (canonical === undefined) {
+            continue
+          }
+          // realpath 成功必为绝对路径。未落盘的相对输出只可能与同名逻辑路径匹配。
+          const actual = path.isAbsolute(canonical)
+            ? (physicalOutput ??= normalizeManagedTailwindcssEntryPath(output.fileName))
+            : normalizeFsResolvedId(output.fileName)
+          if (actual !== canonical) {
+            continue
+          }
         }
         const generated = generatedEntries[index]
         if (!generated) {
