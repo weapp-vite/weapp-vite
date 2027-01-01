@@ -14,6 +14,7 @@ import { createRuntimeState } from '../runtimeState'
 import { watchAssetSources } from '../watch/assets'
 import { attachStatefulHmrHost, createStatefulHmrHostPlugins } from './hostPlugins'
 import { prepareStatefulClassicHandoff, prepareStatefulHmrHost, runStatefulHmrDev } from './session'
+import { StatefulHmrTransport } from './transport'
 
 const harness = vi.hoisted(() => ({
   createServer: vi.fn(),
@@ -110,6 +111,52 @@ it.each([false, true])('hands the asset lease to classic only after every old re
   await runtime.classicIdeConfig.close()
   expect(await fs.readFile(configPath, 'utf8')).toBe(original)
   detach?.()
+})
+
+it('touches the existing App stylesheet after disabling script hot reload to confirm the classic handoff', async () => {
+  const configPath = path.join(root, 'project.private.config.json')
+  const outDir = path.join(root, 'dist')
+  const original = '{"setting":{"compileHotReLoad":true}}'
+  const appStylePath = path.join(outDir, 'app.wxss')
+  const appStyle = '.app { color: red; }'
+  await fs.writeFile(configPath, original)
+  await fs.outputFile(appStylePath, appStyle)
+  await fs.utimes(appStylePath, new Date(0), new Date(0))
+  const ctx = {
+    runtimeState: createRuntimeState(),
+    configService: {
+      platform: 'weapp',
+      cwd: root,
+      absoluteSrcRoot: path.join(root, 'src'),
+      outDir,
+      projectPrivateConfigPath: configPath,
+      multiPlatform: { enabled: false },
+      weappViteConfig: {},
+    },
+  } as unknown as MutableCompilerContext
+  const watcher = await runStatefulHmrDev(ctx, { root, server: { watch: null } }, async () => {}, {
+    entryIds: [],
+    initial: { output: [], componentPageGlobalStyleRoutes: [], glassEaselAnalysisByOwner: new Map() },
+    rebuild: async () => { throw new Error('Unexpected snapshot') },
+  }, createDevBuildWatcher())
+  const runtime = getHmrRuntimeSession(ctx)
+  vi.spyOn(StatefulHmrTransport.prototype, 'hasLoadedPage', 'get').mockReturnValue(true)
+  const handoff = vi.spyOn(StatefulHmrTransport.prototype, 'waitForClassicReload').mockImplementation(async (triggerReload) => {
+    expect(await triggerReload()).toBe(true)
+  })
+  prepareStatefulClassicHandoff(ctx)
+  try {
+    await watcher.close()
+
+    expect(handoff).toHaveBeenCalledOnce()
+    expect((await fs.readJSON(configPath) as { setting: { compileHotReLoad: boolean } }).setting.compileHotReLoad).toBe(false)
+    expect(await fs.readFile(appStylePath, 'utf8')).toBe(appStyle)
+    expect((await fs.stat(appStylePath)).mtimeMs).toBeGreaterThan(0)
+  }
+  finally {
+    await runtime.classicIdeConfig.close()
+  }
+  expect(await fs.readFile(configPath, 'utf8')).toBe(original)
 })
 
 it.each(['failed-resource', 'terminal-started', 'different-project'] as const)('does not transfer an unsafe or unrelated close: %s', async (kind) => {

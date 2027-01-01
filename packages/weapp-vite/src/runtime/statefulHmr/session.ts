@@ -38,7 +38,7 @@ import { normalizeFsResolvedId } from '../../utils/resolvedId'
 import { bindHostLifecycle } from '../../vite/lifecycle'
 import { isWxmlDependency } from '../../wxml/processing/dependencies'
 import { subscribeAutoRoutesTopology } from '../autoRoutesPlugin/topology'
-import { republishExistingAppAsset } from '../buildPlugin/touchAppWxss'
+import { republishExistingAppAsset, touchExistingAppStyle } from '../buildPlugin/touchAppWxss'
 import { resolveIdePrivateConfigPath } from '../classicIdeConfig'
 import { getHmrRuntimeCapabilityFallback, HmrRuntimeCapabilityError, resolveStatefulHmrInputFallback } from '../hmrRuntimeCapabilities'
 import { getHmrRuntimeSession } from '../hmrRuntimeSession'
@@ -636,7 +636,12 @@ class StatefulHmrSession {
         const config = this.ctx.configService
         const configPath = resolveIdePrivateConfigPath(config)
         if (waitForIde && owner && configPath && owner.hasPendingAssetHandoff(configPath, config.outDir)) {
-          await this.transport.waitForClassicReload(() => owner.preparePendingAssetHandoff(configPath, config.outDir, undefined, true))
+          const appStylePath = path.join(config.outDir, `app.${resolveOutputExtensions(config.outputExtensions).styleExtension}`)
+          await this.transport.waitForClassicReload(async () => {
+            await owner.preparePendingAssetHandoff(configPath, config.outDir, undefined, true)
+            // 先关闭 IDE 脚本热载，再用旧 app.wxss 触发一次 AppService 注册确认。
+            return await touchExistingAppStyle(appStylePath)
+          })
         }
       }
       catch (error) {
