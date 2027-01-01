@@ -4,6 +4,8 @@ import type { NpmBuildOptions } from '../../../types'
 export interface PackageBuildOutput {
   directory: (outDir: string) => string
   bundle: (options: NpmBuildOptions, outDir: string) => Promise<void>
+  /** 仅宿主内存输出实现该入口。键为相对于依赖输出目录的文件名。 */
+  stagePackage?: (outDir: string, contents: ReadonlyMap<string, Uint8Array>) => void
   watchFile?: (fileName: string) => void
 }
 

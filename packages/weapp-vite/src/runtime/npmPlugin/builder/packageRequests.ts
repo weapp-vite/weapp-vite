@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { isBuiltin } from 'node:module'
 import { fs } from '@weapp-core/shared/fs'
 import * as t from '@weapp-vite/ast/babelTypes'
@@ -75,14 +76,17 @@ function collectScriptRequests(ast: t.File, isExternal: (value: string) => boole
 const READ_BATCH_SIZE = 16
 
 /** 只分析真正保留的运行时文件；局部 require、注释和字符串不构成外部依赖。 */
-export async function collectCopiedPackageRequests(root: string, npmDirectories: string[]) {
+export async function collectCopiedPackageRequests(root: string, npmDirectories: string[], contents?: ReadonlyMap<string, Uint8Array>) {
   const requests: { specifier: string, relativeFile: string }[] = []
-  const files = new Set((await collectFiles(root)).sort())
+  const paths = contents ? Array.from(contents.keys(), name => path.join(root, name)) : await collectFiles(root)
+  const files = new Set(paths.sort())
   const scripts = [...files].filter(file => /\.[cm]?js$/.test(file))
   for (let offset = 0; offset < scripts.length; offset += READ_BATCH_SIZE) {
     const batch = scripts.slice(offset, offset + READ_BATCH_SIZE)
     // 批量读取，仍按文件顺序检查读取和语法错误，不在失败后留下悬空请求。
-    const sources = await Promise.allSettled(batch.map(file => fs.readFile(file, 'utf8')))
+    const sources = await Promise.allSettled(batch.map(file => contents
+      ? Buffer.from(contents.get(path.relative(root, file))!).toString('utf8')
+      : fs.readFile(file, 'utf8')))
     for (const [index, result] of sources.entries()) {
       if (result.status === 'rejected') {
         throw result.reason

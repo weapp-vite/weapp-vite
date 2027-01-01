@@ -1,6 +1,7 @@
 import type { MutableCompilerContext } from '../../context'
 import type { NpmBuildOptions } from '../../types'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { Buffer } from 'node:buffer'
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -122,4 +123,46 @@ it('keeps static ESM subpath discovery in retained module files', async () => {
   await write('node_modules/native-ui/mini/index.mjs', 'export { default } from "utility/deep"')
   const scripts = await build()
   expect(scripts.get('miniprogram_npm/utility/deep.js')).toContain('utility-deep')
+})
+
+it('publishes a complete native package snapshot without an intermediate copy', async () => {
+  const { root, write, ctx, builder, request, outDir, capture } = await createFixture()
+  delete ctx.configService!.weappViteConfig.npm!.buildOptions
+  ctx.configService!.weappViteConfig.npm!.packageFiles = { 'native-ui': { exclude: ['skip/**'] } }
+  const source = 'import view from "utility/deep"; export default view'
+  const input = 'node_modules/native-ui/mini'
+  await write(`${input}/index.js`, source)
+  await write(`${input}/skip/broken.js`, 'invalid syntax !')
+  await write(`${input}/nested/use.cjs`, 'return require("embedded")')
+  await write(`${input}/miniprogram_npm/embedded/index.js`, 'module.exports = 42')
+  const bytes = Buffer.from([0, 128, 255, 10])
+  await writeFile(path.join(root, input, 'image.png'), bytes)
+  await builder.buildPackage(request('native-ui'))
+  await expect(stat(path.join(root, 'staging'))).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(await readFile(path.join(root, input, 'index.js'), 'utf8')).toBe(source)
+  await write(`${input}/index.js`, 'throw new Error("changed after capture")')
+  const result = await capture.finish(path.join(root, 'dist'), outDir, [path.join(root, 'dist/mirror')])
+  const files = new Map(result.assets.map(asset => [asset.fileName, asset.source]))
+  for (const folder of ['miniprogram_npm', 'mirror']) {
+    const prefix = `${folder}/native-ui`
+    expect(files.get(`${prefix}/image.png`)).toEqual(bytes)
+    expect(String(files.get(`${prefix}/index.js`))).toContain('require("utility/deep")')
+    expect(String(files.get(`${prefix}/index.js`))).toContain('__esModule')
+    expect(files.has(`${prefix}/skip/broken.js`)).toBe(false)
+    expect(files.has(`${prefix}/miniprogram_npm/embedded/index.js`)).toBe(true)
+    expect(String(files.get(`${folder}/utility/deep.js`))).toContain('utility-deep')
+  }
+})
+
+it('falls back to staging the entire package when a nested directory is linked', async () => {
+  const { root, write, ctx, build } = await createFixture()
+  delete ctx.configService!.weappViteConfig.npm!.buildOptions
+  const source = 'export default 1'
+  await write('node_modules/native-ui/mini/index.js', 'Component({})')
+  await write('shared/script.js', source)
+  await symlink(path.join(root, 'shared'), path.join(root, 'node_modules/native-ui/mini/link'), 'junction')
+  const scripts = await build()
+  expect(scripts.get('miniprogram_npm/native-ui/link/script.js')).toContain('__esModule')
+  expect(await readFile(path.join(root, 'shared/script.js'), 'utf8')).toBe(source)
+  expect(await readFile(path.join(root, 'staging/0/native-ui/index.js'), 'utf8')).toBe('Component({})')
 })
