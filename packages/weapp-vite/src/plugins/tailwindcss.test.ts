@@ -1,5 +1,6 @@
 import type { OutputBundle } from 'rolldown'
 import type { CompilerGenerateRequest } from 'weapp-tailwindcss/core'
+import { realpathSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import os from 'node:os'
@@ -10,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { compileVueStyleToWxss, readAndParseSfc } from 'wevu/compiler'
 import { engines } from '../../package.json'
 import { createTailwindGenerateResult } from '../../test/helpers/tailwindCompiler'
-import { createSidecarSourceSpecifier } from '../moduleGraph/protocol'
+import { createLogicalEntryId, createSidecarModuleId, createSidecarSourceSpecifier } from '../moduleGraph/protocol'
 import { createTailwindcssPlugin, resolveManagedTailwindcssOptions } from './tailwindcss'
 import { hasManagedTailwindcssEntries } from './tailwindcssMarker'
 import { buildWeappVueStyleRequest } from './vue/transform/styleRequest'
@@ -103,6 +104,44 @@ describe('managed Tailwind integration', () => {
 
   afterEach(async () => {
     await Promise.all(temporaryRoots.splice(0).map(root => fs.rm(root, { force: true, recursive: true })))
+  })
+
+  it('skips disk lookup for graph wrappers and avoids resolving unrelated sidecar owners', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'tailwind-lookup-'))
+    temporaryRoots.push(root)
+    const entry = path.join(root, 'app.css')
+    const owner = path.join(root, 'index.ts')
+    const template = path.join(root, 'index.wxml')
+    await Promise.all([fs.writeFile(entry, '.app{}'), fs.writeFile(owner, 'Page({})'), fs.writeFile(template, '<view/>')])
+    const manager = getPlugins({ cssEntries: [entry] }, root)[0]!
+    const wrappers = [createLogicalEntryId(owner, 'page'), createSidecarModuleId(owner, template, 'template')]
+    const source = createSidecarSourceSpecifier(owner, template, 'template')
+    const dependency = createSidecarSourceSpecifier(owner, entry, 'style', true)
+    const style = createSidecarSourceSpecifier(owner, entry, 'style')
+    const load = getHookHandler(manager.load)!
+    const transform = getHookHandler(manager.transform)!
+    const resolveId = getHookHandler(manager.resolveId)!
+    const native = vi.spyOn(realpathSync, 'native')
+    try {
+      for (const id of wrappers) {
+        expect(await load.call({} as any, id)).toBeNull()
+        expect(await transform.call({} as any, 'export {}', id)).toBeNull()
+      }
+      for (const id of [source, dependency]) {
+        expect(await resolveId.call({} as any, id, undefined, {} as any)).toBeNull()
+      }
+      expect(await load.call({} as any, dependency)).toBeNull()
+      expect(native).not.toHaveBeenCalled()
+      expect(await resolveId.call({} as any, style, undefined, {} as any)).toBe(style)
+      expect(await load.call({} as any, style)).toMatchObject({ code: 'export default ""' })
+      expect(native).not.toHaveBeenCalledWith(expect.stringMatching(/index\.ts$/))
+      expect(await load.call({} as any, entry)).toBe('.app{}')
+      await fs.writeFile(entry, '.changed{}')
+      expect(await load.call({} as any, entry)).toBe('.changed{}')
+    }
+    finally {
+      native.mockRestore()
+    }
   })
 
   it('stays disabled when explicitly disabled or when Tailwind is unavailable', () => {

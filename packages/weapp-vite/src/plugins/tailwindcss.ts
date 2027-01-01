@@ -21,7 +21,7 @@ import path from 'pathe'
 import satisfies from 'semver/functions/satisfies.js'
 import { formatNodeVersionWarning } from '../../bin/nodeVersionWarning.js'
 import { engines } from '../../package.json'
-import { parseSidecarSourceMetadata, parseSidecarSourceRequest } from '../moduleGraph/protocol'
+import { isResolvedGraphWrapper, parseSidecarSourceMetadata, parseStyleSidecar } from '../moduleGraph/protocol'
 import { resolveBuildScope } from '../runtime/buildScope'
 import { safeGetPackageInfoSync } from '../runtime/localPkg'
 import { deferWatcherResourceCleanup } from '../runtime/watcherPlugin'
@@ -826,7 +826,10 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       if (resolved.options.generator === false) {
         return null
       }
-      const sidecar = parseSidecarSourceRequest(source)
+      const sidecar = parseStyleSidecar(source)
+      if (sidecar === null) {
+        return null
+      }
       if (!sidecar) {
         const styleRequest = parseWeappVueStyleRequest(source)
         if (!styleRequest) {
@@ -855,9 +858,6 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
           return source
         })
       }
-      if (sidecar.kind !== 'style' || sidecar.dependencyOnly) {
-        return null
-      }
       let index = entryIndex.size > 0
         ? entryIndex.get(normalizeManagedTailwindcssEntryPath(sidecar.sourceId))
         : undefined
@@ -877,14 +877,15 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       return source
     },
     load(id) {
-      if (resolved.options.generator === false || entryIndex.size === 0 || parseWeappVueStyleRequest(id)) {
+      if (resolved.options.generator === false || entryIndex.size === 0 || isResolvedGraphWrapper(id) || parseWeappVueStyleRequest(id)) {
         return null
       }
-      const sidecar = parseSidecarSourceRequest(id)
-      if (sidecar?.dependencyOnly) {
+      const sidecar = parseStyleSidecar(id)
+      // 非样式侧车仍可按原始路径匹配显式入口，纯依赖样式不参与发射。
+      if (sidecar === null && parseSidecarSourceMetadata(id)?.dependencyOnly) {
         return null
       }
-      if (sidecar?.kind === 'style' && isManagedTailwindcssEntry(ctx, sidecar.sourceId)) {
+      if (sidecar && isManagedTailwindcssEntry(ctx, sidecar.sourceId)) {
         return {
           code: 'export default ""',
           map: null,
@@ -907,7 +908,7 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       return code
     },
     transform(code, id) {
-      if (resolved.options.generator === false || parseSidecarSourceMetadata(id)?.dependencyOnly) {
+      if (resolved.options.generator === false || isResolvedGraphWrapper(id) || parseSidecarSourceMetadata(id)?.dependencyOnly) {
         return null
       }
       const sourceId = requestSources.get(id) ?? id
@@ -940,6 +941,9 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       }
     },
     shouldTransformCachedModule({ id }) {
+      if (isResolvedGraphWrapper(id)) {
+        return
+      }
       if (importedRoots.size > 0 && importedRoots.has(importedSourceKey(id))) {
         return true
       }
