@@ -5,8 +5,9 @@ import { WEAPP_VITE_INJECTED_API_IDENTIFIER } from '@weapp-core/constants'
 import MagicString from 'magic-string'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getVisitorKeys, parseJsLike, traverse } from '../../../../../../utils/babel'
+import { ContentAnalysisCache } from '../contentAnalysisCache'
 import { rewriteChunkNpmImportsToLocalRoot } from '../localRoot'
-import { getChunkScriptAnalysis, rewriteBundlePlatformApi } from '../platform'
+import { getChunkScriptAnalysis, rewriteBundlePlatformApi, warmupBundleScriptAnalysis } from '../platform'
 
 vi.mock('../../../../../../utils/babel', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../../../../utils/babel')>()
@@ -61,6 +62,70 @@ describe('joint npm and platform API negative candidates', () => {
   })
 
   afterEach(() => vi.unstubAllEnvs())
+
+  it('rechecks decoded requires against current dependency rules across builds', () => {
+    const contentCache = new ContentAnalysisCache()
+    const code = String.raw`const relative = require('./vendor'); const ui = require('\x75i-lib'); exports.value = ui`
+    function compile(source: string, dependencies: Record<string, string>, engine: 'oxc' | 'babel' = 'babel') {
+      const analysisCache: ChunkScriptAnalysisCache = Object.assign(new WeakMap(), { contentCache })
+      const chunk = createChunk(source)
+      rewriteChunkNpmImportsToLocalRoot(chunk, '', undefined, dependencies, { analysisCache, astEngine: engine })
+      return chunk
+    }
+    expect(compile(code, { other: '1' }).code).toBe(code)
+    expect(compile(code, { more: '1' }).code).toBe(code)
+    expect(parseJsLike).toHaveBeenCalledTimes(1)
+    expect(traverse).not.toHaveBeenCalled()
+    expect(compile(code, { 'ui-lib': '1' }).code).toContain('require("../miniprogram_npm/ui-lib/index")')
+    expect(traverse).toHaveBeenCalledOnce()
+    expect(compile(code, { other: '1' }, 'oxc').code).toBe(code)
+    expect(compile(`${code}\n// changed`, { other: '1' }).code).toBe(`${code}\n// changed`)
+    expect(parseJsLike).toHaveBeenCalledTimes(4)
+  })
+
+  it('does not infer platform negatives from npm-only passes or retain facts across eviction', () => {
+    const contentCache = new ContentAnalysisCache(1)
+    const code = `${unrelatedRequire}; exports.value = wx.getStorageSync('key')`
+    function compile(source: string, collect: boolean) {
+      const cache: ChunkScriptAnalysisCache = Object.assign(new WeakMap(), { contentCache })
+      const chunk = createChunk(source)
+      rewriteNpm(chunk, cache, collect)
+      return { chunk, cache }
+    }
+    compile(code, false)
+    compile(code, false)
+    expect(parseJsLike).toHaveBeenCalledTimes(1)
+    const result = compile(code, true)
+    rewriteApi(result.chunk, result.cache)
+    expect(readChunk(result.chunk).exports.value).toBe('injected:key')
+    compile(unrelatedRequire, false)
+    vi.mocked(parseJsLike).mockClear()
+    compile(code, false)
+    expect(parseJsLike).toHaveBeenCalledOnce()
+  })
+
+  it('keeps warmed filenames separate and only reuses complete small literal sets', () => {
+    const contentCache = new ContentAnalysisCache()
+    function compile(code: string, filename: string) {
+      const cache: ChunkScriptAnalysisCache = Object.assign(new WeakMap(), { contentCache })
+      const chunk = createChunk(code)
+      chunk.fileName = filename
+      warmupBundleScriptAnalysis({ [filename]: chunk }, { cache, astEngine: 'babel' })
+      rewriteNpm(chunk, cache, true)
+      expect(chunk.code).toBe(code)
+    }
+    for (const filename of ['a.js', 'a.js', 'b.js']) {
+      compile(unrelatedRequire, filename)
+    }
+    expect(parseJsLike).toHaveBeenCalledTimes(2)
+    for (const count of [64, 65]) {
+      vi.mocked(parseJsLike).mockClear()
+      const code = [String.raw`const matcher = /\B/`, ...Array.from({ length: count }, (_, i) => `require('./vendor-${i}')`)].join('\n')
+      compile(code, 'large.js')
+      compile(code, 'large.js')
+      expect(parseJsLike).toHaveBeenCalledTimes(count === 64 ? 1 : 2)
+    }
+  })
 
   it.each([undefined, true])('records an API negative proof without scopes or sourcemap changes (collector=%s)', (collectPlatformApiAccess) => {
     const code = `${unrelatedRequire}; const labels = { wx: 'wx.getStorageSync' }; const host = typeof wx === 'undefined' ? labels : wx`

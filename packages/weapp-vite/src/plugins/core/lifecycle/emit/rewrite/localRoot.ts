@@ -151,10 +151,19 @@ function rewriteChunkNpmImportsToLocalRootWithCandidates(
   }
 
   try {
-    const ast = parseJsLike(chunk.code)
     const collectPlatformApiAccess = options?.collectPlatformApiAccess !== false
-    if (candidateCheck
-      && !mayNeedScopedLocalRootRewrite(ast, candidateCheck.mayNeedLiteralRewrite, collectPlatformApiAccess)) {
+    const entry = options?.analysisCache?.contentCache?.localRootEntry(chunk.code, options.astEngine, chunk.fileName)
+    const facts = entry?.localRoot
+    // 仅负判定可以复用。依赖规则与分包可能变化，逐个重新核验已解码的静态请求。
+    const reusable = facts && candidateCheck && (!collectPlatformApiAccess || facts.platformChecked)
+      && !facts.importees.some(candidateCheck.mayNeedLiteralRewrite)
+    const ast = reusable ? undefined : parseJsLike(chunk.code)
+    const importees = entry && !reusable ? new Set<string>() : undefined
+    if (reusable || (candidateCheck
+      && !mayNeedScopedLocalRootRewrite(ast, candidateCheck.mayNeedLiteralRewrite, collectPlatformApiAccess, importees))) {
+      if (entry && importees && importees.size <= 64) {
+        entry.localRoot = { importees: [...importees], platformChecked: collectPlatformApiAccess }
+      }
       if (collectPlatformApiAccess) {
         rememberChunkScriptAnalysis(chunk, {
           ...analysis,
