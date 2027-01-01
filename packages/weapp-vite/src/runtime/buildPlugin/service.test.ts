@@ -3055,6 +3055,7 @@ describe('runtime buildPlugin service', () => {
       expect(summariesAtTouch).toContainEqual(['entry-direct:1', `app-shell-dependent:${pageIds.length}`])
       expect(touchMock).toHaveBeenCalledWith(path.join(ctx.configService.outDir, 'app.wxss'))
       expect(republishOutputScriptsMock).toHaveBeenCalledWith(ctx.configService.outDir, new Set([path.join(ctx.configService.outDir, 'app.js')]))
+      expect(republishOutputScriptsMock.mock.invocationCallOrder[0]).toBeLessThan(touchMock.mock.invocationCallOrder[0]!)
       expect(await captureAppShellSnapshot(ctx, appId)).toEqual({ appId, hasTemplate: true })
     }
     finally {

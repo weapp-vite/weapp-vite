@@ -1945,9 +1945,6 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
               || (emittedAppShellSnapshot !== undefined
                 && currentAppShellTemplate !== undefined
                 && currentAppShellTemplate !== emittedAppShellSnapshot.hasTemplate)
-            if (appWxssPath && shouldTouchAppWxss(shouldRefreshAppShell)) {
-              await touchExistingAppStyle(appWxssPath)
-            }
             // 完整注册图包含未写出的脚本。只刷新本轮成功发布的文件，避免重新触发未变产物。
             const emittedScriptFiles = new Set(isStyleOnlyHmrUpdate(ctx.runtimeState.build.hmr.profile.dirtyReasonSummary)
               ? []
@@ -1960,6 +1957,11 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
               && devHmrDecision?.runtime === 'classic'
             if (republishesClassicScripts && emittedScriptFiles.size > 0) {
               await republishExistingOutputScripts(configService.outDir, emittedScriptFiles)
+            }
+            // App 拓扑变化时，app.wxss 是微信开发者工具重新读取 AppService 的最终通知。
+            // 先发布本轮脚本，再触碰全局样式，避免样式触发的完整刷新早于注册图发布完成。
+            if (appWxssPath && shouldTouchAppWxss(shouldRefreshAppShell)) {
+              await touchExistingAppStyle(appWxssPath)
             }
             if (shouldRefreshAppShell) {
               if (appJsPath && !republishesClassicScripts) {
