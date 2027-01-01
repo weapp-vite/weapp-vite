@@ -161,7 +161,7 @@ index bdfba22..f28f1f0 100644
      }
      const server = await createServer({
 diff --git a/packages/vite-plugin-taro/src/node/plugins/mini/dev/dev-host.ts b/packages/vite-plugin-taro/src/node/plugins/mini/dev/dev-host.ts
-index 408971c..67f2dc1 100644
+index 408971c..ad884e0 100644
 --- a/packages/vite-plugin-taro/src/node/plugins/mini/dev/dev-host.ts
 +++ b/packages/vite-plugin-taro/src/node/plugins/mini/dev/dev-host.ts
 @@ -1,5 +1,6 @@
@@ -244,7 +244,7 @@ index 408971c..67f2dc1 100644
          await publishBuildBoundary()
      }
  
-@@ -300,12 +305,20 @@ export async function createMiniDevHost({
+@@ -300,15 +305,25 @@ export async function createMiniDevHost({
                  onHmrUpdates:
                      hmrMode.rebuildStrategy === 'on-failure'
                          ? (result: HmrUpdatesResult) => {
@@ -268,7 +268,12 @@ index 408971c..67f2dc1 100644
                  },
                  rebuildStrategy: hmrMode.rebuildStrategy === 'always' ? 'always' : 'never',
                  watch: {
-@@ -325,8 +338,19 @@ export async function createMiniDevHost({
++                    // macOS 的目录事件可能晚于一次开发更新，在同一 DevEngine 内轮询实际依赖。
++                    usePolling: process.platform === 'darwin',
+                     // Normalize platform filesystem notifications before compilation. In particular, a single Windows full-file
+                     // save can emit separate truncate and write events. Rolldown's debounce folds those physical events into one
+                     // logical source generation; the RxJS result stream still preserves every callback emitted after compilation.
+@@ -325,8 +340,19 @@ export async function createMiniDevHost({
          engine.triggerFullBuild()
      }
  
@@ -288,7 +293,7 @@ index 408971c..67f2dc1 100644
          /*
           * This transaction-local array preserves every patch in one pass and permits immediate rebuild dominance. It never escapes
           * the serialized action. A filter/find/flatMap pipeline would scan a large burst repeatedly and allocate an intermediate.
-@@ -346,26 +370,35 @@ export async function createMiniDevHost({
+@@ -346,26 +372,35 @@ export async function createMiniDevHost({
              return
          }
  
