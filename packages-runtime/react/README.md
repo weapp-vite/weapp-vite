@@ -14,7 +14,7 @@ export default function OrderPage() {
 }
 ```
 
-配合 `weapp-vite` 使用时，`app.json` 中的页面 `index.tsx` 和 `app.tsx` 只需默认导出组件，编译器会生成原生注册代码。`registerReactPage` 和 `registerReactApp` 供生成的代码调用；手写入口请使用 `createReactMiniProgramRoot`。可用的 hooks 见 [React 小程序接入](https://vite.weapp.dev/integration/react)。
+配合 `weapp-vite` 使用时，`app.json` 中的页面 `index.tsx` 和 `app.tsx` 只需默认导出组件，编译器会生成原生注册代码。`registerReactPage` 和 `registerReactApp` 供生成的代码调用；手写入口请使用 `createReactMiniProgramRoot`。分享和滚动事件只为用到 `useShareAppMessage`、`useShareTimeline`、`usePageScroll` 的页面启用。可用的 hooks 见 [React 小程序接入](https://vite.weapp.dev/integration/react)。
 
 ## 自定义组件 bridge
 

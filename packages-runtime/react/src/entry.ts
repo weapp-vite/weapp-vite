@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react'
 import type { HostRenderMode } from './hostTree'
-import type { PageParams, ReactEntry } from './lifecycle'
+import type { LifecycleName, LifecyclePayload, OnDemandPageEvent, PageParams, ReactEntry } from './lifecycle'
 import type { ReactMiniProgramRoot } from './renderer'
 import type { MiniProgramEventLike } from './types'
 import {
@@ -19,8 +19,6 @@ interface MountedEntry {
   root: ReactMiniProgramRoot
 }
 
-type EmitEntryEvent = (mounted: MountedEntry | undefined, ...event: Parameters<ReactEntry['emit']>) => void
-
 interface NativePage {
   __webviewId__?: number
   route: string
@@ -32,15 +30,38 @@ function render({ entry, root }: MountedEntry, component: ComponentType) {
 }
 
 /** 原生事件可能连续同步触发，每次派发后立即提交更新，下一个事件才能读到最新状态。 */
-const emit: EmitEntryEvent = (mounted, name, payload) => {
-  flushSyncUpdates(() => mounted?.entry.emit(name, payload))
+function emit<Name extends LifecycleName>(mounted: MountedEntry | undefined, name: Name, payload: LifecyclePayload<Name>) {
+  return flushSyncUpdates(() => mounted?.entry.emit(name, payload))
 }
 
-/** 供编译器生成的页面入口调用；`renderMode` 必须与编译器输出的模板一致。 */
-export function registerReactPage(component: ComponentType, options: { renderMode: HostRenderMode }) {
-  const { renderMode } = options
+/**
+ * 供编译器生成的页面入口调用。
+ *
+ * `renderMode` 必须与编译器输出的模板一致；`events` 是页面用到的按需事件，省略时全部不启用。
+ */
+export function registerReactPage(
+  component: ComponentType,
+  options: { events?: readonly OnDemandPageEvent[], renderMode: HostRenderMode },
+) {
+  const { events = [], renderMode } = options
   const pages = new WeakMap<object, MountedEntry>()
+  const onDemandHandlers = {
+    onPageScroll(this: NativePage, scroll: LifecyclePayload<'pageScroll'>) {
+      emit(pages.get(this), 'pageScroll', scroll)
+    },
+    onShareAppMessage(this: NativePage, share: LifecyclePayload<'shareAppMessage'>) {
+      return emit(pages.get(this), 'shareAppMessage', share)
+    },
+    onShareTimeline(this: NativePage) {
+      return emit(pages.get(this), 'shareTimeline', undefined)
+    },
+  }
+  const enabledHandlers: Partial<typeof onDemandHandlers> = {}
+  for (const event of events) {
+    Object.assign(enabledHandlers, { [event]: onDemandHandlers[event] })
+  }
   Page({
+    ...enabledHandlers,
     data: renderMode === 'static-bindings'
       ? { [WEAPP_REACT_SLOTS_DATA_KEY]: {} }
       : { [WEAPP_REACT_ROOT_DATA_KEY]: { cn: [] } },
@@ -55,7 +76,7 @@ export function registerReactPage(component: ComponentType, options: { renderMod
     },
     onLoad(this: NativePage, params: PageParams) {
       const mounted: MountedEntry = {
-        entry: createReactEntry('page', { params, path: `/${this.route}` }),
+        entry: createReactEntry('page', { events, router: { params, path: `/${this.route}` } }),
         root: createReactMiniProgramRoot({
           __webviewId__: this.__webviewId__,
           setData: (payload, callback) => this.setData(payload, callback),

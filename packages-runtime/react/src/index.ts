@@ -8,10 +8,13 @@ export {
   useHide,
   useLaunch,
   useLoad,
+  usePageScroll,
   usePullDownRefresh,
   useReachBottom,
   useReady,
   useRouter,
+  useShareAppMessage,
+  useShareTimeline,
   useShow,
   useUnload,
 } from './lifecycle'

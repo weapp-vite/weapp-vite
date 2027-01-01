@@ -111,7 +111,7 @@ describe('injectReactEntryRegistration', () => {
       '__weappViteRegisterReactEntry(__weappViteReactEntry, { renderMode: \'tree\' })',
     ]],
   ])('registers the default export: %s', (_name, source, expected) => {
-    const output = injectReactEntryRegistration(source, { renderMode: 'tree', type: 'page' })
+    const output = injectReactEntryRegistration(source, { events: [], renderMode: 'tree', type: 'page' })
     expect(output.replaceAll(';;', ';').trim().split('\n')).toEqual(expected)
   })
 
@@ -122,7 +122,7 @@ describe('injectReactEntryRegistration', () => {
     ['sequence expression', 'export default (0, () => null)'],
     ['names used by the generated code', 'const __weappViteReactEntry = () => null\nconst __weappViteRegisterReactEntry = 1\nexport default __weappViteReactEntry'],
   ])('keeps the module valid and registers the original component: %s', async (name, source) => {
-    const output = injectReactEntryRegistration(`${source}\nexport const line = 1`, { renderMode: 'tree', type: 'page' })
+    const output = injectReactEntryRegistration(`${source}\nexport const line = 1`, { events: [], renderMode: 'tree', type: 'page' })
     expect(output.split('\n').findIndex(line => line.includes('export const line'))).toBe(source.split('\n').length)
     const registered: unknown[] = []
     vi.stubGlobal('__register', (component: unknown) => registered.push(component))

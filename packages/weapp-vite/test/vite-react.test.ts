@@ -211,6 +211,61 @@ it('keeps handwritten TSX registration and prefers an entry over its sibling vie
   expect(host.registered.pages['pages/entry-dynamic/index']).toEqual({ data: { handwritten: true } })
 })
 
+const shareHook = `import { usePageScroll, useShareAppMessage } from '@weapp-vite/react'
+export function useOrderShare() {
+  usePageScroll(({ scrollTop }) => { globalThis.scrollTop = scrollTop })
+  useShareAppMessage(({ from }) => ({ title: 'order:' + from }))
+}`
+
+async function writeSharePage(root: string) {
+  const directory = path.join(root, 'src/pages/entry')
+  await writeFile(path.join(directory, 'index.tsx'), 'import { View } from \'@weapp-vite/react\'\nimport { Panel } from \'./panel\'\nexport default () => <View><Panel /></View>')
+  await writeFile(path.join(directory, 'panel.tsx'), 'import { Text } from \'@weapp-vite/react\'\nimport { useOrderShare } from \'./share\'\nexport function Panel() { useOrderShare(); return <Text>panel</Text> }')
+  return path.join(directory, 'share.ts')
+}
+
+const pageEvents = (options: Record<string, unknown>) => Object.keys(options).filter(key => /^on(?:PageScroll|Share)/.test(key)).sort()
+
+it('defines share and scroll handlers only for pages whose components use the hooks', async () => {
+  const { root, config } = await fixture('src', entriesSource)
+  await writeFile(await writeSharePage(root), shareHook)
+  await build(config)
+  const host = createHost(root)
+  host.load('pages/entry/index')
+  host.load('pages/entry-dynamic/index')
+  expect(pageEvents(host.registered.pages['pages/entry/index']!)).toEqual(['onPageScroll', 'onShareAppMessage'])
+  expect(pageEvents(host.registered.pages['pages/entry-dynamic/index']!)).toEqual([])
+  const page = host.open('pages/entry/index', {})
+  expect(page.onShareAppMessage({ from: 'menu' })).toEqual({ title: 'order:menu' })
+})
+
+function readPageEvents(root: string) {
+  const host = createHost(root)
+  host.load('pages/entry/index')
+  return pageEvents(host.registered.pages['pages/entry/index']!)
+}
+
+it.each(['watch', 'classic', 'stateful-experimental'] as const)('updates page events when an imported hook changes: %s', async (mode) => {
+  const { root, config } = await fixture('src', entriesSource)
+  const hook = await writeSharePage(root)
+  await writeFile(hook, 'export function useOrderShare() {}')
+  config.weapp!.hmr = { runtime: mode === 'watch' ? 'classic' : mode }
+  const host = mode === 'watch'
+    ? await build({ ...config, build: { ...config.build, watch: { chokidar: { usePolling: true, interval: 50, binaryInterval: 50 } } } }) as RolldownWatcher
+    : await createServer(config)
+  try {
+    const poll = () => expect.poll(() => readPageEvents(root), { timeout: 15_000 })
+    await poll().toEqual([])
+    await writeFile(hook, shareHook)
+    await poll().toEqual(['onPageScroll', 'onShareAppMessage'])
+    await writeFile(hook, 'export function useOrderShare() {}')
+    await poll().toEqual([])
+  }
+  finally {
+    await host.close()
+  }
+}, 60_000)
+
 it('refreshes React templates through native production watch', async () => {
   const { root, config, read } = await fixture()
   const watcher = await build({ ...config, build: { ...config.build, watch: { chokidar: { usePolling: true, interval: 50, binaryInterval: 50 } } } }) as RolldownWatcher

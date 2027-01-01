@@ -35,7 +35,7 @@ description: 面向使用 `weapp-vite` 与 `@weapp-vite/react` 开发 React 19 �
 1. 检查项目实际安装的 `@weapp-vite/react` 版本及其 peer dependencies；React 19.3.x / `react-reconciler` 0.34.x 是当前文档的验证组合，不是任意版本的兼容承诺，不引入 `react-dom`。
 2. 若使用 `weapp-vite` 编译，在项目级 `weapp.react` 启用 React owner；同一构建中的 `.jsx` / `.tsx` 全部归 React 编译链，不要与 Wevu JSX 混用。仅有 runtime 包时先沿用项目已有编译产物，不假定 `weapp.*` 可用。
 3. 使用该编译链时从 `auto` 建立基线：稳定结构生成原生 WXML/binding slots，无法静态证明且不含 bridge 的结构进入 dynamic tree。
-4. 使用该编译链时，页面 `index.tsx` 和 `app.tsx` 默认导出组件即可，由编译器注册并管理 root；页面生命周期用 `useLoad`、`useShow` 等 hooks，参数用 `useRouter`。`app.tsx` 只运行应用级 hooks，不包裹页面。先确认已安装的 `@weapp-vite/react` 导出这些 hooks。自定义组件和已有手写入口仍由原生入口按实例创建 root、转发宿主事件和卸载，React 视图放在相邻 TSX 模块。root 的 `'static-bindings' | 'tree'` 必须匹配现有模板/binding，不把构建配置的 `'auto' | 'static' | 'dynamic'` 直接传给 root。
+4. 使用该编译链时，页面 `index.tsx` 和 `app.tsx` 默认导出组件即可，由编译器注册并管理 root；页面生命周期用 `useLoad`、`useShow` 等 hooks，参数用 `useRouter`；分享和滚动用 `useShareAppMessage`、`useShareTimeline`、`usePageScroll`，编译器只为引用到它们的页面启用对应事件，`node_modules` 和动态 `import()` 中的使用需要在页面组件中再直接调用一次。`app.tsx` 只运行应用级 hooks，不包裹页面。先确认已安装的 `@weapp-vite/react` 导出这些 hooks。自定义组件和已有手写入口仍由原生入口按实例创建 root、转发宿主事件和卸载，React 视图放在相邻 TSX 模块。root 的 `'static-bindings' | 'tree'` 必须匹配现有模板/binding，不把构建配置的 `'auto' | 'static' | 'dynamic'` 直接传给 root。
 5. 需要原生或 Wevu 自定义组件时，先在 JSON `usingComponents` 注册，再在当前 TSX 顶层用字符串字面量调用 `createNativeComponent`。
 6. 需要 React-backed 小程序组件的默认插槽时使用 `Slot`；不要假设 scoped slot、model 或动态 tag 已受支持。
 7. React Compiler 默认保持关闭；只有安装 `@swc/core` 并准备验证 fallback warning、sourcemap 和运行时行为时再启用。

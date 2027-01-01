@@ -1,7 +1,7 @@
 import type { MiniProgram } from '@weapp-vite/miniprogram-automator'
 import type { DomCheckpoint } from '../utils/domAcceptance/types'
 import path from 'node:path'
-import { afterAll, beforeAll, describe, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { launchAutomator } from '../utils/automator'
 import { runWeappViteBuildWithLogCapture } from '../utils/buildLog'
 import { createDomAcceptance } from '../utils/domAcceptance'
@@ -11,6 +11,7 @@ const FIXTURE = 'e2e-apps/github-issues/fixtures/react-tsx-entries'
 const HOME_ROUTE = '/pages/index/index'
 const ENTRY_ROUTE = '/pages/entry/index'
 const ENTRY_DYNAMIC_ROUTE = '/pages/entry-dynamic/index'
+const ENTRY_EVENTS_ROUTE = '/pages/entry-events/index'
 
 function entryCheckpoint(options: { id: string, action: string, page: number, count: number, log: string }): DomCheckpoint {
   const { id, action, page, count, log } = options
@@ -69,5 +70,18 @@ describe('React TSX entries', { concurrent: false }, () => {
     await dom.check('dynamic', app, page)
     await (await reactControl(page, '#append')).tap()
     await dom.check('appended', app, page)
+  })
+
+  it('delivers scroll and share events enabled by the page and its imported component', async (context) => {
+    const dom = createDomAcceptance(context, FIXTURE, [
+      { id: 'top', route: ENTRY_EVENTS_ROUTE, action: '页面打开后停在顶部', nodes: [{ selector: '#scroll', text: 'scroll:0' }] },
+      { id: 'scrolled', route: ENTRY_EVENTS_ROUTE, action: '滚动页面后子组件收到滚动位置', nodes: [{ selector: '#scroll', text: 'scroll:300' }] },
+    ])
+    const page = await app.reLaunch(ENTRY_EVENTS_ROUTE)
+    await dom.check('top', app, page)
+    expect(await page.callMethod('onShareAppMessage', { from: 'menu' })).toEqual({ title: 'page' })
+    expect(await page.callMethod('onShareAppMessage', { from: 'button' })).toEqual({ title: 'panel:button' })
+    await app.pageScrollTo(300)
+    await dom.check('scrolled', app, page)
   })
 })

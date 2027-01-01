@@ -8,7 +8,7 @@ import type {
 } from '@weapp-vite/react'
 import type { MiniProgramHostProps as PublishedHostProps } from '@weapp-vite/react/types'
 import type { ReactElement } from 'react'
-import { Button, createNativeComponent, createReactMiniProgramRoot, Slot, Text, useLaunch, useLoad, useRouter, useShow, View } from '@weapp-vite/react'
+import { Button, createNativeComponent, createReactMiniProgramRoot, Slot, Text, useLaunch, useLoad, usePageScroll, useRouter, useShareAppMessage, useShareTimeline, useShow, View } from '@weapp-vite/react'
 import { View as ComponentView } from '@weapp-vite/react/components'
 import { expectAssignable, expectError, expectType } from 'tsd'
 
@@ -56,3 +56,9 @@ useLoad(params => expectType<string | undefined>(params.id))
 useLaunch(options => expectType<string>(options.path))
 useShow(() => {})
 expectError(useLoad((params: { id: number }) => params.id))
+usePageScroll(({ scrollTop }) => expectType<number>(scrollTop))
+useShareAppMessage(({ from }) => ({ title: from, promise: Promise.resolve({ path: '/pages/index/index' }) }))
+useShareAppMessage(() => {})
+useShareTimeline(() => ({ query: 'id=1' }))
+expectError(useShareAppMessage(() => ({ title: 1 })))
+expectError(useShareTimeline(() => 'title'))

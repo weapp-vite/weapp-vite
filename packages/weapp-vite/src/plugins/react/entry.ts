@@ -1,6 +1,7 @@
 import type { NodePath, Scope } from '@weapp-vite/ast/babelTraverse'
 import type { File } from '@weapp-vite/ast/babelTypes'
 import type { CompilerContext } from '../../context'
+import type { ReactPageEvent } from './pageEvents'
 import { BABEL_TS_MODULE_PARSER_OPTIONS, parse, traverse } from '@weapp-vite/ast'
 import * as t from '@weapp-vite/ast/babelTypes'
 import { normalizeSourceId } from '../../moduleGraph/traversal'
@@ -10,7 +11,7 @@ export type ReactEntryType = 'app' | 'page'
 /** 与 `@weapp-vite/react` root 的渲染模式对应。 */
 export type ReactRootRenderMode = 'static-bindings' | 'tree'
 
-const REACT_RUNTIME_MODULE_ID = '@weapp-vite/react'
+export const REACT_RUNTIME_MODULE_ID = '@weapp-vite/react'
 const ENTRY_COMPONENT_NAME = '__weappViteReactEntry'
 const REGISTER_FUNCTION_NAME = '__weappViteRegisterReactEntry'
 const NATIVE_REGISTER_NAMES = new Set(['App', 'Component', 'Page'])
@@ -112,7 +113,7 @@ function createUniqueName(code: string, name: string): string {
 /** 在入口模块末尾注册默认导出的组件，保留原有导出和源码行号。 */
 export function injectReactEntryRegistration(
   code: string,
-  entry: { type: 'app' } | { type: 'page', renderMode: ReactRootRenderMode },
+  entry: { type: 'app' } | { type: 'page', events: readonly ReactPageEvent[], renderMode: ReactRootRenderMode },
 ) {
   const component = findDefaultExport(parse(code, BABEL_TS_MODULE_PARSER_OPTIONS) as File)!
   const registerName = entry.type === 'app' ? 'registerReactApp' : 'registerReactPage'
@@ -136,6 +137,10 @@ export function injectReactEntryRegistration(
     body = `${code.slice(0, start!)}const ${name} = ${expression};${code.slice(end!)}`
     appended.push(`export default ${name}`)
   }
-  const args = entry.type === 'app' ? name : `${name}, { renderMode: '${entry.renderMode}' }`
-  return `${body}\n${appended.join('\n')}\n${localRegisterName}(${args})\n`
+  const args = [name]
+  if (entry.type === 'page') {
+    const events = entry.events.length > 0 ? `, events: ${JSON.stringify(entry.events)}` : ''
+    args.push(`{ renderMode: '${entry.renderMode}'${events} }`)
+  }
+  return `${body}\n${appended.join('\n')}\n${localRegisterName}(${args.join(', ')})\n`
 }

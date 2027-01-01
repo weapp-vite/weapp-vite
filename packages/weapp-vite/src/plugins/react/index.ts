@@ -1,13 +1,17 @@
 import type { Plugin, ResolvedConfig } from 'vite'
 import type { CompilerContext } from '../../context'
 import type { WeappReactConfig } from '../../types'
-import type { ReactRootRenderMode } from './entry'
+import type { ReactEntryType, ReactRootRenderMode } from './entry'
+import type { ReactPageEvent } from './pageEvents'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { transformWithOxc } from 'vite'
+import { readFile as readFileCached } from '../utils/cache'
+import { createViteResolverAdapter } from '../utils/viteResolverAdapter'
 import { baseTemplate } from './baseTemplate'
 import { injectReactEntryRegistration, resolveReactEntryType } from './entry'
 import { validateNativeBridgeConfiguration } from './nativeBridge'
+import { createReactPageEventAnalyzer } from './pageEvents'
 import { isReactTransformSource, observeReactSourceInput } from './sourceInput'
 import { compileStaticReactPage, hasNativeComponentBridge } from './staticTemplate/index'
 import { ReactStaticTemplateUnsupportedError } from './staticTemplate/types'
@@ -63,15 +67,16 @@ function compileReactSource(
   config: { devWarnings: boolean, renderMode: 'auto' | 'dynamic' | 'static' },
   source: string,
   id: string,
+  entryType: ReactEntryType | undefined,
+  events: readonly ReactPageEvent[],
 ): CompiledReactSource {
   const cleanId = id.split('?', 1)[0]!
-  const entryType = resolveReactEntryType(ctx, source, id)
   if (entryType === 'app') {
     return { code: injectReactEntryRegistration(source, { type: 'app' }) }
   }
   const autoEntry = entryType === 'page'
   const register = (code: string, renderMode: ReactRootRenderMode) => autoEntry
-    ? injectReactEntryRegistration(code, { type: 'page', renderMode })
+    ? injectReactEntryRegistration(code, { type: 'page', events, renderMode })
     : code
   const template = { ...resolveTemplateOwner(ctx, cleanId, autoEntry), autoEntry, nativeComponents: [] }
   const createDynamic = (warning?: string): CompiledReactSource => ({
@@ -173,8 +178,15 @@ export function createReactPlugin(ctx: CompilerContext): Plugin[] {
   let config: ResolvedConfig | undefined
   // 以源码为键：入口和同目录视图可以同时声明 `index.wxml`，在产物阶段再选择归属。
   const templates = new Map<string, ReactTemplateAsset>()
-  function compileSource(source: string, id: string, warn: (message: string) => void) {
-    const { code, template, warning } = compileReactSource(ctx, resolved!, source, id)
+  const analyzePageEvents = createReactPageEventAnalyzer()
+  function compileSource(
+    source: string,
+    id: string,
+    entryType: ReactEntryType | undefined,
+    events: readonly ReactPageEvent[],
+    warn: (message: string) => void,
+  ) {
+    const { code, template, warning } = compileReactSource(ctx, resolved!, source, id, entryType, events)
     const sourceName = ctx.configService.relativeAbsoluteSrcRoot(id.split('?', 1)[0]!)
     if (template) {
       templates.set(sourceName, template)
@@ -200,7 +212,9 @@ export function createReactPlugin(ctx: CompilerContext): Plugin[] {
       templates.delete(ctx.configService.relativeAbsoluteSrcRoot(cleanId))
       return
     }
-    compileSource(await readFile(cleanId, 'utf8'), cleanId, warn)
+    const source = await readFile(cleanId, 'utf8')
+    // 这里只更新模板；注册代码和页面事件由随后的 transform 生成。
+    compileSource(source, cleanId, resolveReactEntryType(ctx, source, cleanId), [], warn)
   }
   return [{
     name: REACT_PLUGIN_NAME,
@@ -220,7 +234,17 @@ export function createReactPlugin(ctx: CompilerContext): Plugin[] {
       }
       observeReactSourceInput(ctx, source, id)
 
-      const transformedSource = compileSource(source, id, message => this.warn(message))
+      const entryType = resolveReactEntryType(ctx, source, id)
+      let events: ReactPageEvent[] = []
+      if (entryType === 'page') {
+        const resolver = createViteResolverAdapter(
+          { resolve: (target, importer) => this.resolve(target, importer) },
+          { readFile: readFileCached },
+          { checkMtime: true },
+        )
+        events = await analyzePageEvents(source, id.split('?', 1)[0]!, resolver, message => this.warn(message))
+      }
+      const transformedSource = compileSource(source, id, entryType, events, message => this.warn(message))
       const useCompiler = resolved.compiler !== false
       if (useCompiler) {
         const compilerConfig = typeof resolved.compiler === 'object' ? resolved.compiler : {}
