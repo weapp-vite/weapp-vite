@@ -119,6 +119,11 @@ describe('Connection', () => {
     ['2.02.2612010', '3.18.1', false],
     ['2.02.2612010', '3.18.2', true],
     ['2.02.2612010', '3.18.3', true],
+    ['2.02.2612010', '3.19.0', false],
+    ['2.02.2612020', '3.18.3', false],
+    ['2.02.2612020', '3.19.0', true],
+    ['2.02.2612020', '3.19.1', false],
+    ['2.02.2612020', undefined, false],
     ['2.02.2610082', '3.17.5', false],
     ['2.02.2610082', '3.17.6', false],
     ['2.02.2610092', '3.17.6', false],
@@ -159,6 +164,12 @@ describe('Connection', () => {
     expect(connection.prefersComponentCallerBridge).toBe(false)
     connection.configureToolInfo({ version: '2.02.2612010', SDKVersion: '3.18.3' })
     expect(connection.prefersComponentCallerBridge).toBe(true)
+    connection.configureToolInfo({ version: '2.02.2612020', SDKVersion: '3.18.3' })
+    expect(connection.prefersComponentCallerBridge).toBe(false)
+    connection.configureToolInfo({ version: '2.02.2612020', SDKVersion: '3.19.0' })
+    expect(connection.prefersComponentCallerBridge).toBe(true)
+    connection.configureToolInfo({ version: '2.02.2612020' })
+    expect(connection.prefersComponentCallerBridge).toBe(false)
     await connection.dispose()
   })
 

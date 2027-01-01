@@ -39,16 +39,24 @@ const fixture = `
   const { watch } = await import('node:fs')
   const { writeFile } = await import('node:fs/promises')
   const { createServer } = await import('node:net')
+  const { join } = await import('node:path')
   const [root, receipt, protocol, code, sassEntry, disposeSass] = process.argv.slice(1)
-  const watcher = watch(root, () => {})
+  // 验证真实监听器的关闭协议，避免 macOS 目录事件积压占用进程退出预算。
+  const input = join(root, 'input.scss')
+  const source = '$color: red; .fixture { color: $color }'
+  await writeFile(input, source)
+  const watcher = watch(input, () => {})
   const server = createServer()
+  const closed = []
+  watcher.on('close', () => closed.push('watcher'))
+  server.on('close', () => closed.push('server'))
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   let compiler
   if (sassEntry) {
     const { createRequire } = await import('node:module')
     const sass = createRequire(sassEntry)(sassEntry)
     compiler = await sass.initAsyncCompiler()
-    await compiler.compileStringAsync('$color: red; .fixture { color: $color }')
+    await compiler.compileStringAsync(source)
     if (disposeSass === 'before') await compiler.dispose()
     if (disposeSass === 'reject') {
       const dispose = Object.getPrototypeOf(compiler).dispose
@@ -62,7 +70,7 @@ const fixture = `
   const close = async () => {
     await new Promise(resolve => { watcher.once('close', resolve); watcher.close() })
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
-    await writeFile(receipt, JSON.stringify({ protocol, connected, listening: server.listening, code }))
+    await writeFile(receipt, JSON.stringify({ protocol, connected, listening: server.listening, code, closed }))
     if (Number(code)) process.exitCode = Number(code)
   }
   process.once(protocol, () => { void close() })
@@ -85,7 +93,7 @@ it.each([
     await dev.waitForOutput('benchmark fixture ready', 'fixture resources', 10_000)
     await dev.stop(2_000, { gracefulTimeoutMs: 10_000 })
     const result: unknown = JSON.parse(await readFile(receipt, 'utf8'))
-    expect(result).toEqual({ protocol, connected, listening: false, code: '0' })
+    expect(result).toEqual({ protocol, connected, listening: false, code: '0', closed: ['watcher', 'server'] })
     await expect(dev.stop()).resolves.toBeUndefined()
   }
   finally {
@@ -106,7 +114,7 @@ it('preserves a real historical shutdown failure after its resources close', asy
     await dev.waitForOutput('benchmark fixture ready', 'fixture resources', 10_000)
     await expect(dev.stop(2_000, { gracefulTimeoutMs: 10_000 })).rejects.toThrow('Dev process failed during graceful shutdown: exitCode=7')
     const result: unknown = JSON.parse(await readFile(receipt, 'utf8'))
-    expect(result).toMatchObject({ protocol: 'SIGINT', listening: false, code: '7' })
+    expect(result).toMatchObject({ protocol: 'SIGINT', listening: false, code: '7', closed: ['watcher', 'server'] })
   }
   finally {
     await dev.stop(2_000, { gracefulTimeoutMs: 10_000 }).catch(() => {})
@@ -128,7 +136,7 @@ it.each(['forgotten', 'before'] as const)('naturally exits with a real %s Sass c
     await dev.waitForOutput('benchmark fixture ready', 'real Sass resource', 10_000)
     await dev.stop(2_000, { gracefulTimeoutMs: 10_000 })
     const result: unknown = JSON.parse(await readFile(receipt, 'utf8'))
-    expect(result).toMatchObject({ protocol: 'SIGINT', listening: false, code: '0' })
+    expect(result).toMatchObject({ protocol: 'SIGINT', listening: false, code: '0', closed: ['watcher', 'server'] })
   }
   finally {
     await dev.stop(2_000, { gracefulTimeoutMs: 10_000 }).catch(() => {})
@@ -152,7 +160,7 @@ it('retains a real Sass disposal failure after normal SIGINT resource cleanup', 
       cause: expect.objectContaining({ errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('fixture Sass disposal failed') })]) }),
     })
     const result: unknown = JSON.parse(await readFile(receipt, 'utf8'))
-    expect(result).toMatchObject({ listening: false })
+    expect(result).toMatchObject({ listening: false, closed: ['watcher', 'server'] })
     await expect(dev.stop()).rejects.toThrow()
   }
   finally {

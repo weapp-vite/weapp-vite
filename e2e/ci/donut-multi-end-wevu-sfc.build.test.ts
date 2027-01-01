@@ -31,10 +31,12 @@ describe('e2e app: donut-multi-end-wevu-sfc (build)', { concurrent: false }, () 
       label: 'ci:donut-multi-end-wevu-sfc',
       onOutput: (output) => { buildOutput = output },
     })
-    const prunedDependencies = ['marked', 'tinycolor2']
+    const prunedDependencies = ['marked', 'marked-cjk-friendly', 'tinycolor2']
+    const tdesignNpm = path.join(DIST_ROOT, 'miniprogram_npm/tdesign-miniprogram/miniprogram_npm')
     expect(stats).toEqual({ warn: prunedDependencies.length, error: 0 })
     for (const dependency of prunedDependencies) {
       expect(buildOutput).toContain(`[npm] ${dependency} 在最终产物中没有静态引用，已移除未引用文件。`)
+      expect(await fs.pathExists(path.join(tdesignNpm, dependency)), dependency).toBe(false)
     }
 
     expect(await fs.pathExists(path.join(DIST_ROOT, 'app.json'))).toBe(true)
