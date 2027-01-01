@@ -22,7 +22,11 @@ const PAGE_FEATURE_HOOK_HINTS = [
   'onSaveExitState',
 ]
 
+// 运行时模块保留两侧引号，生命周期沿用子串提示。无状态表达式可以在多份源码间重复使用。
+const PAGE_FEATURE_HINT_RE = new RegExp([...WEVU_RUNTIME_MODULE_HINTS, ...PAGE_FEATURE_HOOK_HINTS]
+  .map(hint => hint.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  .join('|'))
+
 export function mayNeedWevuPageFeatureAnalysis(code: string) {
-  return WEVU_RUNTIME_MODULE_HINTS.some(hint => code.includes(hint))
-    || PAGE_FEATURE_HOOK_HINTS.some(hint => code.includes(hint))
+  return PAGE_FEATURE_HINT_RE.test(code)
 }
