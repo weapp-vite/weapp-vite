@@ -275,6 +275,7 @@ describe('HMR semantic acceptance inventory', () => {
     const cases = await readPlannedTaskCases(task, provider)
     expect(cases.map(item => item.name)).toEqual([
       'wevu JSX/TSX capability HMR in real WeChat DevTools > preserves state across repeated TSX handler updates and restores',
+      'wevu JSX/TSX capability HMR in real WeChat DevTools > preserves keyed child closure state across a handler edit and restore in the same WebView',
       'wevu JSX/TSX capability HMR in real WeChat DevTools > automatically reloads shared and page TSX template changes through sticky classic',
     ])
     expect(HMR_ACCEPTANCE_SCENARIOS.find(item => item.id === 'jsx-and-sibling-script-updates')).toMatchObject({
