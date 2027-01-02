@@ -13,7 +13,7 @@ import { createDomAcceptance } from '../utils/domAcceptance'
 import {
   parseStatefulHmrControlSource,
   replaceFileByRename,
-  waitForFileContains,
+  waitForPublishedStatefulHmrModule,
   waitForStatefulHmrControl,
   waitForStatefulHmrInitialOutput,
 } from '../utils/hmr-helpers'
@@ -435,7 +435,7 @@ describe('stateful HMR in real WeChat DevTools', { concurrent: false }, () => {
       .replace('this.data.count + 1', 'this.data.count + 2')
     const clientVersion = await readClientVersion()
     await replaceFileByRename(fixture.nativeSource, updatedSource)
-    await devProcess!.waitFor(waitForFileContains(fixture.updateFile, 'this.data.count + 2'), 'native literal patch published')
+    await waitForPublishedStatefulHmrModule(fixture.distRoot, 'this.data.count + 2')
     await waitForClientVersion(clientVersion + 1)
     await dom.check('patched', miniProgram, await miniProgram.currentPage())
     expect(await readRuntimeState(page)).toMatchObject({ count: 1, input: 'held-input', identity: 'native-instance' })
@@ -453,7 +453,7 @@ describe('stateful HMR in real WeChat DevTools', { concurrent: false }, () => {
 
     const restoreVersion = await readClientVersion()
     await replaceFileByRename(fixture.nativeSource, originalNativeSource)
-    await devProcess!.waitFor(waitForFileContains(fixture.updateFile, 'this.data.count + 1'), 'native original script restored')
+    await waitForPublishedStatefulHmrModule(fixture.distRoot, 'this.data.count + 1')
     await waitForClientVersion(restoreVersion + 1)
     await dom.check('restored', miniProgram, await miniProgram.currentPage())
     expect(await readRuntimeState(page)).toMatchObject({ count: 3, input: 'held-input', identity: 'native-instance' })
@@ -532,7 +532,7 @@ describe('stateful HMR in real WeChat DevTools', { concurrent: false }, () => {
           await fs.writeFile(scratch, `cycle ${cycle}, step ${step}`)
           await replaceFileByRename(fixture.nativeSource, step === 2 ? updatedSource : originalNativeSource)
           await fs.remove(hiddenScratch)
-          await devProcess!.waitFor(waitForFileContains(fixture.updateFile, `this.data.count + ${step}`), 'native editor-save patch published')
+          await waitForPublishedStatefulHmrModule(fixture.distRoot, `this.data.count + ${step}`)
           await waitForClientVersion(version + 1)
           await triggerIncrement()
           expectedCount += step
@@ -580,7 +580,7 @@ describe('stateful HMR in real WeChat DevTools', { concurrent: false }, () => {
       .replace('this.data.count + 1', 'this.data.count + 2')
     const clientVersion = await readClientVersion()
     await replaceFileByRename(fixture.componentSource, updatedSource)
-    await devProcess!.waitFor(waitForFileContains(fixture.updateFile, 'this.data.count + 2'), 'component literal patch published')
+    await waitForPublishedStatefulHmrModule(fixture.distRoot, 'this.data.count + 2')
     await waitForClientVersion(clientVersion + 1)
 
     await dom.check('patched', miniProgram, await miniProgram.currentPage())
@@ -615,7 +615,7 @@ describe('stateful HMR in real WeChat DevTools', { concurrent: false }, () => {
           ? originalChildSource.replace('this.data.count + 1', 'this.data.count + 2').replace('step:1', 'step:2')
           : originalChildSource
         await replaceFileByRename(fixture.childSource, source)
-        await devProcess!.waitFor(waitForFileContains(fixture.updateFile, updated ? 'step:2' : 'step:1'), 'native child patch published')
+        await waitForPublishedStatefulHmrModule(fixture.distRoot, updated ? 'step:2' : 'step:1')
         await waitForClientVersion(version + 1)
         expect(await fs.readFile(fixture.controlFile, 'utf8')).toBe(control)
       },
@@ -638,7 +638,7 @@ describe('stateful HMR in real WeChat DevTools', { concurrent: false }, () => {
           ? originalVueChildSource.replace('count.value += 1', 'count.value += 2').replace('step:1', 'step:2')
           : originalVueChildSource
         await replaceFileByRename(fixture.vueChildSource, source)
-        await devProcess!.waitFor(waitForFileContains(fixture.updateFile, updated ? 'step:2' : 'step:1'), 'Vue child patch published')
+        await waitForPublishedStatefulHmrModule(fixture.distRoot, updated ? 'step:2' : 'step:1')
         await waitForClientVersion(version + 1)
         expect(await fs.readFile(fixture.controlFile, 'utf8')).toBe(control)
       },

@@ -508,7 +508,7 @@ describe('app.vue alias import layout HMR runtime', { concurrent: false }, () =>
     await replaceFileByRename(PAGE_VUE_PATH, replaceMarker(originalPageSource, PAGE_MARKER, pageMarker, 'index page'))
     const pageOutput = await devProcess.waitFor(waitForDistJsMarker(pageMarker), 'updated page script emitted')
     await assertDistJsKeepsBundledAliasMarker(BOOTSTRAP_MARKER)
-    const pagePatchPublished = pageOutput.some(entry => entry.file === '__weapp_vite_hmr/update.js' && entry.content.includes(pageMarker))
+    const pagePatchPublished = pageOutput.some(entry => /^__weapp_vite_hmr\/(?:notification|payload)-[a-z0-9-]+\.js$/u.test(entry.file) && entry.content.includes(pageMarker))
     if (pagePatchPublished) {
       await waitForStatefulHmrClientVersion(miniProgram, pageClientVersion + 1)
     }

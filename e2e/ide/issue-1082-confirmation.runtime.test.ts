@@ -11,6 +11,7 @@ import { startDevProcess } from '../utils/dev-process'
 import { createDevProcessEnv } from '../utils/dev-process-env'
 import { createDomAcceptance } from '../utils/domAcceptance'
 import { createIssue1082Project } from '../utils/issue1082Project'
+import { resolveRuntimeProviderName } from '../utils/runtimeProvider'
 import { installStatefulHmrTransport } from '../utils/statefulHmrTransport'
 
 const routes = ['/pages/home/index']
@@ -143,32 +144,44 @@ describe('issue #1082: publication after DevTools replaces the client', { concur
     const page = await session.reLaunch(routes[0]!)
     const initialPagePath = page.path
     await expect.poll(() => session.evaluate((key: string) => (globalThis as any)[key].getTransportState().initialReady, WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY), { timeout: 30_000 }).toBe(true)
+    const provider = resolveRuntimeProviderName()
     const acceptance = createDomAcceptance(context, 'e2e-apps/github-issues/fixtures/issue-1082-confirmation', ['first', 'second', 'restored'].map(id => ({
       id,
       route: routes[0]!,
       action: '更新业务模块并检查客户端替换后的完整构建回退',
       nodes: [{ selector: '#source', text: `vue-${id}` }],
+      ...(id === 'first' && provider === 'headless'
+        ? { expectedErrors: [{ source: 'runtime' as const, level: 'error' as const, channel: 'runtime', text: '[weapp-vite] stateful HMR patch failed: HMR payload execution timed out', count: 1 }] }
+        : {}),
     })))
     for (const label of ['first', 'second', 'restored']) {
-      await writeFile(path.join(directory, 'src/pages/home/label.js'), `export const label = '${label}'\n`)
-      if (label === 'first') {
-        await expect.poll(() => dev?.getOutput() ?? '', { timeout: 20_000 }).toContain('stateful HMR capability fallback runtime-contract')
-      }
-      if (process.env.WEAPP_VITE_E2E_RUNTIME_PROVIDER === 'headless') {
+      const update = async () => {
+        await writeFile(path.join(directory, 'src/pages/home/label.js'), `export const label = '${label}'\n`)
         if (label === 'first') {
-          // 让新 VM 加载旧 AppService 并完成 classic 切换确认，再用 CLI 补齐宿主编译。
-          session = await replaceHeadlessRuntime(true)
-          // 必须由当前 VM 收到退役回执，才能关闭开发服务并进入下一次完整编译。
-          await expect.poll(() => session.evaluate((key: string) => (globalThis as any)[key]?.getTransportState(), WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY), { timeout: 30_000 }).toMatchObject({
-            phase: 'stopped',
-            lastResponse: { action: 'register', statusCode: 410, type: 'retired' },
-          })
-          await expect.poll(() => dev?.getOutput() ?? '', { timeout: 60_000 }).toContain('HMR classic ready')
-          await dev?.stop()
-          dev = undefined
+          await expect.poll(() => dev?.getOutput() ?? '', { timeout: 20_000 }).toContain('stateful HMR capability fallback runtime-contract')
         }
-        await buildHeadlessClassicOutput(label)
-        session = await replaceHeadlessRuntime(false)
+        if (provider === 'headless') {
+          if (label === 'first') {
+            // 让新 VM 加载旧 AppService 并完成 classic 切换确认，再用 CLI 补齐宿主编译。
+            session = await replaceHeadlessRuntime(true)
+            // 必须由当前 VM 收到退役回执，才能关闭开发服务并进入下一次完整编译。
+            await expect.poll(() => session.evaluate((key: string) => (globalThis as any)[key]?.getTransportState(), WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY), { timeout: 30_000 }).toMatchObject({
+              phase: 'stopped',
+              lastResponse: { action: 'register', statusCode: 410, type: 'retired' },
+            })
+            await expect.poll(() => dev?.getOutput() ?? '', { timeout: 60_000 }).toContain('HMR classic ready')
+            await dev?.stop()
+            dev = undefined
+          }
+          await buildHeadlessClassicOutput(label)
+          session = await replaceHeadlessRuntime(false)
+        }
+      }
+      if (label === 'first') {
+        await acceptance.act(label, update)
+      }
+      else {
+        await update()
       }
       await expect.poll(async () => (await (await session.currentPage()).$('#source'))?.text(), { timeout: 60_000 }).toBe(`vue-${label}`)
       await acceptance.check(label, session, await session.currentPage())

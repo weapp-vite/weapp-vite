@@ -38,7 +38,7 @@ import { normalizeFsResolvedId } from '../../utils/resolvedId'
 import { bindHostLifecycle } from '../../vite/lifecycle'
 import { isWxmlDependency } from '../../wxml/processing/dependencies'
 import { subscribeAutoRoutesTopology } from '../autoRoutesPlugin/topology'
-import { republishExistingAppAsset, touchExistingAppStyle } from '../buildPlugin/touchAppWxss'
+import { republishExistingAppAsset } from '../buildPlugin/touchAppWxss'
 import { resolveIdePrivateConfigPath } from '../classicIdeConfig'
 import { getHmrRuntimeCapabilityFallback, HmrRuntimeCapabilityError, resolveStatefulHmrInputFallback } from '../hmrRuntimeCapabilities'
 import { getHmrRuntimeSession } from '../hmrRuntimeSession'
@@ -381,6 +381,7 @@ class StatefulHmrSession {
   private restartTimer?: ReturnType<typeof setTimeout>
   private restartHandoff?: StatefulHmrSnapshotHandoff
   private readonly snapshotAssets = new HmrAssetStore<Extract<StatefulHmrOutputFile, { type: 'asset' }>>()
+  private publishedHmrModuleFileName?: string
   private readonly outputCapabilities: StatefulHmrOutputCapabilities
   private componentPageGlobalStyleRoutes: string[] = []
   private templateRegistrationSignatures?: StatefulHmrSnapshot['templateRegistrationSignatures']
@@ -426,16 +427,21 @@ class StatefulHmrSession {
     setTailwindStyleOwners(ctx, snapshots.initial.tailwindStyleOwners)
     this.transport = new StatefulHmrTransport(
       server,
-      async (buildId, source) => {
+      async (buildId, source, modulePath) => {
         await this.enqueueOutput(async () => {
           if (!this.transport.isCurrentBuild(buildId)) {
             throw new Error('Stateful HMR payload belongs to a retired build')
           }
+          if (!modulePath || !/^\.\/(?:notification|payload)-[a-z0-9-]+\.js$/u.test(modulePath)) {
+            throw new Error('Stateful HMR published module path is invalid')
+          }
+          const moduleFileName = WEAPP_VITE_STATEFUL_HMR_UPDATE_FILE.replace(/[^/]+$/u, modulePath.slice(2))
           await this.writeOutput('delta', [{
             type: 'asset',
-            fileName: WEAPP_VITE_STATEFUL_HMR_UPDATE_FILE,
+            fileName: moduleFileName,
             source,
-          }])
+          }], undefined, undefined, this.publishedHmrModuleFileName ? [this.publishedHmrModuleFileName] : [])
+          this.publishedHmrModuleFileName = moduleFileName
         })
       },
       () => this.requestFullBuild(),
@@ -636,12 +642,9 @@ class StatefulHmrSession {
         const config = this.ctx.configService
         const configPath = resolveIdePrivateConfigPath(config)
         if (waitForIde && owner && configPath && owner.hasPendingAssetHandoff(configPath, config.outDir)) {
-          const appStylePath = path.join(config.outDir, `app.${resolveOutputExtensions(config.outputExtensions).styleExtension}`)
-          await this.transport.waitForClassicReload(async () => {
-            await owner.preparePendingAssetHandoff(configPath, config.outDir, undefined, true)
-            // 先关闭 IDE 脚本热载，再用旧 app.wxss 触发一次 AppService 注册确认。
-            return await touchExistingAppStyle(appStylePath)
-          })
+          // 先结束旧会话并关闭局部脚本热载，再由后续完整 classic 构建发布新脚本。
+          // 等待旧 AppService 注册会让需要触发注册的完整构建卡在 watcher 关闭之前。
+          await owner.preparePendingAssetHandoff(configPath, config.outDir, undefined, true)
         }
       }
       catch (error) {
@@ -926,7 +929,9 @@ class StatefulHmrSession {
       const publicationOutput = fullBuild
         ? compatibleOutput
         : selectStatefulHmrAdditionalOutput(compatibleOutput, snapshotOutput ?? this.snapshotAssets.values())
-      const removedAssets = fullBuild ? this.snapshotAssets.ownedNames().filter(file => !currentOutputFiles.has(file)) : []
+      const removedAssets = fullBuild
+        ? [...new Set([...this.snapshotAssets.ownedNames(), ...(this.publishedHmrModuleFileName ? [this.publishedHmrModuleFileName] : [])])].filter(file => !currentOutputFiles.has(file))
+        : []
       this.assertOutputCapabilities(publicationOutput, removedAssets)
       if (fullBuild) {
         for (const item of snapshotOutput ?? this.snapshotAssets.values()) {
@@ -952,6 +957,7 @@ class StatefulHmrSession {
         this.transport.setPendingBuild(undefined)
       }
       if (buildId) {
+        this.publishedHmrModuleFileName = undefined
         this.nativeScriptInputs.commit(nativeInputs!)
         this.delivery.reset()
         this.transport.commitFullBuild(buildId)

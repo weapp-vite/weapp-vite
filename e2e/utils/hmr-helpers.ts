@@ -84,6 +84,51 @@ export async function waitForFileContains(filePath: string, marker: string, time
   throw new Error(`Timed out waiting for ${filePath} to contain marker: ${marker}`)
 }
 
+const PUBLISHED_STATEFUL_HMR_MODULE = /^\.\/(?:notification|payload)-[a-z0-9-]+\.js$/u
+
+/** 读取当前仍发布的单次 HMR 通知或载荷模块。 */
+export async function readPublishedStatefulHmrModule(distRoot: string, marker: string): Promise<{ filePath: string, source: string } | undefined> {
+  const directory = path.join(distRoot, '__weapp_vite_hmr')
+  const files = await fs.readdir(directory).catch(() => [])
+  for (const file of files) {
+    if (!/^(?:notification|payload)-[a-z0-9-]+\.js$/u.test(file)) {
+      continue
+    }
+    const filePath = path.join(directory, file)
+    const source = await fs.readFile(filePath, 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') {
+        return undefined
+      }
+      throw error
+    })
+    if (source?.includes(marker)) {
+      return { filePath, source }
+    }
+  }
+  return undefined
+}
+
+/** 等待 Vite/Rolldown 发布包含目标语义的唯一 HMR 模块。 */
+export async function waitForPublishedStatefulHmrModule(distRoot: string, marker: string, timeoutMs = 30_000): Promise<{ filePath: string, source: string }> {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    const published = await readPublishedStatefulHmrModule(distRoot, marker)
+    if (published) {
+      return published
+    }
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+  throw new Error(`Timed out waiting for a published stateful HMR module to contain marker: ${marker}`)
+}
+
+/** 验证服务端返回的相对路径只指向受管 HMR 目录中的单次发布模块。 */
+export function resolvePublishedStatefulHmrModule(updateFile: string, modulePath: unknown): string {
+  if (typeof modulePath !== 'string' || !PUBLISHED_STATEFUL_HMR_MODULE.test(modulePath)) {
+    throw new Error('Stateful HMR response contained an invalid published module path')
+  }
+  return path.join(path.dirname(updateFile), modulePath.slice(2))
+}
+
 interface StatefulHmrControlPayload {
   url: string
   initialReady?: true

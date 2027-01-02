@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import path from 'pathe'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDomAcceptance } from '../utils/domAcceptance'
-import { replaceFileByRename, waitForFileContains } from '../utils/hmr-helpers'
+import { replaceFileByRename, waitForFileContains, waitForPublishedStatefulHmrModule } from '../utils/hmr-helpers'
 import { feedbackRoundCheckpoints, INDEX_ROUTE, INITIAL_DESCRIPTION, LAYOUT_POWER_FIXTURE, layoutStateCheckpoint, runFeedbackRounds, switchRenderedLayout, UPDATED_DESCRIPTION, UPDATED_POSTER_TITLE } from './layoutPowerDom/feedback'
 import { assertRuntimeVendorOutputs, captureLayoutPageState, readHmrVersion, waitForHmrVersion } from './layoutPowerDom/hmr'
 import { APP_ROOT, DIST_ROOT, prepareLayoutPowerSession, startLayoutPowerSession } from './layoutPowerDom/session'
@@ -90,7 +90,7 @@ describe('layout-power-demo runtime vendor HMR in real WeChat DevTools', { concu
     const clientVersion = await readHmrVersion(miniProgram)
     expect(clientVersion).toBeGreaterThanOrEqual(0)
     await replaceFileByRename(PAGE_SCRIPT, nextScript)
-    await devProcess.waitFor(waitForFileContains(path.join(DIST_ROOT, '__weapp_vite_hmr/update.js'), UPDATED_MARKER, 30_000), 'layout-power script patch')
+    await waitForPublishedStatefulHmrModule(DIST_ROOT, UPDATED_MARKER, 30_000)
     await waitForHmrVersion(miniProgram, clientVersion + 1)
     const pageJs = await assertRuntimeVendorOutputs()
     expect(pageJs).toContain(BASELINE_MARKER)

@@ -12,7 +12,7 @@
   "packages/weapp-vite/src/runtime/buildPlugin/snapshotSidecarHelpers.tla.ts": "3adabf52692204db81eb52d2244eef9b846b4b45ee8dcbd065f8f5a08e950591",
   "packages/weapp-vite/src/runtime/compilerSession/compilerSession.tla.ts": "64c4c12d2276b089842e096f20a8ca328c73e52d3f989cd2c915f6591547a671",
   "packages/weapp-vite/src/runtime/statefulHmr/snapshotScheduler.tla.ts": "f942f6eba5fba051dc0c8f79e07441ed311e776123c01af49842e8102cdbf3ba",
-  "packages/weapp-vite/src/runtime/statefulHmr/transport.tla.ts": "9784eb1d8a52fdc6987ce0ee559b065342a5b582748e9f7ce3d3d654d214f61b",
+  "packages/weapp-vite/src/runtime/statefulHmr/transport.tla.ts": "f50924d5f0a343fb0358b76e511d1e28bab80804a36e92b737e189da0c8a0962",
   "packages/weapp-vite/src/runtime/watch/assetSession.tla.ts": "d5792bd4b3836e361a71dc1d2d36fe1c5bc68f97be85f95b4672fe85b3c7ed0a",
   "packages/weapp-vite/src/runtime/watch/nativeWatch.tla.ts": "94c57e8b37eb8d67379df808e628d27d1f760075c512ca51726cee902ee1557a",
   "packages/weapp-vite/src/runtime/watcher/watcherService.tla.ts": "578e17ad4ca4278506e9c1fbe277c34e8f7845f9c2b5d73293d91a24cb296029",

@@ -17,7 +17,7 @@ afterEach(() => {
   }
 })
 
-function createTransport(options: { renderPatch?: (query: string) => Promise<string | undefined>, publish?: (buildId: string, source: string) => Promise<void> } = {}) {
+function createTransport(options: { renderPatch?: (query: string) => Promise<string | undefined>, publish?: (buildId: string, source: string, modulePath?: string) => Promise<void> } = {}) {
   let handler: ((request: IncomingMessage, response: ServerResponse) => Promise<void>) | undefined
   const fullBuild = vi.fn()
   const error = vi.fn()
@@ -70,7 +70,9 @@ describe('stateful hmr transport', () => {
       const execution = fixture.transport.addDelta('update();', ['page'])
       void execution.catch(() => {})
 
-      expect(await fixture.post({ action: 'poll' })).toMatchObject({ value: { type: 'batch-published', targetVersion: 1 } })
+      const published = await fixture.post({ action: 'poll' })
+      expect(published).toMatchObject({ value: { type: 'batch-published', targetVersion: 1, modulePath: expect.stringMatching(/^\.\/notification-[a-f0-9]+\.js$/u) } })
+      expect(fixture.publish).toHaveBeenCalledWith(fixture.transport.createControl().buildId, expect.stringContaining('update();'), (published.value as { modulePath: string }).modulePath)
       await fixture.post({ action: 'register', sessionId: 'replacement' })
       await vi.advanceTimersByTimeAsync(8_000)
 
@@ -294,9 +296,10 @@ describe('stateful hmr transport', () => {
     await fixture.post({ action: 'register' })
     const firstQuery = 's=7&g=2&u=AA&l=AB&e=AC&f=AD&n=nonce%2B1'
     const secondQuery = 's=7&g=2&u=BA&n=nonce-2'
-    expect(await fixture.post({ action: 'pull', query: firstQuery })).toEqual({ status: 200, value: { type: 'payload-published' } })
+    const firstPublished = await fixture.post({ action: 'pull', query: firstQuery })
+    expect(firstPublished).toMatchObject({ status: 200, value: { type: 'payload-published', modulePath: expect.stringMatching(/^\.\/payload-[a-f0-9]+\.js$/u) } })
     expect(fixture.renderPatch).toHaveBeenCalledExactlyOnceWith(firstQuery)
-    expect(fixture.publish).toHaveBeenCalledExactlyOnceWith(fixture.transport.createControl().buildId, expect.stringContaining(JSON.stringify(firstQuery)))
+    expect(fixture.publish).toHaveBeenCalledExactlyOnceWith(fixture.transport.createControl().buildId, expect.stringContaining(JSON.stringify(firstQuery)), (firstPublished.value as { modulePath: string }).modulePath)
     const second = fixture.post({ action: 'pull', query: secondQuery })
     if (releaseFirst) {
       await fixture.post({ action: 'release', query: firstQuery })
@@ -305,14 +308,14 @@ describe('stateful hmr transport', () => {
     expect(fixture.renderPatch).toHaveBeenCalledOnce()
     expect(fixture.publish).toHaveBeenCalledOnce()
     await fixture.post({ action: 'payload-executed', query: firstQuery })
-    expect(await second).toEqual({ status: 200, value: { type: 'payload-published' } })
+    expect(await second).toMatchObject({ status: 200, value: { type: 'payload-published', modulePath: expect.stringMatching(/^\.\/payload-[a-f0-9]+\.js$/u) } })
     if (!releaseFirst) {
       await fixture.post({ action: 'release', query: firstQuery })
     }
     await fixture.post({ action: 'payload-executed', query: secondQuery })
     await fixture.post({ action: 'release', query: secondQuery })
     // 相同查询只有在执行与释放均确认后才能重新占用。
-    expect(await fixture.post({ action: 'pull', query: firstQuery })).toEqual({ status: 200, value: { type: 'payload-published' } })
+    expect(await fixture.post({ action: 'pull', query: firstQuery })).toMatchObject({ status: 200, value: { type: 'payload-published', modulePath: expect.stringMatching(/^\.\/payload-[a-f0-9]+\.js$/u) } })
     await fixture.post({ action: 'payload-executed', query: firstQuery })
     await fixture.post({ action: 'release', query: firstQuery })
     expect(fixture.renderPatch).toHaveBeenCalledTimes(3)
@@ -359,7 +362,7 @@ describe('stateful hmr transport', () => {
     }
     else { expect(fixture.error).toHaveBeenCalledExactlyOnceWith(original) }
     fail = false
-    expect(await fixture.post({ action: 'pull', query })).toEqual({ status: 200, value: { type: 'payload-published' } })
+    expect(await fixture.post({ action: 'pull', query })).toMatchObject({ status: 200, value: { type: 'payload-published', modulePath: expect.stringMatching(/^\.\/payload-[a-f0-9]+\.js$/u) } })
     await fixture.post({ action: 'payload-executed', query })
     await fixture.post({ action: 'release', query })
   })
@@ -416,7 +419,7 @@ describe('stateful hmr transport', () => {
       if (action === 'full-build') {
         await fixture.post({ action: 'register', sessionId })
       }
-      expect(await fixture.post({ action: 'pull', sessionId, query })).toEqual({ status: 200, value: { type: 'payload-published' } })
+      expect(await fixture.post({ action: 'pull', sessionId, query })).toMatchObject({ status: 200, value: { type: 'payload-published', modulePath: expect.stringMatching(/^\.\/payload-[a-f0-9]+\.js$/u) } })
       await fixture.post({ action: 'payload-executed', sessionId, query })
       await fixture.post({ action: 'release', sessionId, query })
     }

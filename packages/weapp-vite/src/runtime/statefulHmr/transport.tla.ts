@@ -7,9 +7,10 @@
  * 模型边界（有限状态空间）：
  * - 最多 2 代构建（`buildId`: 1 | 2），2 个客户端会话（`c1`、`c2`）
  * - 每代构建最多 2 个增量补丁（`hostVersion`: 0..2），1 个并发 `pull` 通道
- * - 覆盖客户端注册替换、旧会话/旧构建拒绝确认、`publishUpdate` 写盘期间的 `inFlight` 保护、
+ * - 覆盖客户端注册替换、旧会话/旧构建拒绝确认、串行发布期间的 `inFlight` 保护，
  *   `pull` 的 `release` 先于 `payload-executed` 到达、全量提交清空在途交付、
  *   以及 `retire()` 后 classic 重载交接仅允许新鲜且已加载首屏的会话确认。
+ * - 不建模 emitted 模块字节或 AppService 模块缓存；实现为每次通知和载荷发布单次模块路径。
  */
 
 import { TLA } from 'tla'
@@ -286,7 +287,7 @@ export function initialReadyResetOnNoSession() {
   return activeSession !== 'none' || !initialReady
 }
 
-/** 不变量：批次写盘与 pull 写盘共用 `publicationChain`，绝不会并发覆盖 `update.js`。 */
+/** 不变量：批次与 pull 共用 `publicationChain`，发布版本不会越过串行写出顺序。 */
 export function publicationChainSerialized() {
   return !(inFlightTargetVersion > 0 && pullState === 'publishing')
 }

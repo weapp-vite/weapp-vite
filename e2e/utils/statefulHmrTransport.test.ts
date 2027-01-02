@@ -78,31 +78,29 @@ describe('stateful HMR headless host transport', () => {
     expect(getWx).not.toHaveBeenCalled()
   })
 
-  it.each(['batch-published', 'payload-published'])('executes emitted source only after a real %s response', async (type) => {
+  it.each(['batch-published', 'payload-published'])('delivers a real %s response only after its emitted module exists', async (type) => {
     const context = await fixture()
     await context.send()
     expect(context.received).toEqual([{ action: 'poll', version: 0 }])
-    await writeFile(context.input, 'globalThis.received = "updated";')
     context.respond('{"type":"changed"}')
     await context.send()
     expect(context.evaluateRuntime).not.toHaveBeenCalled()
-    context.respond(JSON.stringify({ type }))
-    await context.send()
-    await vi.waitFor(() => expect(context.evaluateRuntime).toHaveBeenCalledExactlyOnceWith('() => {\nglobalThis.received = "updated";\n}'))
+    const modulePath = type === 'batch-published' ? './notification-fixture.js' : './payload-fixture.js'
+    await writeFile(path.join(path.dirname(context.input), modulePath.slice(2)), 'globalThis.received = "updated";')
+    context.respond(JSON.stringify({ type, modulePath }))
+    await expect(context.send()).resolves.toMatchObject({ data: { type, modulePath } })
+    expect(context.evaluateRuntime).not.toHaveBeenCalled()
     context.transport.assertHealthy()
   })
 
-  it('preserves failures and does not apply an invalid response', async () => {
+  it('preserves JSON failures and rejects publication paths outside the HMR directory', async () => {
     const context = await fixture()
     context.respond('invalid json')
     await expect(context.send()).rejects.toThrow()
     expect(context.evaluateRuntime).not.toHaveBeenCalled()
-    context.respond('{"type":"batch-published"}')
-    context.evaluateRuntime.mockImplementation(() => {
-      throw new Error('runtime failure')
-    })
-    await context.send()
-    await vi.waitFor(() => expect(() => context.transport.assertHealthy()).toThrow('runtime failure'))
+    context.respond(JSON.stringify({ type: 'batch-published', modulePath: '../outside.js' }))
+    await expect(context.send()).rejects.toThrow('invalid published module path')
+    expect(() => context.transport.assertHealthy()).toThrow('invalid published module path')
   })
 
   it('delegates other URLs and methods to the original mock-only host', async () => {

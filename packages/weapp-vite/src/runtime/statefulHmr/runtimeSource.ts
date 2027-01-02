@@ -769,11 +769,11 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
   const reportResource = (action, query, requestVersion = version) => new Promise((resolve, reject) => {
     if (phase === 'stopped' || classicFallbackRequested) return reject(cancelled);
     let settled = false;
-    const finish = (error) => {
+    const finish = (error, value) => {
       if (settled) return;
       settled = true;
       resourceRequests.delete(finish);
-      if (error) reject(error); else resolve();
+      if (error) reject(error); else resolve(value);
     };
     const task = wx.request({
       url: control.url, method: 'POST', timeout: 30000,
@@ -781,7 +781,7 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
       success(result) {
         const type = result?.data?.type;
         const statusCode = result?.statusCode;
-        if (statusCode === 200 && type === (action === 'pull' ? 'payload-published' : 'acknowledged')) finish();
+        if (statusCode === 200 && type === (action === 'pull' ? 'payload-published' : 'acknowledged')) finish(undefined, result?.data);
         else finish(Object.assign(new Error('HMR resource request failed: ' + String(type)), {
           action, type, statusCode, buildId: result?.data?.buildId
         }));
@@ -792,6 +792,13 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
   });
   const warnReportFailure = (error) => {
     if (error !== cancelled && phase !== 'stopped') console.warn('[weapp-vite] stateful HMR resource report failed', error);
+  };
+  const requirePublishedUpdate = (modulePath) => {
+    if (typeof require !== 'function') throw new Error('The AppService module loader is unavailable');
+    if (typeof modulePath !== 'string' || !/^\\.\\/(?:notification|payload)-[a-z0-9-]+\\.js$/u.test(modulePath)) {
+      throw new Error('The published HMR module path is invalid');
+    }
+    return require(modulePath);
   };
   const sessionId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
   const cancelScheduledRequest = () => {
@@ -923,6 +930,14 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
               message: '宿主替换状态保持 HMR 客户端后，增量载荷可能无法重新执行，改用完整构建。',
             });
           }
+          else if (result.data.modulePath !== undefined) {
+            try {
+              requirePublishedUpdate(result.data.modulePath);
+            } catch {
+              requestClassicFallback({ reason: 'runtime-contract', message: '微信开发者工具未能执行已发布的状态保持 HMR 通知模块，改用完整构建。' });
+              return;
+            }
+          }
           else schedule(2000);
         }
         else if (type === 'rebuilding') registerAgain(result.data.buildId);
@@ -1014,7 +1029,14 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
         finishPull(query, pending, reject, new Error('HMR payload execution timed out'));
       }, 30000) };
       pulls.set(query, pending);
-      reportResource('pull', query).catch(error => {
+      reportResource('pull', query).then(response => {
+        if (pulls.get(query) !== pending || pending.executing || response?.modulePath === undefined) return;
+        try {
+          requirePublishedUpdate(response.modulePath);
+        } catch (error) {
+          resourceFailed(query, pending, error);
+        }
+      }).catch(error => {
         // 文件可能比发布响应更早执行；此时只由执行回执决定结果。
         if (!pending.executing) resourceFailed(query, pending, error);
       });
@@ -1111,6 +1133,10 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
       if (!current()) return;
       const unsupportedRegistration = error?.code === ${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE)};
       if (unsupportedRegistration) console.warn('[weapp-vite] stateful HMR registration requires a classic rebuild', error);
+      else if (String(error?.message || error) === 'HMR payload execution timed out') {
+        console.error('[weapp-vite] stateful HMR patch failed: HMR payload execution timed out');
+        if (typeof console.debug === 'function') console.debug('[weapp-vite] stateful HMR patch stack', error?.stack || error);
+      }
       else console.error('[weapp-vite] stateful HMR patch failed', error);
       const failure = { reason: 'patch-failed', code: unsupportedRegistration ? error.code : undefined, message: String(error?.message || error).slice(0, 4096), stack: typeof error?.stack === 'string' ? error.stack.slice(0, 4096) : undefined };
       if (unsupportedRegistration) return requestClassicFallback(failure);

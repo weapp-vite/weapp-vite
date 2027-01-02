@@ -113,15 +113,11 @@ it.each([false, true])('hands the asset lease to classic only after every old re
   detach?.()
 })
 
-it('touches the existing App stylesheet after disabling script hot reload to confirm the classic handoff', async () => {
+it('disables script hot reload before the complete classic build without waiting for a new AppService registration', async () => {
   const configPath = path.join(root, 'project.private.config.json')
   const outDir = path.join(root, 'dist')
   const original = '{"setting":{"compileHotReLoad":true}}'
-  const appStylePath = path.join(outDir, 'app.wxss')
-  const appStyle = '.app { color: red; }'
   await fs.writeFile(configPath, original)
-  await fs.outputFile(appStylePath, appStyle)
-  await fs.utimes(appStylePath, new Date(0), new Date(0))
   const ctx = {
     runtimeState: createRuntimeState(),
     configService: {
@@ -141,17 +137,16 @@ it('touches the existing App stylesheet after disabling script hot reload to con
   }, createDevBuildWatcher())
   const runtime = getHmrRuntimeSession(ctx)
   vi.spyOn(StatefulHmrTransport.prototype, 'hasLoadedPage', 'get').mockReturnValue(true)
-  const handoff = vi.spyOn(StatefulHmrTransport.prototype, 'waitForClassicReload').mockImplementation(async (triggerReload) => {
-    expect(await triggerReload()).toBe(true)
-  })
+  const prepareHandoff = vi.spyOn(runtime.classicIdeConfig, 'preparePendingAssetHandoff')
+  const waitForReload = vi.spyOn(StatefulHmrTransport.prototype, 'waitForClassicReload')
   prepareStatefulClassicHandoff(ctx)
   try {
     await watcher.close()
 
-    expect(handoff).toHaveBeenCalledOnce()
+    expect(waitForReload).not.toHaveBeenCalled()
+    expect(prepareHandoff).toHaveBeenCalledOnce()
     expect((await fs.readJSON(configPath) as { setting: { compileHotReLoad: boolean } }).setting.compileHotReLoad).toBe(false)
-    expect(await fs.readFile(appStylePath, 'utf8')).toBe(appStyle)
-    expect((await fs.stat(appStylePath)).mtimeMs).toBeGreaterThan(0)
+    expect(runtime.classicIdeConfig.hasPendingAssetHandoff(configPath, outDir)).toBe(true)
   }
   finally {
     await runtime.classicIdeConfig.close()

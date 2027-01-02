@@ -3,8 +3,9 @@ import { readFile } from 'node:fs/promises'
 import { request as httpRequest } from 'node:http'
 import { createRequestTask } from '../../../mpcore/packages/simulator/src/runtime/request/task'
 import { observeHeadlessHmrConfigReload } from '../../utils/headlessHmrConfigReload'
+import { resolvePublishedStatefulHmrModule } from '../../utils/hmr-helpers'
 
-/** 仅将当前 CLI 控制文件声明的回环 HMR 端点交给真实 HTTP，不模拟发布响应。 */
+/** 将当前 CLI 控制文件声明的回环端点交给真实 HTTP，并核对 AppService 可读取的发布模块。 */
 export function installStatefulHmrTransport(session: HeadlessSession, endpoint: string, updateFile: string, observeReload = true) {
   const url = new URL(endpoint)
   if (url.protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(url.hostname)
@@ -63,19 +64,22 @@ export function installStatefulHmrTransport(session: HeadlessSession, endpoint: 
         const header = Object.fromEntries(Object.entries(response.headers)
           .filter((entry): entry is [string, string | string[]] => entry[1] !== undefined)
           .map(([name, value]) => [name, Array.isArray(value) ? value.join(', ') : value]))
-        task.succeed({ data, statusCode: response.statusCode ?? 0, header, cookies: [], errMsg: 'request:ok' })
-        if (data && typeof data === 'object' && 'type' in data
-          && (data.type === 'batch-published' || data.type === 'payload-published')) {
-          // 对齐 IDE 的宿主补丁加载；仅执行原生 emit 的完整文件，不能合成补丁或用文件存在替代发布协议。
-          publication = publication.then(async () => {
-            const code = await readFile(updateFile, 'utf8')
-            if (!disposed) {
-              session.evaluateRuntime(`() => {\n${code}\n}`)
-            }
-          }).catch((error: unknown) => {
-            publicationError = error
-          })
+        const isPublishedModule = data && typeof data === 'object' && 'type' in data
+          && (data.type === 'batch-published' || data.type === 'payload-published')
+        const deliver = async () => {
+          if (isPublishedModule) {
+            const modulePath = 'modulePath' in data ? data.modulePath : undefined
+            const publishedFile = resolvePublishedStatefulHmrModule(updateFile, modulePath)
+            await readFile(publishedFile, 'utf8')
+          }
+          if (!disposed) {
+            task.succeed({ data, statusCode: response.statusCode ?? 0, header, cookies: [], errMsg: 'request:ok' })
+          }
         }
+        publication = publication.then(deliver).catch((error: unknown) => {
+          publicationError = error
+          task.fail(error instanceof Error ? error : new Error(String(error)))
+        })
       })
     })
     request.end(typeof option.data === 'string' ? option.data : JSON.stringify(option.data))
