@@ -229,12 +229,17 @@ const pageEvents = (options: Record<string, unknown>) => Object.keys(options).fi
 it('defines share and scroll handlers only for pages whose components use the hooks', async () => {
   const { root, config } = await fixture('src', entriesSource)
   await writeFile(await writeSharePage(root), shareHook)
+  // 命名空间嵌套在另一个模块的命名空间里时无法确定成员，按约定启用可能用到的全部事件。
+  await writeFile(path.join(root, 'src/ui.ts'), 'import * as Mini from \'@weapp-vite/react\'\nexport { Mini }')
+  await writeFile(path.join(root, 'src/pages/entry-events/index.tsx'), 'import * as UI from \'../../ui\'\nexport default () => { UI.Mini.usePageScroll(() => {}); return <UI.Mini.View /> }')
   await build(config)
   const host = createHost(root)
   host.load('pages/entry/index')
   host.load('pages/entry-dynamic/index')
+  host.load('pages/entry-events/index')
   expect(pageEvents(host.registered.pages['pages/entry/index']!)).toEqual(['onPageScroll', 'onShareAppMessage'])
   expect(pageEvents(host.registered.pages['pages/entry-dynamic/index']!)).toEqual([])
+  expect(pageEvents(host.registered.pages['pages/entry-events/index']!)).toEqual(['onPageScroll', 'onShareAppMessage', 'onShareTimeline'])
   const page = host.open('pages/entry/index', {})
   expect(page.onShareAppMessage({ from: 'menu' })).toEqual({ title: 'order:menu' })
 })

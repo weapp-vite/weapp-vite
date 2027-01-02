@@ -94,7 +94,7 @@ export default function OrderPage() {
 ```
 
 - 编译器从页面组件出发，跟踪项目源码中被引用的子组件和自定义 hook，包括经 `memo()`、`export *` 等形式使用的组件。只导入而未引用的组件不会启用事件。
-- `import * as Mini from '@weapp-vite/react'` 等命名空间导入按实际用到的成员判断，包括 `Mini.View` 和 `const { View } = Mini`。把整个命名空间作为值传递，或使用剩余元素、动态属性名时无法确定成员，编译器会启用其中可能用到的全部事件。
+- `import * as Mini from '@weapp-vite/react'` 等命名空间导入按实际用到的成员判断，包括 `Mini.View` 和 `const { View } = Mini`。把整个命名空间作为值传递、使用剩余元素或动态属性名，或者像 `UI.Mini.usePageScroll` 这样经过另一个模块的命名空间访问时无法确定成员，编译器会启用其中可能用到的全部事件。
 - 编译器不分析 `node_modules` 中的包和动态 `import()` 的模块。这些模块使用上述 hook 时，请在页面组件中直接调用同一个 hook，例如 `useShareAppMessage(() => {})`。开发环境下，hook 对应的事件没有启用时会输出警告。
 - 组件在运行时没有渲染时，页面仍会启用它用到的事件。没有返回分享内容时，微信使用默认内容。
 - 微信要求页面同时支持转发给朋友，才能分享到朋友圈。使用 `useShareTimeline` 的页面也需要使用 `useShareAppMessage`。

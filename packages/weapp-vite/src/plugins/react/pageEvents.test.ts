@@ -91,6 +91,8 @@ it.each<[string, string, string[], Record<string, string>?]>([
   ['hook destructured from a re-exported namespace', 'import { Mini } from \'./barrel\'\nconst { usePageScroll } = Mini\nexport default () => { usePageScroll(() => {}); return null }', ['onPageScroll'], { 'barrel.ts': 'export * from \'./runtime\'', 'runtime.ts': 'export * as Mini from \'@weapp-vite/react\'' }],
   ['value registered by a top-level statement', 'import { ShareCard } from \'./library\'\nconst registry = new Map()\nregistry.set(\'share\', ShareCard)\nexport default () => createElement(registry.get(\'share\'))', ['onShareAppMessage'], { 'library.tsx': library }],
   ['namespace members that cannot be determined', `${mini}const { View, ...rest } = Mini\nexport default () => { rest.usePageScroll(() => {}); return <View /> }`, ['onPageScroll', 'onShareAppMessage', 'onShareTimeline']],
+  ['hook of a namespace nested in a module namespace', 'import * as UI from \'./ui\'\nexport default () => { UI.Mini.usePageScroll(() => {}); return null }', ['onPageScroll', 'onShareAppMessage', 'onShareTimeline'], { 'ui.ts': `${mini}export { Mini }` }],
+  ['hook of a namespace nested in two module namespaces', 'import * as App from \'./app\'\nexport default () => { App.UI.Mini.usePageScroll(() => {}); return null }', ['onPageScroll', 'onShareAppMessage', 'onShareTimeline'], { 'app.ts': 'export * as UI from \'./ui\'', 'ui.ts': `${mini}export { Mini }` }],
 ])('enables exactly the events in use: %s', async (_name, source, expected, modules) => {
   expect(await analyze(source, modules)).toEqual(expected)
 })
