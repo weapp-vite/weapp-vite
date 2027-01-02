@@ -166,12 +166,12 @@ function outputAssetSource(asset: OutputAsset) {
     : Buffer.from(asset.source).toString('utf8')
 }
 
-function parseManagedEntryIndex(id: string, entries: Map<string, number>) {
+function parseManagedEntryIndex(id: string, entries: Map<string, number>, paths?: Map<string, string>) {
   if (entries.size === 0) {
     return
   }
   const sourceId = normalizeFsResolvedId(id.split('?')[0], { stripLeadingNullByte: true })
-  return entries.get(normalizeManagedTailwindcssEntryPath(sourceId))
+  return entries.get(normalizeManagedTailwindcssEntryPath(sourceId, paths))
 }
 
 function createTailwindV4SourceOptions(
@@ -255,6 +255,7 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
 
   registerManagedTailwindcssEntries(ctx, resolved.cssEntries)
   const entryIndex = new Map(resolved.cssEntries.map((entry, index) => [normalizeManagedTailwindcssEntryPath(entry), index]))
+  let entryPaths: Map<string, string> | undefined
   const requestSources = new Map<string, string>()
   const sourceSlots = new Map<string, number>()
   const claimedSlots = new Set<number>()
@@ -431,6 +432,7 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
 
   function disposeCompiler() {
     if (!compilerDisposal) {
+      entryPaths = undefined
       scriptCache = undefined
       scanPlans.close()
       contentSources.dispose()
@@ -827,6 +829,7 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       },
     },
     async buildStart() {
+      entryPaths = undefined
       generatedEntriesPromise = undefined
       checkRuntimeRequirements(resolved, (message) => {
         if (!nodeRuntimeWarningReported) {
@@ -847,6 +850,10 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       for (const entry of resolved.cssEntries) {
         this.addWatchFile(entry)
       }
+      // 仅同一轮打包的 load、transform 共享成功查询。serve 的 buildStart 可能覆盖整个会话。
+      if (resolvedConfig?.command === 'build') {
+        entryPaths = new Map()
+      }
     },
     configResolved(config) {
       resolvedConfig = config
@@ -861,6 +868,7 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       }
     },
     async buildEnd(error) {
+      entryPaths = undefined
       if (error) {
         await closeSnapshotCompiler()
       }
@@ -935,7 +943,7 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
           meta: createStyleSourceMeta([sidecar.sourceId]),
         }
       }
-      const normalizedId = normalizeManagedTailwindcssEntryPath(requestSources.get(id) ?? id.split('?')[0]!)
+      const normalizedId = normalizeManagedTailwindcssEntryPath(requestSources.get(id) ?? id.split('?')[0]!, entryPaths)
       const index = entryIndex.get(normalizedId)
       if (index === undefined) {
         return null
@@ -955,7 +963,7 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
         return null
       }
       const sourceId = requestSources.get(id) ?? id
-      const entry = parseManagedEntryIndex(sourceId, entryIndex) ?? resolveAutoEntryIndex(sourceId, code)
+      const entry = parseManagedEntryIndex(sourceId, entryIndex, entryPaths) ?? resolveAutoEntryIndex(sourceId, code)
       if (entry === undefined) {
         return code.includes('@import') || (importedRoots.size > 0 && importedRoots.has(importedSourceKey(id)))
           ? transformImportedSource.call(this, code, id)
@@ -997,6 +1005,7 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       }
     },
     async watchChange(id, change) {
+      entryPaths?.clear()
       if (statefulCompiler) {
         await hmr.captureFile(id, change.event === 'delete')
       }

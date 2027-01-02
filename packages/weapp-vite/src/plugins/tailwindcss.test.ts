@@ -144,6 +144,48 @@ describe('managed Tailwind integration', () => {
     }
   })
 
+  it('reuses successful lookups only in a single build and reads changed links on the next build', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'tailwind-paths-'))
+    temporaryRoots.push(root)
+    const entry = path.join(root, 'styles', 'app.css')
+    const other = path.join(root, 'other')
+    const link = path.join(root, 'link')
+    const request = path.join(link, 'app.css')
+    await fs.mkdir(path.dirname(entry))
+    await fs.mkdir(other)
+    await fs.writeFile(entry, 'body{}')
+    await fs.writeFile(path.join(other, 'app.css'), 'other{}')
+    const [plugin] = getPlugins({ cssEntries: [entry] }, root)
+    const start = () => getHookHandler(plugin!.buildStart)!.call({ addWatchFile: vi.fn() } as any, {} as any)
+    const load = () => getHookHandler(plugin!.load)!.call({} as any, request)
+    const transform = getHookHandler(plugin!.transform)!
+    const configure = (command: 'serve' | 'build') =>
+      getHookHandler(plugin!.configResolved)!.call({} as any, { command, build: {} } as any)
+    const native = vi.spyOn(realpathSync, 'native')
+    try {
+      configure('build')
+      await start()
+      expect(await load()).toBeNull()
+      await fs.symlink(path.dirname(entry), link, 'junction')
+      expect(await load()).toBe('body{}')
+      await transform.call({} as any, 'body{}', request, {} as any)
+      expect(native.mock.calls.filter(([file]) => file === request.replaceAll('\\', '/'))).toHaveLength(2)
+      await fs.unlink(link)
+      await fs.symlink(other, link, 'junction')
+      await start()
+      expect(await load()).toBeNull()
+      configure('serve')
+      await start()
+      expect(await load()).toBeNull()
+      await fs.unlink(link)
+      await fs.symlink(path.dirname(entry), link, 'junction')
+      expect(await load()).toBe('body{}')
+    }
+    finally {
+      native.mockRestore()
+    }
+  })
+
   it('stays disabled when explicitly disabled or when Tailwind is unavailable', () => {
     expect(resolveManagedTailwindcssOptions(createContext(false))).toBeUndefined()
     mocks.packageInfo = { version: '3.4.19' }

@@ -8,10 +8,16 @@ const MANAGED_TAILWINDCSS_ENTRY_MARKER_SUFFIX = '__{--weapp-vite-managed-tailwin
 const MANAGED_TAILWINDCSS_OUTPUT_MARKER_PREFIX = '/*! weapp-vite managed-tailwindcss-output:'
 const MANAGED_TAILWINDCSS_OUTPUT_MARKER_RE = /\/\*! weapp-vite managed-tailwindcss-output:\d+ \*\/\s*/g
 
-export function normalizeManagedTailwindcssEntryPath(id: string) {
+export function normalizeManagedTailwindcssEntryPath(id: string, paths?: Map<string, string>) {
   const normalized = normalizeFsResolvedId(id)
+  const cached = paths?.get(normalized)
+  if (cached !== undefined) {
+    return cached
+  }
   try {
-    return normalizeFsResolvedId(fs.realpathSync.native(normalized))
+    const resolved = normalizeFsResolvedId(fs.realpathSync.native(normalized))
+    paths?.set(normalized, resolved)
+    return resolved
   }
   catch {
     return normalized
@@ -19,7 +25,7 @@ export function normalizeManagedTailwindcssEntryPath(id: string) {
 }
 
 export function registerManagedTailwindcssEntries(ctx: CompilerContext, entries: string[]) {
-  registerManagedCompilerEntries(ctx, 'tailwindcss', entries.map(normalizeManagedTailwindcssEntryPath))
+  registerManagedCompilerEntries(ctx, 'tailwindcss', entries.map(entry => normalizeManagedTailwindcssEntryPath(entry)))
 }
 
 export function hasManagedTailwindcssEntries(ctx: MutableCompilerContext) {
