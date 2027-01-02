@@ -1,5 +1,6 @@
 import type { OutputBundle } from 'rolldown'
 import type { CompilerGenerateRequest } from 'weapp-tailwindcss/core'
+import { realpathSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import os from 'node:os'
@@ -10,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { compileVueStyleToWxss, readAndParseSfc } from 'wevu/compiler'
 import { engines } from '../../package.json'
 import { createTailwindGenerateResult } from '../../test/helpers/tailwindCompiler'
-import { createSidecarSourceSpecifier } from '../moduleGraph/protocol'
+import { createLogicalEntryId, createSidecarModuleId, createSidecarSourceSpecifier } from '../moduleGraph/protocol'
 import { createTailwindcssPlugin, resolveManagedTailwindcssOptions } from './tailwindcss'
 import { hasManagedTailwindcssEntries } from './tailwindcssMarker'
 import { buildWeappVueStyleRequest } from './vue/transform/styleRequest'
@@ -103,6 +104,86 @@ describe('managed Tailwind integration', () => {
 
   afterEach(async () => {
     await Promise.all(temporaryRoots.splice(0).map(root => fs.rm(root, { force: true, recursive: true })))
+  })
+
+  it('skips disk lookup for graph wrappers and avoids resolving unrelated sidecar owners', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'tailwind-lookup-'))
+    temporaryRoots.push(root)
+    const entry = path.join(root, 'app.css')
+    const owner = path.join(root, 'index.ts')
+    const template = path.join(root, 'index.wxml')
+    await Promise.all([fs.writeFile(entry, '.app{}'), fs.writeFile(owner, 'Page({})'), fs.writeFile(template, '<view/>')])
+    const manager = getPlugins({ cssEntries: [entry] }, root)[0]!
+    const wrappers = [createLogicalEntryId(owner, 'page'), createSidecarModuleId(owner, template, 'template')]
+    const source = createSidecarSourceSpecifier(owner, template, 'template')
+    const dependency = createSidecarSourceSpecifier(owner, entry, 'style', true)
+    const style = createSidecarSourceSpecifier(owner, entry, 'style')
+    const load = getHookHandler(manager.load)!
+    const transform = getHookHandler(manager.transform)!
+    const resolveId = getHookHandler(manager.resolveId)!
+    const native = vi.spyOn(realpathSync, 'native')
+    try {
+      for (const id of wrappers) {
+        expect(await load.call({} as any, id)).toBeNull()
+        expect(await transform.call({} as any, 'export {}', id)).toBeNull()
+      }
+      for (const id of [source, dependency]) {
+        expect(await resolveId.call({} as any, id, undefined, {} as any)).toBeNull()
+      }
+      expect(await load.call({} as any, dependency)).toBeNull()
+      expect(native).not.toHaveBeenCalled()
+      expect(await resolveId.call({} as any, style, undefined, {} as any)).toBe(style)
+      expect(await load.call({} as any, style)).toMatchObject({ code: 'export default ""' })
+      expect(native).not.toHaveBeenCalledWith(expect.stringMatching(/index\.ts$/))
+      expect(await load.call({} as any, entry)).toBe('.app{}')
+      await fs.writeFile(entry, '.changed{}')
+      expect(await load.call({} as any, entry)).toBe('.changed{}')
+    }
+    finally {
+      native.mockRestore()
+    }
+  })
+
+  it('reuses successful lookups only in a single build and reads changed links on the next build', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'tailwind-paths-'))
+    temporaryRoots.push(root)
+    const entry = path.join(root, 'styles', 'app.css')
+    const other = path.join(root, 'other')
+    const link = path.join(root, 'link')
+    const request = path.join(link, 'app.css')
+    await fs.mkdir(path.dirname(entry))
+    await fs.mkdir(other)
+    await fs.writeFile(entry, 'body{}')
+    await fs.writeFile(path.join(other, 'app.css'), 'other{}')
+    const [plugin] = getPlugins({ cssEntries: [entry] }, root)
+    const start = () => getHookHandler(plugin!.buildStart)!.call({ addWatchFile: vi.fn() } as any, {} as any)
+    const load = () => getHookHandler(plugin!.load)!.call({} as any, request)
+    const transform = getHookHandler(plugin!.transform)!
+    const configure = (command: 'serve' | 'build') =>
+      getHookHandler(plugin!.configResolved)!.call({} as any, { command, build: {} } as any)
+    const native = vi.spyOn(realpathSync, 'native')
+    try {
+      configure('build')
+      await start()
+      expect(await load()).toBeNull()
+      await fs.symlink(path.dirname(entry), link, 'junction')
+      expect(await load()).toBe('body{}')
+      await transform.call({} as any, 'body{}', request, {} as any)
+      expect(native.mock.calls.filter(([file]) => file === request.replaceAll('\\', '/'))).toHaveLength(2)
+      await fs.unlink(link)
+      await fs.symlink(other, link, 'junction')
+      await start()
+      expect(await load()).toBeNull()
+      configure('serve')
+      await start()
+      expect(await load()).toBeNull()
+      await fs.unlink(link)
+      await fs.symlink(path.dirname(entry), link, 'junction')
+      expect(await load()).toBe('body{}')
+    }
+    finally {
+      native.mockRestore()
+    }
   })
 
   it('stays disabled when explicitly disabled or when Tailwind is unavailable', () => {
@@ -411,6 +492,88 @@ describe('managed Tailwind integration', () => {
       code: 'export default ""',
       meta: { weappViteStyleSources: ['/project/src/app.css'] },
     })
+  })
+
+  function createScriptBuild(options: unknown = true, isDev = true) {
+    const classes = new Set(['gap-1.5'])
+    const snapshot = { classSet: classes, target: 'weapp' as const, roots: [], sources: [], dependencies: [] }
+    const transformJavaScript = vi.fn(async (code: string) => ({
+      code: classes.has('gap-4.25') ? code.replace('gap-4.25', 'gap-4_d25') : code,
+    }))
+    mocks.createCompiler.mockReturnValue({
+      generate: async () => createTailwindGenerateResult('', snapshot),
+      mergeSnapshots: () => snapshot,
+      transformJavaScript,
+    })
+    const ctx = createContext(options)
+    ctx.configService.isDev = isDev
+    if (!isDev) {
+      ctx.configService.currentSubPackageRoot = 'sub'
+    }
+    const [manager, output] = createTailwindcssPlugin(ctx)
+    const generate = getHookHandler(output!.generateBundle)!
+    const source = 'const value = "gap-4.25"'
+    const render = async (code = source, fileName = 'vendor.js') => {
+      const chunk = { type: 'chunk', fileName, code }
+      await generate.call({} as any, {} as any, { [fileName]: chunk } as any, false)
+      return chunk.code
+    }
+
+    return { classes, manager, render, source, transformJavaScript }
+  }
+
+  it('keeps custom callbacks and production builds on the compiler path', async () => {
+    const onStart = vi.fn()
+    const custom = createScriptBuild({ onStart })
+    await custom.render()
+    await custom.render()
+    expect(onStart).toHaveBeenCalledTimes(2)
+    expect(custom.transformJavaScript).toHaveBeenCalledTimes(2)
+
+    const production = createScriptBuild(true, false)
+    await production.render()
+    await production.render()
+    expect(production.transformJavaScript).toHaveBeenCalledTimes(2)
+  })
+
+  it('bounds retained scripts and retries failed transforms', async () => {
+    const { render, source, transformJavaScript } = createScriptBuild()
+    transformJavaScript.mockRejectedValueOnce(new Error('failed to transform script'))
+    await expect(render()).rejects.toThrow('failed to transform script')
+    expect(await render()).toBe(source)
+    await render()
+    expect(transformJavaScript).toHaveBeenCalledTimes(2)
+
+    for (let i = 0; i < 16; i++) {
+      await render(source, `chunk-${i}.js`)
+    }
+    await render()
+    expect(transformJavaScript).toHaveBeenCalledTimes(19)
+    const oversized = 'x'.repeat(128 * 1024 + 1)
+    await render(oversized)
+    await render(oversized)
+    expect(transformJavaScript).toHaveBeenCalledTimes(21)
+  })
+
+  it('reuses only unchanged development scripts for the same file and class list', async () => {
+    const { classes, manager, render, source, transformJavaScript } = createScriptBuild()
+    expect(await render()).toBe(source)
+    expect(await render()).toBe(source)
+    expect(transformJavaScript).toHaveBeenCalledTimes(1)
+    await render(source, 'other.js')
+    await render('const value = "other"')
+    expect(transformJavaScript).toHaveBeenCalledTimes(3)
+    await render()
+    classes.clear()
+    classes.add('gap-4.25')
+    expect(await render()).toBe('const value = "gap-4_d25"')
+    expect(await render()).toBe('const value = "gap-4_d25"')
+    expect(transformJavaScript).toHaveBeenCalledTimes(6)
+    classes.clear()
+    await render()
+    getHookHandler(manager!.configResolved)?.call({} as any, { build: { sourcemap: true } } as any)
+    await render()
+    expect(transformJavaScript).toHaveBeenCalledTimes(8)
   })
 
   it('uses compiler APIs to transform one owned bundle', async () => {
