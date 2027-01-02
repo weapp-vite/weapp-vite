@@ -1,5 +1,35 @@
 # @weapp-vite/miniprogram-automator
 
+## 1.6.2
+
+### Patch Changes
+
+- fix(automator): 修复微信开发者工具 2.02.2612020 中 `page.callMethod()` 无法调用页面方法的问题。
+
+  在该版本中，自动化脚本通过 AppService 调用页面方法并获取异步返回值，元素查询仍使用原生协议。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @swc/types, @tanstack/vue-query, @typescript-eslint/parser, @vitejs/devtools, @vitejs/devtools-kit, @vue/language-core, ai, eventsource-parser, lru-cache, magic-string, oxc-parser, shiki, tailwind-variants, ts-morph, tsdown, tsx, vue-tsc, weapp-tailwindcss。命名 catalog 变更键：weapp-tailwindcss-fixed(weapp-tailwindcss)。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：eventsource-parser, tdesign-miniprogram, weapp-tailwindcss。命名 catalog 变更键：tdesign-miniprogram-fixed(tdesign-miniprogram)；weapp-tailwindcss-fixed(weapp-tailwindcss)。
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @weapp-vite/glass-easel-web-adapter：dependencies.glass-easel-template-compiler、devDependencies.glass-easel-miniprogram-adapter、devDependencies.tsx
+  - @weapp-vite/ast：dependencies.@oxc-project/types
+  - create-weapp-vite：dependencies.@inquirer/prompts、devDependencies.oxfmt
+  - @weapp-vite/volar：dependencies.@vue/language-core
+  - weapp-vite：dependencies.@vue/language-core、dependencies.package-manager-detector、dependencies.vue-tsc、devDependencies.glass-easel、devDependencies.glass-easel-template-compiler
+  - @weapp-vite/mcp、weapp-vite：将 @modelcontextprotocol/node@2.1.3 的传递依赖 hono 固定在安全修复版 4.13.26。
+
+- fix(automator): 修复微信开发者工具 Stable 2.02.2612020 搭配基础库 3.19.0 时的组件方法调用
+
+  该组合的原生调用会丢失组件实例上下文。自动化器现在通过已有的组件调用桥接保留方法的 `this`，其他版本组合沿用原有调用路径。
+
+- Updated dependencies:
+  - @weapp-vite/qr@1.2.13
+
 ## 1.6.1
 
 ### Patch Changes

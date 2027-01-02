@@ -1,5 +1,13 @@
 # e2e-app-react-runtime-spike
 
+## 0.0.23
+
+### Patch Changes
+
+- Updated dependencies:
+  - @weapp-vite/react@0.7.0
+  - wevu@7.17.0
+
 ## 0.0.22
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @weapp-vite/dimina-playground
 
+## 0.0.19
+
+### Patch Changes
+
+- Updated dependencies:
+  - @weapp-vite/react@0.7.0
+  - wevu@7.17.0
+
 ## 0.0.18
 
 ### Patch Changes
