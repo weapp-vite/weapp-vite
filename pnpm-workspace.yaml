@@ -82,12 +82,12 @@ catalog:
   '@vitejs/devtools': 0.9.3
   '@vitejs/devtools-kit': 0.9.3
   '@vitejs/plugin-vue': ^6.1.2
-  '@vue/compiler-core': ^3.5.48
-  '@vue/compiler-dom': ^3.5.48
+  '@vue/compiler-core': ^3.5.49
+  '@vue/compiler-dom': ^3.5.49
   '@vue/babel-plugin-jsx': 3.0.0
-  '@vue/reactivity': ^3.5.48
-  '@vue/runtime-core': ^3.5.48
-  '@vue/language-core': ~3.4.5
+  '@vue/reactivity': ^3.5.49
+  '@vue/runtime-core': ^3.5.49
+  '@vue/language-core': ~3.4.6
   '@weapp-tailwindcss/engine': 0.1.10
   '@wot-ui/ui': 2.6.0
   ai: 7.1.23
@@ -99,12 +99,12 @@ catalog:
   cheerio: ^1.2.0
   class-variance-authority: ^0.7.1
   clsx: ^2.1.1
-  comment-json: ^5.0.0
+  comment-json: ^6.0.2
   dayjs: ^1.11.23
   d3: ^7.9.2
   devframe: 1.6.0
   diff: 10.0.1
-  domhandler: ^6.0.1
+  domhandler: ^6.0.2
   echarts: ^6.1.0
   esbuild: ^0.28.2
   eslint: ^10.17.0
@@ -121,7 +121,7 @@ catalog:
   happy-dom: ^21.0.4
   htmlparser2: ^12.0.0
   lodash: ^4.18.1
-  lru-cache: ^11.6.8
+  lru-cache: ^11.6.9
   magic-string: ^1.5.4
   merge: ^2.1.1
   miniprogram-api-typings: ^5.3.2
@@ -164,14 +164,14 @@ catalog:
   vite-plugin-inspect: ^12.1.0
   vite-plus: 1.12.0
   vitest: 5.1.2
-  vue: ^3.5.48
+  vue: ^3.5.49
   vue-eslint-parser: ^10.5.1
   vue-router: 5.7.7
-  vue-tsc: ~3.4.5
+  vue-tsc: ~3.4.6
   weapp-tailwindcss: 5.9.1
   yaml: ^2.9.1
   zod: ^4.6.7
-  '@vue/shared': ^3.5.48
+  '@vue/shared': ^3.5.49
 
 catalogs:
   latest:

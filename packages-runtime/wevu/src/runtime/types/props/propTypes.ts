@@ -59,11 +59,13 @@ type HasDefault<T>
       : false
 
 type IsBooleanProp<T>
-  = T extends { type?: infer U }
-    ? IsBooleanProp<U>
-    : T extends readonly any[]
-      ? true extends IsBooleanProp<T[number]> ? true : false
-      : T extends BooleanConstructor ? true : false
+  = 0 extends (1 & T)
+    ? false
+    : T extends { type?: infer U }
+      ? IsBooleanProp<U>
+      : T extends readonly any[]
+        ? true extends IsBooleanProp<T[number]> ? true : false
+        : T extends BooleanConstructor ? true : false
 
 type RequiredKeys<T> = {
   [K in keyof T]:
