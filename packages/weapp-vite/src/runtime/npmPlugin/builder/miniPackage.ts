@@ -8,6 +8,7 @@ import path from 'pathe'
 import { getPlatformNpmDistDirName, shouldCopyEsModuleDirectory, shouldHoistNestedMiniprogramDependencies, shouldNormalizeMiniprogramPackage, shouldRebuildCachedMiniprogramPackage } from '../../../platform'
 import { copyEsModuleDirectoryForAlipay, hoistNestedMiniprogramDependenciesForAlipay, normalizeMiniprogramPackageForAlipay, shouldRebuildCachedAlipayMiniprogramPackage } from './alipay'
 import { normalizeMiniprogramPackageJsModules } from './jsModule'
+import { readMiniPackageSnapshot } from './miniPackageSnapshot'
 
 export interface ResolvedPackageBuildTarget {
   outDir: string
@@ -38,6 +39,17 @@ export async function prepareMiniPackage(node: PlannedPackage, operations: {
   }
   const destOutDir = output?.directory(target.outDir) ?? target.outDir
   const packageOutDir = output?.directory(outDir) ?? outDir
+  // 微信默认输出不需要重排目录或合并缓存。自定义映射、其他平台和链接树仍由复制流程处理。
+  const npm = ctx.configService.weappViteConfig?.npm
+  if (output?.stagePackage && ctx.configService.platform === 'weapp' && !npm?.buildOptions
+    && isDependenciesCacheOutdate && !options && target.outDir === path.resolve(outDir, dep)) {
+    const contents = await readMiniPackageSnapshot(sourceDir, npm?.packageFiles?.[dep])
+    if (contents) {
+      output.stagePackage(target.outDir, contents)
+      return { directory: destOutDir, logicalDirectory: target.outDir, sourceDirectory: sourceDir, contents }
+    }
+  }
+
   let reuse = await operations.shouldSkipBuild(destOutDir, isDependenciesCacheOutdate)
   const npmDistDirName = getPlatformNpmDistDirName(ctx.configService.platform, { alipayNpmMode: ctx.configService.weappViteConfig?.npm?.alipayNpmMode })
   const esDirectory = shouldCopyEsModuleDirectory(ctx.configService.platform) && npmDistDirName === 'node_modules'

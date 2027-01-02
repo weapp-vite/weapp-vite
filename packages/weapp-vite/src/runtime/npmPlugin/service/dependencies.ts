@@ -75,19 +75,46 @@ function isMiniprogramPackage(pkg: PackageJson) {
   return Reflect.has(pkg, 'miniprogram') && typeof pkg.miniprogram === 'string'
 }
 
+let activePackageFacts: Map<string, boolean> | undefined
+
+/** 只在一次同步配置合并中共享包类型；子工程、下次合并和异步构建各自重新查询。 */
+export function withNpmPackageFacts<T>(merge: () => T): T {
+  const previous = activePackageFacts
+  activePackageFacts = new Map()
+  try {
+    return merge()
+  }
+  finally {
+    activePackageFacts = previous
+  }
+}
+
 function resolveMiniprogramCandidateDependenciesSync(
   allDependencies: string[],
   cwd?: string,
 ) {
+  const search = packageSearchOptions(cwd)
+  const facts = activePackageFacts
   return allDependencies.filter((dep) => {
-    let packageInfo: ReturnType<typeof getPackageInfoSync> | null = null
+    const key = facts && search ? JSON.stringify([search.paths[0], dep]) : undefined
+    const known = key ? facts?.get(key) : undefined
+    if (typeof known === 'boolean') {
+      return known
+    }
     try {
-      packageInfo = getPackageInfoSync(dep, packageSearchOptions(cwd))
+      const info = getPackageInfoSync(dep, search)
+      if (!info) {
+        return false
+      }
+      const value = isMiniprogramPackage(info.packageJson)
+      if (key) {
+        facts?.set(key, value)
+      }
+      return value
     }
     catch {
-      packageInfo = null
+      return false
     }
-    return !!packageInfo && isMiniprogramPackage(packageInfo.packageJson)
   })
 }
 

@@ -14,7 +14,7 @@ export interface PlannedPackage {
   packageInfo: NonNullable<Awaited<ReturnType<typeof getPackageInfo>>>
   requests: Map<string, string>
   mini: boolean
-  copied?: { directory: string, logicalDirectory: string, sourceDirectory: string, esDirectory?: string }
+  copied?: { directory: string, logicalDirectory: string, sourceDirectory: string, esDirectory?: string, contents?: ReadonlyMap<string, Uint8Array> }
 }
 
 interface PackagePlanOperations {
@@ -97,7 +97,7 @@ export async function runPackageBuildPlan(args: BuildPackageArgs[], operations: 
     }))
     const requests: { node: PlannedPackage, requests: Awaited<ReturnType<typeof collectCopiedPackageRequests>> }[] = []
     await settlePackageBuilds(pending.map(async (node) => {
-      requests.push({ node, requests: node.copied ? await collectCopiedPackageRequests(node.copied.directory, operations.npmDirectories) : [] })
+      requests.push({ node, requests: node.copied ? await collectCopiedPackageRequests(node.copied.directory, operations.npmDirectories, node.copied.contents) : [] })
     }))
     for (const { node } of requests) {
       scanned.add(node)
