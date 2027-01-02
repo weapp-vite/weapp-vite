@@ -1,5 +1,49 @@
 # create-weapp-vite
 
+## 3.11.0
+
+### Minor Changes
+
+- feat(react): 支持以 TSX 默认导出组件作为 App 和页面入口，并提供生命周期 hooks。
+
+  - 页面 `index.tsx` 和 `app.tsx` 默认导出组件后，由编译器生成原生 `Page()` / `App()` 注册代码；已有的手写入口保持不变。使用时需要同时升级 `weapp-vite` 和 `@weapp-vite/react`。
+  - `@weapp-vite/react` 新增 `useLaunch`、`useLoad`、`useReady`、`useShow`、`useHide`、`useUnload`、`usePullDownRefresh`、`useReachBottom` 和 `useRouter`。
+  - 修复静态模板中文本在空与非空之间切换时不更新的问题；原生事件之外的更新改变静态结构时会报告错误，不再静默丢失。
+  - 修复组件存在条件提前 `return` 时仍生成静态模板的问题：`renderMode: 'auto'` 现在改用动态模板，`static` 会报告错误。手写入口的视图如有提前 `return`，root 的渲染模式需要改为 `'tree'`。
+
+### Patch Changes
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @swc/types, @tanstack/vue-query, @typescript-eslint/parser, @vitejs/devtools, @vitejs/devtools-kit, @vue/language-core, ai, eventsource-parser, lru-cache, magic-string, oxc-parser, shiki, tailwind-variants, ts-morph, tsdown, tsx, vue-tsc, weapp-tailwindcss。命名 catalog 变更键：weapp-tailwindcss-fixed(weapp-tailwindcss)。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：eventsource-parser, tdesign-miniprogram, weapp-tailwindcss。命名 catalog 变更键：tdesign-miniprogram-fixed(tdesign-miniprogram)；weapp-tailwindcss-fixed(weapp-tailwindcss)。
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @weapp-vite/glass-easel-web-adapter：dependencies.glass-easel-template-compiler、devDependencies.glass-easel-miniprogram-adapter、devDependencies.tsx
+  - @weapp-vite/ast：dependencies.@oxc-project/types
+  - create-weapp-vite：dependencies.@inquirer/prompts、devDependencies.oxfmt
+  - @weapp-vite/volar：dependencies.@vue/language-core
+  - weapp-vite：dependencies.@vue/language-core、dependencies.package-manager-detector、dependencies.vue-tsc、devDependencies.glass-easel、devDependencies.glass-easel-template-compiler
+  - @weapp-vite/mcp、weapp-vite：将 @modelcontextprotocol/node@2.1.3 的传递依赖 hono 固定在安全修复版 4.13.26。
+
+- perf(ast): 修复 Oxc 对带类型和 JSX 页面钩子、转导出及组件属性的识别，按需加载 Babel，并保留复杂脚本的兼容回退
+
+- fix(weapp-vite): 修复微信开发者工具下状态保持热更新模块加载。
+
+- perf(weapp-vite): 批量处理小程序依赖和监听登记，减少启动、配置与模块转换开销，保留分包和特殊文件的兼容路径
+
+- perf(weapp-vite): 减少 Tailwind 样式入口查找，开发构建复用同一文件和类名集合下未被改写的脚本
+
+- perf(hmr): 精简开发模块图与热更新补丁处理，复用未变化的布局和静态依赖信息，修复延迟核验覆盖 Wevu 页面异步交互的问题
+
+- Updated dependencies:
+  - @weapp-core/init@6.1.13
+  - @weapp-core/logger@3.2.13
+  - @weapp-core/shared@3.6.5
+  - @weapp-vite/language-service@0.1.15
+
 ## 3.10.2
 
 ### Patch Changes

@@ -1,5 +1,37 @@
 # @weapp-vite/react
 
+## 0.7.0
+
+### Minor Changes
+
+- feat(react): 支持以 TSX 默认导出组件作为 App 和页面入口，并提供生命周期 hooks。
+
+  - 页面 `index.tsx` 和 `app.tsx` 默认导出组件后，由编译器生成原生 `Page()` / `App()` 注册代码；已有的手写入口保持不变。使用时需要同时升级 `weapp-vite` 和 `@weapp-vite/react`。
+  - `@weapp-vite/react` 新增 `useLaunch`、`useLoad`、`useReady`、`useShow`、`useHide`、`useUnload`、`usePullDownRefresh`、`useReachBottom` 和 `useRouter`。
+  - 修复静态模板中文本在空与非空之间切换时不更新的问题；原生事件之外的更新改变静态结构时会报告错误，不再静默丢失。
+  - 修复组件存在条件提前 `return` 时仍生成静态模板的问题：`renderMode: 'auto'` 现在改用动态模板，`static` 会报告错误。手写入口的视图如有提前 `return`，root 的渲染模式需要改为 `'tree'`。
+
+### Patch Changes
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @swc/types, @tanstack/vue-query, @typescript-eslint/parser, @vitejs/devtools, @vitejs/devtools-kit, @vue/language-core, ai, eventsource-parser, lru-cache, magic-string, oxc-parser, shiki, tailwind-variants, ts-morph, tsdown, tsx, vue-tsc, weapp-tailwindcss。命名 catalog 变更键：weapp-tailwindcss-fixed(weapp-tailwindcss)。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：eventsource-parser, tdesign-miniprogram, weapp-tailwindcss。命名 catalog 变更键：tdesign-miniprogram-fixed(tdesign-miniprogram)；weapp-tailwindcss-fixed(weapp-tailwindcss)。
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @weapp-vite/glass-easel-web-adapter：dependencies.glass-easel-template-compiler、devDependencies.glass-easel-miniprogram-adapter、devDependencies.tsx
+  - @weapp-vite/ast：dependencies.@oxc-project/types
+  - create-weapp-vite：dependencies.@inquirer/prompts、devDependencies.oxfmt
+  - @weapp-vite/volar：dependencies.@vue/language-core
+  - weapp-vite：dependencies.@vue/language-core、dependencies.package-manager-detector、dependencies.vue-tsc、devDependencies.glass-easel、devDependencies.glass-easel-template-compiler
+  - @weapp-vite/mcp、weapp-vite：将 @modelcontextprotocol/node@2.1.3 的传递依赖 hono 固定在安全修复版 4.13.26。
+
+- Updated dependencies:
+  - @weapp-core/constants@0.6.9
+  - @weapp-core/shared@3.6.5
+
 ## 0.6.4
 
 ### Patch Changes

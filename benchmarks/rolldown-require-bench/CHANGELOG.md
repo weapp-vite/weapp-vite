@@ -1,5 +1,12 @@
 # rolldown-require-bench
 
+## 0.0.45
+
+### Patch Changes
+
+- Updated dependencies:
+  - rolldown-require@2.1.14
+
 ## 0.0.44
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # e2e-app-github-issues
 
+## 0.0.45
+
+### Patch Changes
+
+- Updated dependencies:
+  - @wevu/web-apis@1.6.5
+
 ## 0.0.44
 
 ### Patch Changes
