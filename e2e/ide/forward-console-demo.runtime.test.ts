@@ -11,7 +11,7 @@ import { runCleanupSteps } from '../utils/cleanupSteps'
 import { cleanupTrackedDevProcesses } from '../utils/dev-process'
 import { createDevProcessEnv } from '../utils/dev-process-env'
 import { createDomAcceptance } from '../utils/domAcceptance'
-import { readPublishedStatefulHmrModule, waitForFileContains } from '../utils/hmr-helpers'
+import { waitForFileContains } from '../utils/hmr-helpers'
 import { cleanupResidualIdeProcesses } from '../utils/ide-devtools-cleanup'
 import { appendIdeReportEvent } from '../utils/ideWarningReport'
 import { startPackageScriptDevProcess } from '../utils/packageScriptDevProcess'
@@ -22,7 +22,7 @@ const APP_ROOT = path.resolve(WORKSPACE_ROOT, 'apps/forward-console-demo')
 const INDEX_TS = path.resolve(APP_ROOT, 'src/pages/index/index.ts')
 const INDEX_WXML = path.resolve(APP_ROOT, 'src/pages/index/index.wxml')
 const DIST_INDEX_JS = path.resolve(APP_ROOT, 'dist/pages/index/index.js')
-const DIST_ROOT = path.resolve(APP_ROOT, 'dist')
+const HMR_UPDATE_JS = path.resolve(APP_ROOT, 'dist/__weapp_vite_hmr/update.js')
 const INDEX_ROUTE = '/pages/index/index'
 const APP_AUTOMATOR_PORT = resolveProjectAutomatorPort(APP_ROOT)
 const INITIAL_DESCRIPTION = '点击按钮，日志同步回当前终端。'
@@ -330,19 +330,17 @@ describe('forward-console-demo in real WeChat DevTools', { concurrent: false }, 
         const mode = classicReadyOffset >= 0
           ? 'classic'
           : [...output.matchAll(/HMR 模式：(classic|stateful-experimental)/g)].at(-1)?.[1]
-        if (mode === 'classic') {
-          const source = await fs.readFile(DIST_INDEX_JS, 'utf8').catch((error: NodeJS.ErrnoException) => {
-            if (error.code === 'ENOENT') {
-              return ''
-            }
-            throw error
-          })
-          return source.includes(hmrMessage)
-        }
-        if (mode !== 'stateful-experimental') {
+        const file = mode === 'classic' ? DIST_INDEX_JS : mode === 'stateful-experimental' ? HMR_UPDATE_JS : undefined
+        if (!file) {
           return false
         }
-        return Boolean(await readPublishedStatefulHmrModule(DIST_ROOT, hmrMessage))
+        const source = await fs.readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') {
+            return ''
+          }
+          throw error
+        })
+        return source.includes(hmrMessage)
       }, { timeout: 90_000, interval: 250 }).toBe(true),
       'forward-console demo HMR output for the effective runtime',
     )

@@ -381,7 +381,6 @@ class StatefulHmrSession {
   private restartTimer?: ReturnType<typeof setTimeout>
   private restartHandoff?: StatefulHmrSnapshotHandoff
   private readonly snapshotAssets = new HmrAssetStore<Extract<StatefulHmrOutputFile, { type: 'asset' }>>()
-  private publishedHmrModuleFileName?: string
   private readonly outputCapabilities: StatefulHmrOutputCapabilities
   private componentPageGlobalStyleRoutes: string[] = []
   private templateRegistrationSignatures?: StatefulHmrSnapshot['templateRegistrationSignatures']
@@ -427,21 +426,16 @@ class StatefulHmrSession {
     setTailwindStyleOwners(ctx, snapshots.initial.tailwindStyleOwners)
     this.transport = new StatefulHmrTransport(
       server,
-      async (buildId, source, modulePath) => {
+      async (buildId, source) => {
         await this.enqueueOutput(async () => {
           if (!this.transport.isCurrentBuild(buildId)) {
             throw new Error('Stateful HMR payload belongs to a retired build')
           }
-          if (!modulePath || !/^\.\/(?:notification|payload)-[a-z0-9-]+\.js$/u.test(modulePath)) {
-            throw new Error('Stateful HMR published module path is invalid')
-          }
-          const moduleFileName = WEAPP_VITE_STATEFUL_HMR_UPDATE_FILE.replace(/[^/]+$/u, modulePath.slice(2))
           await this.writeOutput('delta', [{
             type: 'asset',
-            fileName: moduleFileName,
+            fileName: WEAPP_VITE_STATEFUL_HMR_UPDATE_FILE,
             source,
-          }], undefined, undefined, this.publishedHmrModuleFileName ? [this.publishedHmrModuleFileName] : [])
-          this.publishedHmrModuleFileName = moduleFileName
+          }])
         })
       },
       () => this.requestFullBuild(),
@@ -929,9 +923,7 @@ class StatefulHmrSession {
       const publicationOutput = fullBuild
         ? compatibleOutput
         : selectStatefulHmrAdditionalOutput(compatibleOutput, snapshotOutput ?? this.snapshotAssets.values())
-      const removedAssets = fullBuild
-        ? [...new Set([...this.snapshotAssets.ownedNames(), ...(this.publishedHmrModuleFileName ? [this.publishedHmrModuleFileName] : [])])].filter(file => !currentOutputFiles.has(file))
-        : []
+      const removedAssets = fullBuild ? this.snapshotAssets.ownedNames().filter(file => !currentOutputFiles.has(file)) : []
       this.assertOutputCapabilities(publicationOutput, removedAssets)
       if (fullBuild) {
         for (const item of snapshotOutput ?? this.snapshotAssets.values()) {
@@ -957,7 +949,6 @@ class StatefulHmrSession {
         this.transport.setPendingBuild(undefined)
       }
       if (buildId) {
-        this.publishedHmrModuleFileName = undefined
         this.nativeScriptInputs.commit(nativeInputs!)
         this.delivery.reset()
         this.transport.commitFullBuild(buildId)

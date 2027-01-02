@@ -82,7 +82,7 @@ export class StatefulHmrTransport {
 
   constructor(
     private readonly server: ViteDevServer,
-    private readonly publishUpdate: (buildId: string, source: string, modulePath?: string) => Promise<void>,
+    private readonly publishUpdate: (buildId: string, source: string) => Promise<void>,
     private readonly requestFullBuild: () => void,
     private readonly requestClassic?: (reason: HmrRuntimeFallbackReason, cause?: unknown) => void,
     private readonly reportError?: (error: Error) => void,
@@ -465,11 +465,9 @@ export class StatefulHmrTransport {
     const publish = commands.find(command => command.type === 'publish-batch')
     if (publish?.type === 'publish-batch') {
       try {
-        let modulePath: string | undefined
         const task = this.publicationChain.then(async () => {
           if (this.isCurrentClient(body) && this.clientExecutedVersion < publish.batch.targetVersion) {
-            modulePath = `./notification-${createId()}.js`
-            await this.publishUpdate(publish.batch.buildId, renderBatch(publish.batch, createId(), body.sessionId), modulePath)
+            await this.publishUpdate(publish.batch.buildId, renderBatch(publish.batch, createId(), body.sessionId))
           }
         })
         this.publicationChain = task.catch(() => {})
@@ -488,7 +486,7 @@ export class StatefulHmrTransport {
         }
         this.publishedVersion = Math.max(this.publishedVersion, publish.batch.targetVersion)
         this.watchPublishedBatchExecution(body.buildId, publish.batch.targetVersion)
-        respond(response, 200, { type: 'batch-published', targetVersion: publish.batch.targetVersion, modulePath })
+        respond(response, 200, { type: 'batch-published', targetVersion: publish.batch.targetVersion })
       }
       catch {
         this.apply({
@@ -568,12 +566,11 @@ export class StatefulHmrTransport {
         this.requestFullBuild()
         return
       }
-      const modulePath = `./payload-${createId()}.js`
-      await this.publishUpdate(body.buildId, wrapHmrCode(readMappedHmrCode(code, '__weapp_vite_hmr/pull.js'), `// ${createId()}\nglobalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__.receivePayload(${JSON.stringify({ buildId: body.buildId, sessionId: body.sessionId, query })}, () => {\n`, '\n});\n'), modulePath)
+      await this.publishUpdate(body.buildId, wrapHmrCode(readMappedHmrCode(code, '__weapp_vite_hmr/pull.js'), `// ${createId()}\nglobalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__.receivePayload(${JSON.stringify({ buildId: body.buildId, sessionId: body.sessionId, query })}, () => {\n`, '\n});\n'))
       if (!this.isCurrentClient(body)) {
         throw new Error('HMR pull belongs to a retired client')
       }
-      respond(response, 200, { type: 'payload-published', modulePath })
+      respond(response, 200, { type: 'payload-published' })
       const timeout = setTimeout(() => execution.reject(new Error('HMR pulled payload execution timed out')), 30_000)
       try {
         await execution.promise

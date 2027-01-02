@@ -12,7 +12,7 @@ import { createHost } from './runtimeTestHost'
 
 interface ClientRequest {
   data: { action: string, buildId: string, version: number, query?: string, sessionId: string, failure?: { reason: string, message?: string } }
-  success: (result: { statusCode: number, data: { type?: string, ready?: boolean, buildId?: string, modulePath?: string } }) => void
+  success: (result: { statusCode: number, data: { type?: string, ready?: boolean, buildId?: string } }) => void
   fail: (error: { errMsg: string, errno?: number }) => void
 }
 
@@ -20,13 +20,10 @@ const runtimeMethods = ['prepareUpdate', 'prepareRunnableUpdate', 'ensureRunnabl
 
 function createClient(outputGeneration?: number) {
   const requests: ClientRequest[] = []
-  const requiredModules = new Map<string, () => unknown>()
-  const requireModule = vi.fn((filename: string) => requiredModules.get(filename)?.())
   const context = createContext({
-    console: { warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+    console: { warn: vi.fn(), error: vi.fn() },
     setTimeout: vi.fn(),
     clearTimeout: vi.fn(),
-    require: requireModule,
     wx: {
       request(options: ClientRequest) {
         requests.push(options)
@@ -40,8 +37,6 @@ function createClient(outputGeneration?: number) {
   return {
     context,
     requests,
-    requiredModules,
-    requireModule,
     client: context[WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY],
     bridge: context[WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY],
     runtime: context.__rolldown_runtime__,
@@ -49,8 +44,8 @@ function createClient(outputGeneration?: number) {
   }
 }
 
-function createPageClient(outputGeneration?: number) {
-  const fixture = createClient(outputGeneration)
+function createPageClient() {
+  const fixture = createClient()
   const { runtime, client, batch } = fixture
   runtime.registerGraph({ ids: ['page', 'dep'], localCount: 2, edges: [[1], []], nums: [0, 1], epoch: 42 })
   runtime.registerModule('page', { exports: 'original' })
@@ -200,65 +195,6 @@ describe('shared stateful runtime capability gate', () => {
 
       expect(fixture.client.getTransportState().phase).toBe('polling')
       expect(fixture.requests.some(request => request.data.action === 'rebuild')).toBe(false)
-    }
-    finally { fixture.client.stop() }
-  })
-
-  it('loads a published batch through a fresh AppService module path', async () => {
-    const fixture = createClient()
-    try {
-      const modulePath = './notification-0123456789abcdef.js'
-      const poll = fixture.requests[1]!
-      const apply = vi.fn()
-      fixture.requiredModules.set(modulePath, () => fixture.client.receiveBatch({
-        ...fixture.batch,
-        sessionId: poll.data.sessionId,
-      }, apply))
-
-      poll.success({ statusCode: 200, data: { type: 'batch-published', targetVersion: 1, modulePath } })
-      await vi.waitFor(() => expect(apply).toHaveBeenCalledOnce())
-      await vi.waitFor(() => expect(fixture.client.getVersion()).toBe(1))
-
-      expect(fixture.requireModule).toHaveBeenCalledExactlyOnceWith(modulePath)
-    }
-    finally { fixture.client.stop() }
-  })
-
-  it('loads a published payload through a fresh AppService module path', async () => {
-    const fixture = createPageClient()
-    try {
-      const modulePath = './payload-0123456789abcdef.js'
-      const applying = fixture.update()
-      const pull = await fixture.firstPull()
-      fixture.requiredModules.set(modulePath, () => fixture.client.receivePayload(pull.data, () => {
-        fixture.runtime.beginPayload(1).registerFactory('page', () => fixture.runtime.registerModule('page', { exports: 'published' }))
-      }))
-      pull.success({ statusCode: 200, data: { type: 'payload-published', modulePath } })
-      const execution = await vi.waitUntil(() => fixture.requests.find(request => request.data.action === 'payload-executed'))
-      execution.success({ statusCode: 200, data: { type: 'acknowledged' } })
-      await applying
-
-      expect(fixture.requireModule).toHaveBeenCalledExactlyOnceWith(modulePath)
-      expect(fixture.runtime.loadExports('page')).toBe('published')
-      expect(fixture.client.getVersion()).toBe(1)
-    }
-    finally { fixture.client.stop() }
-  })
-
-  it('reports payload execution timeouts with a stable error and retained stack details', async () => {
-    const fixture = createPageClient()
-    try {
-      const applying = fixture.update()
-      const pull = await fixture.firstPull()
-      pull.success({ statusCode: 200, data: { type: 'payload-published' } })
-      const timeout = vi.mocked(fixture.context.setTimeout).mock.calls.findLast(([, delay]) => delay === 30_000)?.[0]
-      expect(timeout).toBeDefined()
-      timeout!()
-      await applying
-
-      expect(fixture.context.console.error).toHaveBeenCalledWith('[weapp-vite] stateful HMR patch failed: HMR payload execution timed out')
-      expect(fixture.context.console.debug).toHaveBeenCalledWith('[weapp-vite] stateful HMR patch stack', expect.stringContaining('HMR payload execution timed out'))
-      expect(fixture.requests.at(-1)!.data.action).toBe('rebuild')
     }
     finally { fixture.client.stop() }
   })

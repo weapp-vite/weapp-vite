@@ -1248,14 +1248,16 @@ describe('stateful snapshot output transactions', () => {
     expect(session.runtime.fallback).toBeUndefined()
   })
 
-  it('publishes single-use AppService modules and keeps the acknowledged generation prepared for late pulls', async () => {
+  it('republishes update.js atomically and keeps the acknowledged generation prepared for late pulls', async () => {
     const session = await start()
     const order: string[] = []
     harness.writeOutput.mockClear().mockImplementation(async () => {
       order.push('write')
     })
-    harness.republishOutputAsset.mockImplementation(async () => {
-      throw new Error('Single-use HMR modules must not republish the cached update.js module')
+    harness.republishOutputAsset.mockImplementation(async (filename) => {
+      expect(filename).toBe(path.join(root, 'dist', '__weapp_vite_hmr', 'update.js'))
+      order.push('republish')
+      return true
     })
 
     const request = publicationClient(session)
@@ -1269,21 +1271,18 @@ describe('stateful snapshot output transactions', () => {
     session.sourceChange(file)
     expect(emitUpdate([file], { type: 'Patch', generation: 7, code: 'void 0', filename: 'notification-7.js', changedIds: [file] })).toBe(true)
     await vi.advanceTimersByTimeAsync(50)
-    const batch = await request('poll')
-    expect(batch).toMatchObject({ status: 200, value: { type: 'batch-published', modulePath: expect.stringMatching(/^\.\/notification-[a-f0-9]+\.js$/u) } })
-    expect(writtenAssets().at(-1)).toMatchObject({ fileName: expect.stringMatching(/^__weapp_vite_hmr\/notification-[a-f0-9]+\.js$/u), source: expect.stringContaining('receiveBatch') })
-    expect(order).toEqual(['write'])
+    expect(await request('poll')).toMatchObject({ status: 200, value: { type: 'batch-published' } })
+    expect(order).toEqual(['write', 'republish'])
     expect(await request('ack', 1)).toMatchObject({ status: 200, value: { type: 'acknowledged', version: 1 } })
     await session.whenSettled()
     expect(dispose).not.toHaveBeenCalled()
 
     const query = 's=1&g=7&n=late'
     harness.renderPatch.mockResolvedValueOnce({ type: 'Patch', code: 'original()', filename: 'late.js' })
-    const payload = await request('pull', 1, query)
-    expect(payload).toMatchObject({ status: 200, value: { type: 'payload-published', modulePath: expect.stringMatching(/^\.\/payload-[a-f0-9]+\.js$/u) } })
+    expect(await request('pull', 1, query)).toMatchObject({ status: 200, value: { type: 'payload-published' } })
     expect(harness.renderPatch).toHaveBeenCalledExactlyOnceWith(query, 7)
-    expect(writtenAssets().at(-1)).toMatchObject({ fileName: expect.stringMatching(/^__weapp_vite_hmr\/payload-[a-f0-9]+\.js$/u), source: expect.stringContaining('prepared()') })
-    expect(order).toEqual(['write', 'write'])
+    expect(writtenAssets().at(-1)?.source).toContain('prepared()')
+    expect(order).toEqual(['write', 'republish', 'write', 'republish'])
     expect(await request('payload-executed', 1, query)).toMatchObject({ status: 200, value: { type: 'acknowledged' } })
     expect(await request('release', 1, query)).toMatchObject({ status: 200, value: { type: 'acknowledged' } })
     await session.close()
