@@ -15,14 +15,41 @@ export function mayContainJsonMacro(content: string) {
   return JSON_MACRO_HINT_RE.test(content)
 }
 
-export function parseScriptSetupAst(content: string, filename: string): BabelFile {
+function parseModule(content: string) {
+  return babelParse(content, BABEL_TS_MODULE_PARSER_OPTIONS) as BabelFile
+}
+
+export function parseScriptSetupAst(content: string, filename: string, parse = parseModule): BabelFile {
   try {
-    return babelParse(content, BABEL_TS_MODULE_PARSER_OPTIONS) as BabelFile
+    return parse(content)
   }
   catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     throw new Error(`解析 ${filename} 中的 <script setup> 失败：${message}`)
   }
+}
+
+/** 静态宏只需节点，仍检查整棵树中的嵌套宏。动态求值才构建作用域。 */
+export function collectMacroCalls(ast: BabelFile, filename: string) {
+  const macroNames = new Set<string>()
+  const calls: t.CallExpression[] = []
+  const top = new Set<t.Expression>()
+  for (const statement of ast.program.body) {
+    if (statement.type === 'ExpressionStatement') {
+      top.add(statement.expression)
+    }
+  }
+  t.traverseFast(ast, (node) => {
+    if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier' || !JSON_MACROS.has(node.callee.name)) {
+      return
+    }
+    if (!top.has(node)) {
+      throw new Error(`${node.callee.name}() 必须在 <script setup> 顶层语句中使用（${filename}）。`)
+    }
+    macroNames.add(node.callee.name)
+    calls.push(node)
+  })
+  return { macroNames, calls }
 }
 
 export function collectMacroCallPaths(ast: BabelFile, filename: string) {

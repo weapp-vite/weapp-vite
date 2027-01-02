@@ -6,11 +6,8 @@ import { isWevuPageFeatureModuleId, WE_VU_PAGE_HOOK_TO_FEATURE } from '../../../
 import { getImportedSpecifierName, isOxcFunctionLike } from './shared'
 
 function resolveOxcParseFilename(id: string) {
-  const extension = path.extname(id)
-  if (extension) {
-    return id
-  }
-  return `${id}.js`
+  const filename = id.split(/[?#]/, 1)[0]!
+  return /^\.[cm]?[jt]sx?$/i.test(path.extname(filename)) ? filename : `${filename}.tsx`
 }
 
 export function createModuleAnalysisWithOxc(id: string, code: string): ModuleAnalysis {

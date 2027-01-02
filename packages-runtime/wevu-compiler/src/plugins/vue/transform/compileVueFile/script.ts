@@ -13,7 +13,7 @@ import * as t from '@weapp-vite/ast/babelTypes'
 import { compileScript } from 'vue/compiler-sfc'
 import { WE_VU_PAGE_HOOK_TO_FEATURE } from '../../../../constants'
 import { createWevuRuntimeCapabilityMetadata, createWevuRuntimeCapabilityMetadataFromBindingManifest, mergeWevuRuntimeCapabilityMetadata } from '../../../../runtimeCapabilities'
-import { parseJsLike, traverse } from '../../../../utils/babel'
+import { parseJsLike } from '../../../../utils/babel'
 import { composeSourceMaps } from '../../../../utils/sourcemap'
 import { createJsxDiagnostics, reportJsxDiagnostics } from '../../../jsx/compileJsx/diagnostics'
 import { injectDynamicIslandRuntime, stripRenderOptionFromScript } from '../../../jsx/compileJsx/script'
@@ -22,7 +22,7 @@ import { getMiniProgramTemplatePlatform } from '../../compiler/template'
 import { usesNativeDeclarationContext } from '../../compiler/template/nativeDeclaration'
 import { stripJsonMacroCallsFromCode } from '../jsonMacros'
 import { generateScopedId } from '../scopedId'
-import { transformScript } from '../script'
+import { transformParsedScript } from '../transformScript'
 import { remapJsxBindingManifestLocations } from './bindingManifestLocations'
 import { hasDefaultExport } from './defaultExport'
 import { attachNativeDom, isNativeDomCompilation } from './nativeDom'
@@ -61,6 +61,7 @@ export interface ScriptPhaseResult {
 }
 
 export interface PrecomputedScriptPhaseInfo {
+  compiledScriptAst?: ReturnType<typeof parseJsLike>
   propsAliases?: Record<string, string>
   propsDerivedKeys?: string[]
   cssModules?: Record<string, Record<string, string>>
@@ -142,68 +143,63 @@ function collectScriptSetupReturnInfo(getScriptAst: () => ReturnType<typeof pars
 
   try {
     const ast = getScriptAst()
-    traverse(ast, {
-      VariableDeclarator(path) {
-        const init = path.node.init
-        if (t.isIdentifier(path.node.id) && t.isIdentifier(init) && propsObjectAliases.has(init.name)) {
-          propsObjectAliases.add(path.node.id.name)
-          return
+    t.traverseFast(ast, (node) => {
+      if (node.type !== 'VariableDeclarator') {
+        return
+      }
+      if (t.isIdentifier(node.id, { name: '__returned__' }) && t.isObjectExpression(node.init)) {
+        for (const prop of node.init.properties) {
+          if (!t.isObjectProperty(prop) || prop.computed) {
+            continue
+          }
+          if (t.isIdentifier(prop.key)) {
+            keys.add(prop.key.name)
+          }
+          else if (t.isStringLiteral(prop.key)) {
+            keys.add(prop.key.value)
+          }
         }
-        if (
-          t.isIdentifier(path.node.id)
-          && t.isCallExpression(init)
-          && t.isIdentifier(init.callee, { name: 'toRefs' })
-          && init.arguments.length === 1
-          && t.isIdentifier(init.arguments[0])
-          && propsObjectAliases.has(init.arguments[0].name)
-        ) {
-          propsRefsAliases.add(path.node.id.name)
-          return
-        }
-        if (!t.isObjectPattern(path.node.id)) {
-          return
-        }
-        if (t.isIdentifier(init) && propsObjectAliases.has(init.name)) {
-          addObjectPatternKeys(path.node.id)
-          return
-        }
-        if (
-          t.isIdentifier(init)
-          && propsRefsAliases.has(init.name)
-        ) {
-          addObjectPatternKeys(path.node.id)
-          return
-        }
-        if (
-          t.isCallExpression(init)
-          && t.isIdentifier(init.callee, { name: 'toRefs' })
-          && init.arguments.length === 1
-          && t.isIdentifier(init.arguments[0])
-          && propsObjectAliases.has(init.arguments[0].name)
-        ) {
-          addObjectPatternKeys(path.node.id)
-        }
-      },
-      ObjectProperty(path) {
-        const objectPath = path.parentPath
-        if (
-          !objectPath.isObjectExpression()
-          || !objectPath.parentPath.isVariableDeclarator()
-          || !t.isIdentifier(objectPath.parentPath.node.id, { name: '__returned__' })
-        ) {
-          return
-        }
-        const prop = path.node
-        if (prop.computed) {
-          return
-        }
-        if (t.isIdentifier(prop.key)) {
-          keys.add(prop.key.name)
-        }
-        else if (t.isStringLiteral(prop.key)) {
-          keys.add(prop.key.value)
-        }
-      },
+      }
+
+      const init = node.init
+      if (t.isIdentifier(node.id) && t.isIdentifier(init) && propsObjectAliases.has(init.name)) {
+        propsObjectAliases.add(node.id.name)
+        return
+      }
+      if (
+        t.isIdentifier(node.id)
+        && t.isCallExpression(init)
+        && t.isIdentifier(init.callee, { name: 'toRefs' })
+        && init.arguments.length === 1
+        && t.isIdentifier(init.arguments[0])
+        && propsObjectAliases.has(init.arguments[0].name)
+      ) {
+        propsRefsAliases.add(node.id.name)
+        return
+      }
+      if (!t.isObjectPattern(node.id)) {
+        return
+      }
+      if (t.isIdentifier(init) && propsObjectAliases.has(init.name)) {
+        addObjectPatternKeys(node.id)
+        return
+      }
+      if (
+        t.isIdentifier(init)
+        && propsRefsAliases.has(init.name)
+      ) {
+        addObjectPatternKeys(node.id)
+        return
+      }
+      if (
+        t.isCallExpression(init)
+        && t.isIdentifier(init.callee, { name: 'toRefs' })
+        && init.arguments.length === 1
+        && t.isIdentifier(init.arguments[0])
+        && propsObjectAliases.has(init.arguments[0].name)
+      ) {
+        addObjectPatternKeys(node.id)
+      }
     })
   }
   catch {
@@ -286,6 +282,7 @@ export async function compileScriptPhase(
     && TYPE_ONLY_DEFINE_PROPS_RE.test(descriptor.scriptSetup.content),
   )
 
+  let compiledAst = precomputedScriptPhaseInfo?.compiledScriptAst
   let scriptCode: string | undefined
   let scriptMap: EncodedSourceMapLike | null = null
   let propsAliases = options?.template?.propsAliases
@@ -328,7 +325,10 @@ export async function compileScriptPhase(
     const defaultExportAnalysis = scriptCode === descriptorForCompile.script?.content
       ? nativeScriptAnalysis?.script
       : undefined
-    if (!isAppFile && !descriptor.scriptSetup && !hasDefaultExport(scriptCode, defaultExportAnalysis)) {
+    const getOriginalAst = scriptCode === precompiledScript?.content
+      ? () => compiledAst ??= parseJsLike(precompiledScript.content)
+      : undefined
+    if (!isAppFile && !descriptor.scriptSetup && !hasDefaultExport(scriptCode, defaultExportAnalysis, getOriginalAst)) {
       scriptCode += '\nexport default {}'
     }
   }
@@ -369,6 +369,7 @@ export async function compileScriptPhase(
           scriptCode,
           filename,
           reportJsxWarnings ? jsxTemplate.warnings : undefined,
+          jsxTemplate.scriptAst,
         ),
         jsxTemplate.dynamicIslands,
       )
@@ -398,7 +399,7 @@ export async function compileScriptPhase(
       templateRuntimeCapabilities,
       nativeSlotContext ? createWevuRuntimeCapabilityMetadata(['scopedSlots']) : undefined,
     )
-    const transformed = withCompilerPhase('transformScript', () => transformScript(jsxTransformed.code, {
+    const transformed = withCompilerPhase('transformScript', () => transformParsedScript(jsxTransformed.code, {
       isTypeScript: descriptor.script?.lang === 'ts'
         || descriptor.script?.lang === 'tsx'
         || descriptor.scriptSetup?.lang === 'ts'
@@ -439,7 +440,7 @@ export async function compileScriptPhase(
           templateCompiled?.hasSlotOutlet
           || (templateCompiled?.componentGenerics && Object.keys(templateCompiled.componentGenerics).length > 0),
         ),
-    }))
+    }, jsxTransformed.code === precompiledScript?.content ? compiledAst : undefined))
     const nativeResult = nativeDom
       ? attachNativeDom({
           script: transformed.code,

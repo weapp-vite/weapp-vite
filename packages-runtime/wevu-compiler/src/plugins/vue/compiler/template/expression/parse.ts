@@ -49,7 +49,16 @@ function stripPatternTypes(node: any) {
 }
 
 function stripTypeScriptExpression(ast: BabelFile) {
+  let needsStrip = false
+  t.traverseFast(ast, (node) => {
+    needsStrip ||= node.type === 'TSAsExpression' || node.type === 'TSNonNullExpression'
+      || node.type === 'TSTypeAssertion' || t.isFunction(node)
+  })
+  if (!needsStrip) {
+    return ast
+  }
   traverse(ast, {
+    noScope: true,
     TSAsExpression(path: any) {
       path.replaceWith(path.node.expression)
     },

@@ -76,6 +76,7 @@ function rewriteSetupRenderClosure(node: ObjectExpression) {
     const captures = new Set<string>()
     const file = t.file(t.program([t.expressionStatement(t.cloneNode(jsx, true) as t.Expression)]))
     traverse(file, {
+      noScope: true,
       ReferencedIdentifier(path) {
         if (localNames.has(path.node.name)) {
           captures.add(path.node.name)
@@ -94,10 +95,11 @@ export function stripRenderOptionFromScript(
   source: string,
   filename: string,
   warnings?: string[],
+  templateAst?: t.File,
 ) {
   let ast: t.File
   try {
-    ast = babelParse(source, BABEL_TS_MODULE_PARSER_OPTIONS) as t.File
+    ast = templateAst ?? babelParse(source, BABEL_TS_MODULE_PARSER_OPTIONS) as t.File
   }
   catch {
     return source
@@ -110,6 +112,7 @@ export function stripRenderOptionFromScript(
   let removedJsonMacroImport = false
 
   traverse(ast, {
+    noScope: true,
     ImportDeclaration(path) {
       const importSource = path.node.source.value
 

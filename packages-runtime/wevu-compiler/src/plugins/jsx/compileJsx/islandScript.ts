@@ -71,6 +71,7 @@ export function injectDynamicIslandRuntime(source: string, islands: JsxDynamicIs
   let injected = false
 
   traverse(ast, {
+    noScope: true,
     ImportDeclaration(path) {
       if (path.node.source.value !== 'wevu' && path.node.source.value !== 'vue') {
         return

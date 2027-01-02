@@ -429,6 +429,9 @@ export function collectTargetOptionsObjectsFromCode(
     }
 
     const module = createModuleAnalysisFromCode(moduleId, code, options)
+    if (module.engine === 'babel') {
+      return collectTargetOptionsObjectsWithModule(module.ast as t.File, module)
+    }
     const mayCallWevuFactory = [...module.importedBindings.values()].some(binding => (
       isWevuRuntimeModuleId(binding.source)
       && (

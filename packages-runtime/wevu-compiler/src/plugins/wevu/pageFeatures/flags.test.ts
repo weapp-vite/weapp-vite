@@ -59,6 +59,17 @@ wevu.onPageScroll(() => ({}))
     expect(enabled.has('enableOnPageScroll')).toBe(true)
   })
 
+  it('collects hooks inside typed setup functions without losing TypeScript imports', () => {
+    const source = `
+      import { onPageScroll as watchScroll, useAsyncPullDownRefresh } from 'wevu'
+      const logs: string[] = []
+      watchScroll((event: any) => logs.push(event.scrollTop))
+      useAsyncPullDownRefresh(async () => {})
+    `
+    expect([...collectWevuPageFeatureFlagsFromCode(source, { astEngine: 'oxc' })])
+      .toEqual(['enableOnPageScroll', 'enableOnPullDownRefresh'])
+  })
+
   it('fast rejects unrelated source before babel parsing', () => {
     const parseSpy = vi.spyOn(babelUtils, 'parseJsLike')
     const enabled = collectWevuPageFeatureFlagsFromCode(`

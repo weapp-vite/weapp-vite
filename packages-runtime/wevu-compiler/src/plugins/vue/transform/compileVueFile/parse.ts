@@ -10,7 +10,7 @@ import * as t from '@weapp-vite/ast/babelTypes'
 import MagicString from 'magic-string'
 import { WE_VU_PAGE_HOOK_TO_FEATURE, WE_VU_RUNTIME_MODULE_IDS } from '../../../../constants'
 import { mayContainPageDeclaration, mayContainPageMeta, prepareSfcScriptCompile } from '../../../../pageDeclaration'
-import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse, traverse } from '../../../../utils/babel'
+import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse } from '../../../../utils/babel'
 import { composeSourceMapForSource, composeSourceMaps } from '../../../../utils/sourcemap'
 import { normalizeLineEndings } from '../../../../utils/text'
 import { createSfcParseError, readAndParseSfc, resolveSfcBlockSrc } from '../../../utils/vueSfc'
@@ -158,36 +158,31 @@ function hashDefineOptionsSources(sources: string[]) {
     .slice(0, 12)
 }
 
-function extractDefineOptionsHash(content: string, analysis?: NativeCompilerScriptAnalysis) {
+function extractDefineOptionsHash(
+  content: string,
+  parse: (source: string) => BabelFile,
+  analysis?: NativeCompilerScriptAnalysis,
+) {
   if (analysis) {
     const sources = analysis.defineOptionsStatements.map(({ start, end }) => content.slice(start, end))
     return hashDefineOptionsSources(sources)
   }
   let ast: BabelFile
   try {
-    ast = babelParse(content, BABEL_TS_MODULE_PARSER_OPTIONS)
+    ast = parse(content)
   }
   catch {
     return undefined
   }
 
   const macroSources: string[] = []
-  traverse(ast, {
-    CallExpression(path) {
-      const callee = path.node.callee
-      if (!t.isIdentifier(callee, { name: 'defineOptions' })) {
-        return
-      }
-      const isTopLevelStatement = path.parentPath?.isExpressionStatement() && path.parentPath.parentPath?.isProgram()
-      if (!isTopLevelStatement) {
-        return
-      }
-      const statement = path.parentPath?.node
-      if (statement && typeof statement.start === 'number' && typeof statement.end === 'number') {
-        macroSources.push(content.slice(statement.start, statement.end))
-      }
-    },
-  })
+  for (const statement of ast.program.body) {
+    if (t.isExpressionStatement(statement) && t.isCallExpression(statement.expression)
+      && t.isIdentifier(statement.expression.callee, { name: 'defineOptions' })
+      && typeof statement.start === 'number' && typeof statement.end === 'number') {
+      macroSources.push(content.slice(statement.start, statement.end))
+    }
+  }
 
   return hashDefineOptionsSources(macroSources)
 }
@@ -384,6 +379,14 @@ export async function parseVueFile(
   const mergeJson = createJsonMerger(options?.json?.mergeStrategy, { filename, kind: jsonKind, routeConfig, pageMeta })
 
   const scriptSetup = resolvedDescriptor.scriptSetup
+  // 本次编译只共享原始 setup。宏剥离后须按新偏移重新解析，哈希始终读取原文。
+  let originalSetupAst: BabelFile | undefined
+  const parseSetup = (content: string) => {
+    if (content !== scriptSetup?.content) {
+      return babelParse(content, BABEL_TS_MODULE_PARSER_OPTIONS)
+    }
+    return originalSetupAst ??= babelParse(content, BABEL_TS_MODULE_PARSER_OPTIONS)
+  }
   // 关闭输出 source map 时，仅在致命重解析错误分支读取宏变换的延迟 map。
   if (scriptSetup?.content) {
     const scriptSetupForMap = usesExternalScriptCompileSource
@@ -405,6 +408,7 @@ export async function parseVueFile(
               offset: scriptSetupForMap.loc.start.offset,
             }
           : undefined,
+        parseSetup,
       )
       if (extracted.stripped !== scriptSetup.content) {
         if (options?.sourceMap === false) {
@@ -478,6 +482,7 @@ export async function parseVueFile(
             offset: compileScriptSetup.loc.start.offset,
           }
         : undefined,
+      parseSetup,
     )
     if (inlined.code !== compileScriptSetup.content) {
       if (options?.sourceMap === false) {
@@ -537,7 +542,7 @@ export async function parseVueFile(
     ? analyzeNativeScriptBlocks(descriptorForCompile, filename, defineOptionsSource, options?.isPage === true)
     : undefined
   const defineOptionsHash = defineOptionsSource
-    ? extractDefineOptionsHash(defineOptionsSource.content, nativeAnalysis?.defineOptions)
+    ? extractDefineOptionsHash(defineOptionsSource.content, parseSetup, nativeAnalysis?.defineOptions)
     : undefined
 
   return {

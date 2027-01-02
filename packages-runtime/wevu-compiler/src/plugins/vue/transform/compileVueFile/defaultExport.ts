@@ -1,5 +1,6 @@
 import type { NativeCompilerScriptAnalysis } from '@weapp-vite/ast'
-import { parseJsLike, traverse } from '../../../../utils/babel'
+import { traverseFast } from '@weapp-vite/ast/babelTypes'
+import { parseJsLike } from '../../../../utils/babel'
 
 const EXPORT_DEFAULT_RE = /\bexport\s+default\b/
 
@@ -9,7 +10,7 @@ export function mayHaveDefaultExport(scriptCode: string) {
 }
 
 /** 复用已经校验的 native 事实；旧 binding 或失败项保持原有 Babel 路径。 */
-export function hasDefaultExport(scriptCode: string, nativeAnalysis?: Pick<NativeCompilerScriptAnalysis, 'hasDefaultExport'>) {
+export function hasDefaultExport(scriptCode: string, nativeAnalysis?: Pick<NativeCompilerScriptAnalysis, 'hasDefaultExport'>, getAst?: () => ReturnType<typeof parseJsLike>) {
   if (!mayHaveDefaultExport(scriptCode)) {
     return false
   }
@@ -17,13 +18,10 @@ export function hasDefaultExport(scriptCode: string, nativeAnalysis?: Pick<Nativ
     return nativeAnalysis.hasDefaultExport
   }
   try {
-    const ast = parseJsLike(scriptCode)
+    const ast = getAst?.() ?? parseJsLike(scriptCode)
     let found = false
-    traverse(ast, {
-      ExportDefaultDeclaration(path) {
-        found = true
-        path.stop()
-      },
+    traverseFast(ast, (node) => {
+      found ||= node.type === 'ExportDefaultDeclaration'
     })
     return found
   }

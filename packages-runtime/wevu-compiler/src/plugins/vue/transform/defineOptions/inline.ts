@@ -1,12 +1,14 @@
 import type { EncodedSourceMapLike } from '../../../../utils/sourcemap'
 import vm from 'node:vm'
 import * as t from '@weapp-vite/ast/babelTypes'
+import { LRUCache } from 'lru-cache'
 import MagicString from 'magic-string'
 import path from 'pathe'
 import { bundleRequire } from 'rolldown-require'
-import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse, traverse } from '../../../../utils/babel'
+import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse } from '../../../../utils/babel'
 import * as fs from '../../../../utils/fs'
 import { collectKeptStatementPaths } from '../jsonMacros/analyze'
+import { findProgramPath } from '../jsonMacros/parse'
 import { withTempDirLock } from '../tempDirLock'
 import { rewriteRelativeImportSource } from '../tempImportRewrite'
 import { resolveWevuConfigTempDir } from '../wevuTempDir'
@@ -17,11 +19,24 @@ import {
 } from './serialize'
 import { resolveStaticDefineOptionsValues } from './static'
 
-interface DefineOptionsStatement {
-  statementPath: any
-  callPath: any
-  argPath: any
+interface DefineOptionsSourceMap {
+  source: string
+  sourceFile: string
+  offset: number
 }
+
+interface StaticEdit {
+  start: number
+  end: number
+  literal: string
+}
+
+// 只缓存字面量的替换范围和文本。不同 SFC 的偏移、文件名和映射按当前调用重建。
+const staticEdits = new LRUCache<string, StaticEdit[]>({
+  max: 64,
+  maxSize: 512 * 1024,
+  sizeCalculation: (edits, source) => source.length + edits.reduce((size, edit) => size + edit.literal.length, 0),
+})
 
 interface EvaluateDefineOptionsResult {
   values: unknown[]
@@ -29,40 +44,26 @@ interface EvaluateDefineOptionsResult {
   scopeValues: Record<string, unknown>
 }
 
-function collectDefineOptionsStatements(content: string, filename: string) {
-  const ast = babelParse(content, BABEL_TS_MODULE_PARSER_OPTIONS)
-  const statements: DefineOptionsStatement[] = []
-
-  traverse(ast, {
-    CallExpression(path) {
-      const callee = path.node.callee
-      if (!t.isIdentifier(callee, { name: 'defineOptions' })) {
-        return
-      }
-      const isTopLevelStatement = path.parentPath?.isExpressionStatement() && path.parentPath.parentPath?.isProgram()
-      if (!isTopLevelStatement) {
-        return
-      }
-      if (path.node.arguments.length !== 1) {
-        throw new Error(`defineOptions() 在 ${filename} 中必须且只能传 1 个参数。`)
-      }
-      statements.push({
-        statementPath: path.parentPath,
-        callPath: path,
-        argPath: path.get('arguments.0'),
-      })
-    },
-  })
-
-  return { statements }
+function collectDefineOptionsStatements(ast: t.File, filename: string) {
+  const args: t.Node[] = []
+  for (const statement of ast.program.body) {
+    if (!t.isExpressionStatement(statement) || !t.isCallExpression(statement.expression)
+      || !t.isIdentifier(statement.expression.callee, { name: 'defineOptions' })) {
+      continue
+    }
+    if (statement.expression.arguments.length !== 1) {
+      throw new Error(`defineOptions() 在 ${filename} 中必须且只能传 1 个参数。`)
+    }
+    args.push(statement.expression.arguments[0]!)
+  }
+  return args
 }
 
 function evaluateStaticExpression(source: string) {
   return vm.runInNewContext(`(${source})`, {})
 }
 
-function collectStaticTopLevelScopeValues(content: string) {
-  const ast = babelParse(content, BABEL_TS_MODULE_PARSER_OPTIONS)
+function collectStaticTopLevelScopeValues(content: string, ast: t.File) {
   const scopeValues: Record<string, unknown> = {}
 
   for (const statement of ast.program.body) {
@@ -134,16 +135,16 @@ async function evaluateDefineOptionsValues(params: {
   content: string
   filename: string
   lang?: string
-  statements: DefineOptionsStatement[]
+  ast: t.File
 }): Promise<EvaluateDefineOptionsResult> {
-  const { content, filename, lang, statements } = params
+  const { content, filename, lang, ast } = params
   const ms = new MagicString(content)
   const dir = path.dirname(filename)
   const tempRoot = resolveWevuConfigTempDir(dir)
   const basename = path.basename(filename, path.extname(filename))
   const unique = `${Date.now()}-${Math.random().toString(16).slice(2)}`
   const tempDir = path.join(tempRoot, `${basename}.define-options.${unique}`)
-  const programPath = statements[0]?.statementPath.parentPath
+  const programPath = findProgramPath(ast)
   if (!programPath) {
     return {
       values: [],
@@ -152,7 +153,9 @@ async function evaluateDefineOptionsValues(params: {
     }
   }
   const bodyPaths = programPath?.get('body') ?? []
-  const macroStatementPaths = statements.map(item => item.statementPath)
+  const macroStatementPaths = bodyPaths.filter(({ node }: { node: t.Statement }) =>
+    t.isExpressionStatement(node) && t.isCallExpression(node.expression)
+    && t.isIdentifier(node.expression.callee, { name: 'defineOptions' }))
 
   const { keptStatementPaths } = collectKeptStatementPaths(programPath, macroStatementPaths)
   const keptBindingNames = collectKeptBindingNames(keptStatementPaths)
@@ -255,77 +258,17 @@ async function resolveDefineOptionsValue(raw: unknown) {
   return next
 }
 
-/**
- * 将 defineOptions 的参数内联为静态字面量，允许参数引用局部变量或导入值。
- */
-export async function inlineScriptSetupDefineOptionsArgs(
+function applyDefineOptionsEdits(
   content: string,
-  filename: string,
-  lang?: string,
-  sourceMap?: {
-    source: string
-    sourceFile: string
-    offset: number
-  },
-): Promise<{
-  code: string
-  dependencies: string[]
-  map?: EncodedSourceMapLike
-}> {
-  const { statements } = collectDefineOptionsStatements(content, filename)
-  if (!statements.length) {
-    return {
-      code: content,
-      dependencies: [],
-    }
-  }
-
-  let values: unknown[] = []
-  let dependencies: string[] = []
-  let scopeValues: Record<string, unknown> = {}
-  const staticValues = resolveStaticDefineOptionsValues(statements)
-  if (staticValues) {
-    values = staticValues
-  }
-  else {
-    scopeValues = collectStaticTopLevelScopeValues(content)
-    try {
-      const evaluated = await evaluateDefineOptionsValues({
-        content,
-        filename,
-        lang,
-        statements,
-      })
-      values = evaluated.values
-      dependencies = evaluated.dependencies
-      scopeValues = {
-        ...scopeValues,
-        ...evaluated.scopeValues,
-      }
-    }
-    catch (error) {
-      if (shouldFallbackToRawDefineOptions(error)) {
-        return {
-          code: content,
-          dependencies: [],
-        }
-      }
-      throw error
-    }
-  }
-
+  edits: StaticEdit[],
+  sourceMap: DefineOptionsSourceMap | undefined,
+  dependencies: string[] = [],
+) {
   const ms = sourceMap
     ? new MagicString(sourceMap.source, { offset: sourceMap.offset })
     : new MagicString(content)
-  for (let index = 0; index < statements.length; index += 1) {
-    const statement = statements[index]
-    const argNode = statement.argPath?.node
-    if (!argNode || typeof argNode.start !== 'number' || typeof argNode.end !== 'number') {
-      continue
-    }
-    const value = await resolveDefineOptionsValue(values[index])
-    const literal = serializeStaticValueToExpression(value, new WeakSet<object>(), scopeValues)
-    ms.overwrite(argNode.start, argNode.end, literal)
+  for (const edit of edits) {
+    ms.overwrite(edit.start, edit.end, edit.literal)
   }
 
   const code = sourceMap ? ms.slice(0, content.length) : ms.toString()
@@ -345,4 +288,82 @@ export async function inlineScriptSetupDefineOptionsArgs(
       }) as EncodedSourceMapLike
     },
   }
+}
+
+/**
+ * 将 defineOptions 的参数内联为静态字面量，允许参数引用局部变量或导入值。
+ */
+export async function inlineScriptSetupDefineOptionsArgs(
+  content: string,
+  filename: string,
+  lang?: string,
+  sourceMap?: DefineOptionsSourceMap,
+  parse?: (source: string) => t.File,
+): Promise<{
+  code: string
+  dependencies: string[]
+  map?: EncodedSourceMapLike
+}> {
+  const cached = staticEdits.get(content)
+  if (cached) {
+    return applyDefineOptionsEdits(content, cached, sourceMap)
+  }
+  const ast = parse ? parse(content) : babelParse(content, BABEL_TS_MODULE_PARSER_OPTIONS)
+  const args = collectDefineOptionsStatements(ast, filename)
+  if (!args.length) {
+    return {
+      code: content,
+      dependencies: [],
+    }
+  }
+
+  let values: unknown[] = []
+  let dependencies: string[] = []
+  let scopeValues: Record<string, unknown> = {}
+  const staticValues = resolveStaticDefineOptionsValues(args)
+  if (staticValues) {
+    values = staticValues
+  }
+  else {
+    scopeValues = collectStaticTopLevelScopeValues(content, ast)
+    try {
+      const evaluated = await evaluateDefineOptionsValues({
+        content,
+        filename,
+        lang,
+        ast,
+      })
+      values = evaluated.values
+      dependencies = evaluated.dependencies
+      scopeValues = {
+        ...scopeValues,
+        ...evaluated.scopeValues,
+      }
+    }
+    catch (error) {
+      if (shouldFallbackToRawDefineOptions(error)) {
+        return {
+          code: content,
+          dependencies: [],
+        }
+      }
+      throw error
+    }
+  }
+
+  const edits: StaticEdit[] = []
+  for (let index = 0; index < args.length; index += 1) {
+    const argNode = args[index]
+    if (!argNode || typeof argNode.start !== 'number' || typeof argNode.end !== 'number') {
+      continue
+    }
+    const value = await resolveDefineOptionsValue(values[index])
+    const literal = serializeStaticValueToExpression(value, new WeakSet<object>(), scopeValues)
+    edits.push({ start: argNode.start, end: argNode.end, literal })
+  }
+
+  if (staticValues && edits.length) {
+    staticEdits.set(content, edits)
+  }
+  return applyDefineOptionsEdits(content, edits, sourceMap, dependencies)
 }

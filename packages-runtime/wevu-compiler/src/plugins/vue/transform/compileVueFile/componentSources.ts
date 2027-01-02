@@ -3,6 +3,7 @@ import type { File as BabelFile, ObjectExpression } from '@weapp-vite/ast/babelT
 import type { SFCDescriptor } from 'vue/compiler-sfc'
 import type { AutoImportTagsOptions, AutoUsingComponentsOptions, CompileVueFileOptions, ResolvedUsingComponentPath, VueSfcStaticComponentMeta } from './types'
 import { removeExtensionDeep } from '@weapp-core/shared'
+import { analyzeScriptSetupImportsFromCode } from '@weapp-vite/ast'
 import * as t from '@weapp-vite/ast/babelTypes'
 import path from 'pathe'
 import { isWevuRuntimeModuleId, WE_VU_RUNTIME_APIS } from '../../../../constants'
@@ -123,38 +124,39 @@ function extractStaticComponentMeta(scriptSetupContent: string): VueSfcStaticCom
 
   let componentName: string | undefined
   let isMiniProgramComponent = false
-  traverse(ast, {
-    CallExpression(path) {
-      const callee = path.node.callee
-      const arg = path.node.arguments[0]
-      if (!t.isObjectExpression(arg)) {
-        return
-      }
+  t.traverseFast(ast, (node) => {
+    if (node.type !== 'CallExpression') {
+      return
+    }
+    const callee = node.callee
+    const arg = node.arguments[0]
+    if (!t.isObjectExpression(arg)) {
+      return
+    }
 
-      if (t.isIdentifier(callee, { name: 'defineOptions' })) {
-        componentName ??= extractStringPropertyFromObject(arg, 'name')
-        return
-      }
+    if (t.isIdentifier(callee, { name: 'defineOptions' })) {
+      componentName ??= extractStringPropertyFromObject(arg, 'name')
+      return
+    }
 
-      if (!t.isIdentifier(callee, { name: 'defineComponentJson' })) {
+    if (!t.isIdentifier(callee, { name: 'defineComponentJson' })) {
+      return
+    }
+    for (const property of arg.properties) {
+      if (!t.isObjectProperty(property)) {
+        continue
+      }
+      const key = property.key
+      const matched = t.isIdentifier(key)
+        ? key.name === 'component'
+        : t.isStringLiteral(key)
+          ? key.value === 'component'
+          : false
+      if (matched && t.isBooleanLiteral(property.value) && property.value.value) {
+        isMiniProgramComponent = true
         return
       }
-      for (const property of arg.properties) {
-        if (!t.isObjectProperty(property)) {
-          continue
-        }
-        const key = property.key
-        const matched = t.isIdentifier(key)
-          ? key.name === 'component'
-          : t.isStringLiteral(key)
-            ? key.value === 'component'
-            : false
-        if (matched && t.isBooleanLiteral(property.value) && property.value.value) {
-          isMiniProgramComponent = true
-          return
-        }
-      }
-    },
+    }
   })
   return {
     componentName,
@@ -380,11 +382,22 @@ async function collectScriptSetupUsingComponents(options: {
       }
     }
 
+    const content = descriptorForCompile.scriptSetup!.content
+    // 嵌套 TS 模块的导入覆盖顺序依赖旧遍历。保留失败诊断和原始作用域语义。
+    const setup = !nativeScriptAnalysis && compileOptions?.astEngine === 'oxc'
+      && !/\b(?:module|namespace)\b/.test(content) && !content.includes('\\')
+      ? analyzeScriptSetupImportsFromCode(content, templateComponentNames, { astEngine: 'oxc' })
+      : undefined
     if (nativeScriptAnalysis) {
       nativeScriptAnalysis.imports.forEach(addImport)
     }
+    else if (setup?.status === 'complete') {
+      for (const item of setup.imports) {
+        pending.push({ ...item, templateTags: [...(templateTagsByComponentName?.get(item.localName) ?? [item.localName])] })
+      }
+    }
     else {
-      const setupAst: BabelFile = babelParse(descriptorForCompile.scriptSetup!.content, BABEL_TS_MODULE_PARSER_OPTIONS)
+      const setupAst: BabelFile = babelParse(content, BABEL_TS_MODULE_PARSER_OPTIONS)
       for (const statement of componentImportStatements(setupAst)) {
         if (!t.isImportDeclaration(statement) || statement.importKind === 'type' || !t.isStringLiteral(statement.source)) {
           continue

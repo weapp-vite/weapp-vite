@@ -42,7 +42,12 @@ export function createModuleAnalysisFromCode(
       analysis = createEmptyModuleAnalysis(id, 'oxc')
     }
     else {
-      analysis = createModuleAnalysisWithOxc(id, code)
+      try {
+        analysis = createModuleAnalysisWithOxc(id, code)
+      }
+      catch {
+        return createModuleAnalysis(id, parseModuleAnalysisAst(id, code))
+      }
     }
   }
   else {
