@@ -129,7 +129,7 @@
     "@types/set-value": "catalog:",
     "@weapp-vite/wxml": "workspace:*",
     "domhandler": "catalog:",
-    "entities": "^9.0.0",
+    "entities": "^9.0.1",
     "get-value": "catalog:",
     "htmlparser2": "catalog:"
   },

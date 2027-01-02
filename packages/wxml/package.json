@@ -63,7 +63,7 @@
     "test:coverage": "node --import tsx ../../scripts/templateCorpus/coverage/run.ts"
   },
   "dependencies": {
-    "entities": "^9.0.0"
+    "entities": "^9.0.1"
   },
   "devDependencies": {
     "dom-serializer": "^3.2.0",
