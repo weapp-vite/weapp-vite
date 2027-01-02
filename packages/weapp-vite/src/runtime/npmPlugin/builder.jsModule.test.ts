@@ -41,6 +41,23 @@ describe('runtime npm builder js module transform', () => {
     expect(output).not.toMatch(/\b(?:import|export)(?=[\s{*])/)
   })
 
+  it('keeps the function body and handles all following exports after rewriting a declaration', async () => {
+    const output = await transformJsModuleToCjs([
+      'import x from "./x"',
+      'export function lazy() { /* preserve */ return () => import("./later").then(m => m.value + x) }',
+      'export const { value: alias } = { value: 2 }',
+      'export default class Example { get() { return lazy() } }',
+      'export { other } from "./other"',
+    ].join('\n'), { markEsModule: true })
+
+    expect(output).toContain('/* preserve */')
+    expect(output).toContain('import("./later").then(m => m.value + x)')
+    expect(output).toContain('exports.lazy = lazy')
+    expect(output).toContain('exports.alias = alias')
+    expect(output).toContain('exports["default"] = Example')
+    expect(output).toContain('exports.other = _reExported.other')
+  })
+
   it('does not export function parameters when converting named function exports', async () => {
     const output = await transformJsModuleToCjs([
       'export function isFunction(t) {',

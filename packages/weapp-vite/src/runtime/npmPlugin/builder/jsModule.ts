@@ -71,6 +71,11 @@ function createEsModuleMarker() {
 // 保留 Babel 的临时变量命名规则。出现可能冲突的名字或嵌套声明时，交回原作用域处理。
 const NEEDS_MODULE_SCOPE = /_(?:imported|defaultExport|reExported|exportKey)|\\u|\b(?:module|namespace|declare)\b/
 
+function isModuleDeclaration(node: t.Node) {
+  return t.isImportDeclaration(node) || t.isExportNamedDeclaration(node)
+    || t.isExportDefaultDeclaration(node) || t.isExportAllDeclaration(node)
+}
+
 function createModuleIdentifiers() {
   const counts = new Map<string, number>()
   return {
@@ -99,13 +104,13 @@ export async function transformJsModuleToCjs(
     const exportAssignments: t.Statement[] = []
 
     // Babel 在第十个同类变量开始使用另一套编号。每条顶层声明至多生成一个同类变量。
-    const identifiers = !NEEDS_MODULE_SCOPE.test(source) && ast.program.body.filter(node =>
-      t.isImportDeclaration(node) || t.isExportNamedDeclaration(node) || t.isExportDefaultDeclaration(node) || t.isExportAllDeclaration(node),
-    ).length < 10
+    const identifiers = !NEEDS_MODULE_SCOPE.test(source) && ast.program.body.filter(isModuleDeclaration).length < 10
       ? createModuleIdentifiers()
       : undefined
     traverse(ast as any, {
       noScope: Boolean(identifiers),
+      // 无嵌套声明时只访问顶层导入导出，跳过普通语句、函数体和替换后生成的语句。
+      shouldSkip: identifiers ? path => !path.isProgram() && !isModuleDeclaration(path.node) : undefined,
       ImportDeclaration(path: any) {
         const sourceLiteral = t.stringLiteral(path.node.source.value)
         const specifiers = path.node.specifiers ?? []
