@@ -59,12 +59,15 @@ function collectLocalRuntimeIdentifiers(code: string) {
   return identifiers
 }
 
-function resolveWevuExportAliasMap(wevuChunk: OutputChunk) {
+function resolveWevuExportAliasMap(wevuChunk: OutputChunk, localIdentifiers: Set<string>) {
   const aliases = new Map<string, string>()
   const code = wevuChunk.code
-  const localIdentifiers = collectLocalRuntimeIdentifiers(code)
 
   for (const [exportName] of WEVU_EXPORT_ALIASES) {
+    // 大部分 CJS chunk 不含 ESM 别名，避免逐个单词回溯匹配前导标识符。
+    if (!code.includes(exportName) || !/\bas\s+(?:defineComponent|createWevuComponent)\b/.test(code)) {
+      continue
+    }
     const exportRe = new RegExp(`\\b([A-Za-z_$][\\w$]*)\\s+as\\s+${exportName}\\b`)
     const exportMatch = exportRe.exec(code)
     if (exportMatch?.[1]) {
@@ -210,11 +213,10 @@ function appendWevuRuntimeExports(
   chunk: OutputChunk,
   aliases: Map<string, string>,
   importedMembers: Set<string>,
-  collectExistingExportNames: (code: string) => Set<string>,
+  existingExports: Set<string>,
+  localIdentifiers: Set<string>,
 ) {
   const lines: string[] = []
-  const existingExports = collectExistingExportNames(chunk.code)
-  const localIdentifiers = collectLocalRuntimeIdentifiers(chunk.code)
 
   for (const [exportName, stableName] of WEVU_EXPORT_ALIASES) {
     const localName = aliases.get(exportName)
@@ -251,13 +253,12 @@ function formatSyntheticSinglePageHookExport(exportName: string) {
 function appendSyntheticWevuHookExports(
   chunk: OutputChunk,
   importedMembers: Set<string>,
-  collectExistingExportNames: (code: string) => Set<string>,
+  existingExports: Set<string>,
 ) {
   if (!chunk.code.includes('require_weapp_vendors_wevu_base')) {
     return
   }
 
-  const existingExports = collectExistingExportNames(chunk.code)
   const lines: string[] = []
   for (const exportName of WEVU_SYNTHETIC_SINGLE_PAGE_HOOK_EXPORTS) {
     if (!importedMembers.has(exportName) || existingExports.has(exportName)) {
@@ -378,6 +379,29 @@ function rewriteStableWevuRuntimeAccess(
   }
 }
 
+// 增量构建重新创建 chunk 对象。只按完整源码和文件名复用纯分析，消费者和导出补丁每轮重新计算。
+const runtimeFacts = new Map<string, {
+  code: string
+  aliases: Map<string, string>
+  localIdentifiers: Set<string>
+}>()
+
+function readRuntimeFacts(chunk: OutputChunk) {
+  const cached = runtimeFacts.get(chunk.fileName)
+  if (cached && cached.code === chunk.code) {
+    return cached
+  }
+  const localIdentifiers = collectLocalRuntimeIdentifiers(chunk.code)
+  const facts = { code: chunk.code, localIdentifiers, aliases: resolveWevuExportAliasMap(chunk, localIdentifiers) }
+  if (chunk.code.length <= 512 * 1024) {
+    if (!cached && runtimeFacts.size >= 8) {
+      runtimeFacts.delete(runtimeFacts.keys().next().value!)
+    }
+    runtimeFacts.set(chunk.fileName, facts)
+  }
+  return facts
+}
+
 /** 补齐 wevu 运行时共享 chunk 的稳定别名导出并重写消费者访问。 */
 export function runStabilizeWevuRuntimeChunkAccess(
   snapshot: BundleChunkSnapshot,
@@ -396,14 +420,16 @@ export function runStabilizeWevuRuntimeChunkAccess(
   )
 
   for (const wevuChunk of wevuChunks) {
-    const aliases = resolveWevuExportAliasMap(wevuChunk)
+    const { aliases, localIdentifiers } = readRuntimeFacts(wevuChunk)
     const usageByChunk = usageByRuntimeChunk.get(wevuChunk.fileName)
     const importedMembers = collectImportedWevuRuntimeMembers(usageByChunk)
     const existingExports = helpers.collectExistingExportNames(wevuChunk.code)
     const missingMembers = new Set([...importedMembers].filter(name => !existingExports.has(name)))
 
-    appendWevuRuntimeExports(wevuChunk, aliases, importedMembers, helpers.collectExistingExportNames)
-    appendSyntheticWevuHookExports(wevuChunk, importedMembers, helpers.collectExistingExportNames)
+    // 消费者重写判断基于追加前的原始导出，两个追加阶段共享本轮的新集合。
+    const patchedExports = new Set(existingExports)
+    appendWevuRuntimeExports(wevuChunk, aliases, importedMembers, patchedExports, localIdentifiers)
+    appendSyntheticWevuHookExports(wevuChunk, importedMembers, patchedExports)
     for (const usage of usageByChunk?.values() ?? []) {
       const chunk = usage.chunk
       rewriteStableWevuRuntimeAccess(chunk, wevuChunk.fileName, aliases, usage, existingExports, helpers)

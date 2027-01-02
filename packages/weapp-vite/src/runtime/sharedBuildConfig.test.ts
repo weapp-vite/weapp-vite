@@ -163,9 +163,24 @@ describe('sharedBuildConfig', () => {
 
     expect(output.codeSplitting.groups.map(group => 'debugName' in group ? group.debugName : undefined)).toEqual([
       'weapp-vite:stable-hashed-dist-chunk',
+      ...(isDev ? ['weapp-vite:wevu-template'] : []),
       'weapp-vite:cross-package-shared-chunk',
       'weapp-vite:advanced-chunk',
     ])
+  })
+
+  it('keeps template helpers in their own mini-program development vendor group', () => {
+    const service = createTestConfigService({}, { isDev: true })
+    const output = createSharedBuildOutput(service, () => [])
+    const group = output.codeSplitting.groups.find(item => 'debugName' in item && item.debugName === 'weapp-vite:wevu-template')
+    expect(group?.priority).toBeGreaterThan(STABLE_VENDOR_CHUNK_PRIORITY)
+    const matches = group?.test as (id: string) => boolean
+    expect(matches('/project/node_modules/wevu/dist/dev/runtime/template.mjs')).toBe(true)
+    expect(matches('/repo/packages-runtime/wevu/dist/dev/internal-template.mjs')).toBe(true)
+    expect(matches('/project/node_modules/wevu/dist/dev/reactivity/ref.mjs')).toBe(false)
+    expect(matches('/project/src/runtime/template.mjs')).toBe(false)
+    const web = createSharedBuildOutput(service, () => [], { runtime: 'web' })
+    expect(web.codeSplitting.groups.some(item => 'debugName' in item && item.debugName === 'weapp-vite:wevu-template')).toBe(false)
   })
 
   it.each([

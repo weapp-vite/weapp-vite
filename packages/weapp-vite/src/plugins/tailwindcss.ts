@@ -21,7 +21,7 @@ import path from 'pathe'
 import satisfies from 'semver/functions/satisfies.js'
 import { formatNodeVersionWarning } from '../../bin/nodeVersionWarning.js'
 import { engines } from '../../package.json'
-import { parseSidecarSourceMetadata, parseSidecarSourceRequest } from '../moduleGraph/protocol'
+import { isResolvedGraphWrapper, parseSidecarSourceMetadata, parseStyleSidecar } from '../moduleGraph/protocol'
 import { resolveBuildScope } from '../runtime/buildScope'
 import { safeGetPackageInfoSync } from '../runtime/localPkg'
 import { deferWatcherResourceCleanup } from '../runtime/watcherPlugin'
@@ -166,12 +166,12 @@ function outputAssetSource(asset: OutputAsset) {
     : Buffer.from(asset.source).toString('utf8')
 }
 
-function parseManagedEntryIndex(id: string, entries: Map<string, number>) {
+function parseManagedEntryIndex(id: string, entries: Map<string, number>, paths?: Map<string, string>) {
   if (entries.size === 0) {
     return
   }
   const sourceId = normalizeFsResolvedId(id.split('?')[0], { stripLeadingNullByte: true })
-  return entries.get(normalizeManagedTailwindcssEntryPath(sourceId))
+  return entries.get(normalizeManagedTailwindcssEntryPath(sourceId, paths))
 }
 
 function createTailwindV4SourceOptions(
@@ -215,6 +215,17 @@ function hasTailwindImport(code: string) {
   return TAILWIND_IMPORT_RE.test(code)
 }
 
+const SCRIPT_CACHE_LIMIT = 16
+const SCRIPT_CACHE_MAX_LENGTH = 128 * 1024
+
+/** 仅默认脚本策略可复用。自定义回调和编译器可能读取闭包、模块图或外部状态。 */
+function hasDefaultScriptOptions(options: ManagedTailwindcssOptions) {
+  return Object.keys(options).every(key =>
+    key === 'appType' || key === 'platform' || key === 'tailwindcssBasedir' || key === 'cssEntries'
+    || (key === 'rem2rpx' && typeof options.rem2rpx === 'boolean'),
+  )
+}
+
 export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
   registerManagedTailwindcssEntries(ctx, [])
   const managedOptions = resolveManagedTailwindcssOptions(ctx)
@@ -223,10 +234,28 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
   }
   const resolved: ResolvedManagedTailwindcssOptions = managedOptions
   const contentSources = createCompilerContentSourceOwner(ctx.configService)
+  let scriptCache: { classes: string[], unchanged: Map<string, string> } | undefined
+
+  /** 只记录当前编译器未改写的源码。类名有变即整体换代，旧的异步任务只能写入旧表。 */
+  function unchangedScripts(snapshot: CompilerSnapshot) {
+    if (!hasDefaultScriptOptions(resolved.options) || process.env.WEAPP_TW_NATIVE !== undefined
+      || process.env.WEAPP_TW_DISABLE_JS_PRECHECK !== undefined || snapshot.classSet.size > 4096) {
+      return
+    }
+    const classes = [...snapshot.classSet]
+    const previous = scriptCache
+    if (previous && previous.classes.length === classes.length && classes.every((name, index) => previous.classes[index] === name)) {
+      return previous.unchanged
+    }
+    scriptCache = { classes, unchanged: new Map() }
+    return scriptCache.unchanged
+  }
+
   const scanPlans = new TailwindScanPlanSession(compilerSourceId)
 
   registerManagedTailwindcssEntries(ctx, resolved.cssEntries)
   const entryIndex = new Map(resolved.cssEntries.map((entry, index) => [normalizeManagedTailwindcssEntryPath(entry), index]))
+  let entryPaths: Map<string, string> | undefined
   const requestSources = new Map<string, string>()
   const sourceSlots = new Map<string, number>()
   const claimedSlots = new Set<number>()
@@ -403,6 +432,8 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
 
   function disposeCompiler() {
     if (!compilerDisposal) {
+      entryPaths = undefined
+      scriptCache = undefined
       scanPlans.close()
       contentSources.dispose()
       hmr.dispose()
@@ -537,6 +568,19 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
     const scriptSourceMap = Boolean(resolvedConfig?.build.sourcemap)
     checkpoint('tailwindGenerateMs')
 
+    // 输出重映射只在本次生成内稳定。下一轮需重新核对根目录、链接和入口归属。
+    const plannedEntries = Array.from({ length: generatedEntries.length }, (_, index) => {
+      const expected = !contextualSlots.has(index) && typeof ctx.configService.relativeOutputPath === 'function'
+        ? ctx.configService.relativeOutputPath(changeFileExtension(resolved.cssEntries[index]!, styleExtension))
+        : undefined
+      return {
+        index,
+        marker: createManagedTailwindcssEntryMarker(index),
+        outputMarker: createManagedTailwindcssOutputMarker(index),
+        canonical: expected === undefined ? undefined : normalizeManagedTailwindcssEntryPath(expected),
+      }
+    })
+
     for (const output of Object.values(bundle)) {
       if (output.type !== 'asset') {
         continue
@@ -544,20 +588,21 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       let source = outputAssetSource(output)
       let hasManagedEntry = false
       let isMainChunk = output.fileName === `app.${styleExtension}`
-      for (let index = 0; index < generatedEntries.length; index++) {
-        const marker = createManagedTailwindcssEntryMarker(index)
-        const outputMarker = createManagedTailwindcssOutputMarker(index)
+      let physicalOutput: string | undefined
+      for (const { index, marker, outputMarker, canonical } of plannedEntries) {
         const hasEntryMarker = source.includes(marker)
         const hasOutputMarker = source.includes(outputMarker)
-        const expectedOutputFile = typeof ctx.configService.relativeOutputPath === 'function'
-          ? ctx.configService.relativeOutputPath(
-              changeFileExtension(resolved.cssEntries[index]!, styleExtension),
-            )
-          : undefined
-        const isCanonicalOutput = !contextualSlots.has(index) && expectedOutputFile !== undefined
-          && normalizeManagedTailwindcssEntryPath(expectedOutputFile) === normalizeManagedTailwindcssEntryPath(output.fileName)
-        if (!hasEntryMarker && !hasOutputMarker && !isCanonicalOutput) {
-          continue
+        if (!hasEntryMarker && !hasOutputMarker) {
+          if (canonical === undefined) {
+            continue
+          }
+          // realpath 成功必为绝对路径。未落盘的相对输出只可能与同名逻辑路径匹配。
+          const actual = path.isAbsolute(canonical)
+            ? (physicalOutput ??= normalizeManagedTailwindcssEntryPath(output.fileName))
+            : normalizeFsResolvedId(output.fileName)
+          if (actual !== canonical) {
+            continue
+          }
         }
         const generated = generatedEntries[index]
         if (!generated) {
@@ -620,6 +665,9 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       }
     }
 
+    const unchanged = !pinned && !scriptSourceMap && ctx.configService.isDev && !statefulCompiler
+      ? unchangedScripts(snapshot)
+      : undefined
     for (const output of Object.values(bundle)) {
       if (output.type === 'asset' && output.fileName.endsWith(`.${templateExtension}`)) {
         output.source = await compiler.transformTemplate(outputAssetSource(output), snapshot, {
@@ -631,14 +679,25 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       if (output.type !== 'chunk' || !output.fileName.endsWith('.js')) {
         continue
       }
-      const transformed = await compiler.transformJavaScript(output.code, snapshot, {
+      const code = output.code
+      if (unchanged?.get(output.fileName) === code) {
+        checkpoint('tailwindJavaScriptMs')
+        continue
+      }
+      const transformed = await compiler.transformJavaScript(code, snapshot, {
         filename: output.fileName,
         generateMap: scriptSourceMap,
       })
       if (transformed.error) {
         throw transformed.error
       }
-      applyOutputChunkTransform(output as OutputChunk, transformed.code, labelSourceMapInput(transformed.map, output.fileName, output.code))
+      if (unchanged && transformed.code === code && code.length <= SCRIPT_CACHE_MAX_LENGTH) {
+        if (unchanged.size >= SCRIPT_CACHE_LIMIT && !unchanged.has(output.fileName)) {
+          unchanged.delete(unchanged.keys().next().value!)
+        }
+        unchanged.set(output.fileName, code)
+      }
+      applyOutputChunkTransform(output as OutputChunk, transformed.code, labelSourceMapInput(transformed.map, output.fileName, code))
       checkpoint('tailwindJavaScriptMs')
     }
     reused?.validate()
@@ -770,6 +829,7 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       },
     },
     async buildStart() {
+      entryPaths = undefined
       generatedEntriesPromise = undefined
       checkRuntimeRequirements(resolved, (message) => {
         if (!nodeRuntimeWarningReported) {
@@ -790,6 +850,10 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       for (const entry of resolved.cssEntries) {
         this.addWatchFile(entry)
       }
+      // 仅同一轮打包的 load、transform 共享成功查询。serve 的 buildStart 可能覆盖整个会话。
+      if (resolvedConfig?.command === 'build') {
+        entryPaths = new Map()
+      }
     },
     configResolved(config) {
       resolvedConfig = config
@@ -804,6 +868,7 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       }
     },
     async buildEnd(error) {
+      entryPaths = undefined
       if (error) {
         await closeSnapshotCompiler()
       }
@@ -812,7 +877,10 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       if (resolved.options.generator === false) {
         return null
       }
-      const sidecar = parseSidecarSourceRequest(source)
+      const sidecar = parseStyleSidecar(source)
+      if (sidecar === null) {
+        return null
+      }
       if (!sidecar) {
         const styleRequest = parseWeappVueStyleRequest(source)
         if (!styleRequest) {
@@ -841,9 +909,6 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
           return source
         })
       }
-      if (sidecar.kind !== 'style' || sidecar.dependencyOnly) {
-        return null
-      }
       let index = entryIndex.size > 0
         ? entryIndex.get(normalizeManagedTailwindcssEntryPath(sidecar.sourceId))
         : undefined
@@ -863,21 +928,22 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       return source
     },
     load(id) {
-      if (resolved.options.generator === false || entryIndex.size === 0 || parseWeappVueStyleRequest(id)) {
+      if (resolved.options.generator === false || entryIndex.size === 0 || isResolvedGraphWrapper(id) || parseWeappVueStyleRequest(id)) {
         return null
       }
-      const sidecar = parseSidecarSourceRequest(id)
-      if (sidecar?.dependencyOnly) {
+      const sidecar = parseStyleSidecar(id)
+      // 非样式侧车仍可按原始路径匹配显式入口，纯依赖样式不参与发射。
+      if (sidecar === null && parseSidecarSourceMetadata(id)?.dependencyOnly) {
         return null
       }
-      if (sidecar?.kind === 'style' && isManagedTailwindcssEntry(ctx, sidecar.sourceId)) {
+      if (sidecar && isManagedTailwindcssEntry(ctx, sidecar.sourceId)) {
         return {
           code: 'export default ""',
           map: null,
           meta: createStyleSourceMeta([sidecar.sourceId]),
         }
       }
-      const normalizedId = normalizeManagedTailwindcssEntryPath(requestSources.get(id) ?? id.split('?')[0]!)
+      const normalizedId = normalizeManagedTailwindcssEntryPath(requestSources.get(id) ?? id.split('?')[0]!, entryPaths)
       const index = entryIndex.get(normalizedId)
       if (index === undefined) {
         return null
@@ -893,11 +959,11 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       return code
     },
     transform(code, id) {
-      if (resolved.options.generator === false || parseSidecarSourceMetadata(id)?.dependencyOnly) {
+      if (resolved.options.generator === false || isResolvedGraphWrapper(id) || parseSidecarSourceMetadata(id)?.dependencyOnly) {
         return null
       }
       const sourceId = requestSources.get(id) ?? id
-      const entry = parseManagedEntryIndex(sourceId, entryIndex) ?? resolveAutoEntryIndex(sourceId, code)
+      const entry = parseManagedEntryIndex(sourceId, entryIndex, entryPaths) ?? resolveAutoEntryIndex(sourceId, code)
       if (entry === undefined) {
         return code.includes('@import') || (importedRoots.size > 0 && importedRoots.has(importedSourceKey(id)))
           ? transformImportedSource.call(this, code, id)
@@ -926,6 +992,9 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       }
     },
     shouldTransformCachedModule({ id }) {
+      if (isResolvedGraphWrapper(id)) {
+        return
+      }
       if (importedRoots.size > 0 && importedRoots.has(importedSourceKey(id))) {
         return true
       }
@@ -936,6 +1005,7 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       }
     },
     async watchChange(id, change) {
+      entryPaths?.clear()
       if (statefulCompiler) {
         await hmr.captureFile(id, change.event === 'delete')
       }

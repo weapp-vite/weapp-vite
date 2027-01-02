@@ -174,6 +174,57 @@ describe('stateful HMR host lifecycle tracking', () => {
     expect(activePage.setData).toHaveBeenLastCalledWith({ count: 1, input: 'held', label: 'first' })
   })
 
+  it('does not replay an old Wevu wrapper snapshot over an asynchronous interaction in the same patch', () => {
+    const activePages: HostInstance[] = []
+    const runtime = createRuntime({ getCurrentPages: () => activePages })
+    let visibleCount = 0
+    const page = () => {
+      const host = Object.assign(createHost(), { route: 'pages/counter', __webviewId__: 10 })
+      host.setData = vi.fn((data) => {
+        Object.assign(host.data, data)
+        visibleCount = data.count
+      })
+      return host
+    }
+    const receiver = page()
+    const wrapper = page()
+    activePages.push(wrapper)
+    let flush: () => void = () => {}
+    const register = (step: number) => runtime.bridge.Page(runtime.bridge.trackWevuComponent({
+      data: { count: 0, input: '' },
+      onLoad() {},
+      methods: {
+        increment(this: HostInstance) {
+          flush = () => this.setData({ ...this.data, count: this.data.count + step })
+        },
+      },
+    }, (instance, snapshot) => instance.setData(snapshot ?? instance.data)))
+    const definition = register(1)
+    definition.onLoad!.call(receiver)
+    receiver.setData({ count: 1, input: 'held' })
+
+    runtime.bridge.beginUpdate()
+    register(2)
+    runtime.bridge.endUpdate()
+    expect(wrapper.data.count).toBe(1)
+    definition.methods!.increment!.call(receiver)
+    flush()
+    expect(visibleCount).toBe(3)
+    runtime.runScheduledTimers()
+    expect(visibleCount).toBe(3)
+    expect(wrapper.setData).toHaveBeenCalledOnce()
+
+    runtime.bridge.beginUpdate()
+    register(1)
+    runtime.bridge.endUpdate()
+    expect(wrapper.data).toEqual({ count: 3, input: 'held' })
+    const replacement = page()
+    activePages.splice(0, 1, replacement)
+    runtime.runScheduledTimers()
+    expect(replacement.data).toEqual({ count: 3, input: 'held' })
+    expect(runtime.instanceCount()).toBe(1)
+  })
+
   it.each(['native', 'wevu'] as const)('keeps %s event receiver state across consecutive updates with a stale page wrapper', (kind) => {
     const activePages: HostInstance[] = []
     const runtime = createRuntime({ getCurrentPages: () => activePages })

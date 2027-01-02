@@ -309,6 +309,25 @@ onLoad(() => dep)
     })
   })
 
+  it('keeps hook calls when a module contains typed JSX', () => {
+    const code = 'import { onLoad } from "wevu"; onLoad((msg: string) => <view>{msg}</view>)'
+    const featureFlags = { astEngine: 'oxc' as const, moduleId: 'wevu', hookToFeature: { onLoad: 'load' } }
+    expect([...collectFeatureFlagsFromCode(code, featureFlags)]).toEqual(['load'])
+    expect([...analyzeScript(code, { engine: 'oxc', featureFlags }).featureFlags]).toEqual(['load'])
+  })
+
+  it('shares the supplied parser for both prechecks and handles failed parses conservatively', () => {
+    const code = 'wx.request(); require("./dep")'
+    const parse = vi.fn((input: string) => parseJsLikeWithEngine(input, { engine: 'oxc' }))
+    const options = { engine: 'oxc' as const, parserLike: { parse } }
+    expect(analyzeScript(code, options)).toMatchObject({ hasPlatformApiAccess: true, hasStaticRequireLiteral: true })
+    expect(parse).toHaveBeenCalledTimes(1)
+    expect(analyzeScript('const s = "wx.request(); require(1)"', options))
+      .toMatchObject({ hasPlatformApiAccess: false, hasStaticRequireLiteral: false })
+    expect(analyzeScript('wx.request(); require(', options))
+      .toMatchObject({ hasPlatformApiAccess: true, hasStaticRequireLiteral: true })
+  })
+
   it('exposes require prechecks', () => {
     expect(isStaticRequireCall({
       type: 'CallExpression',
@@ -430,6 +449,23 @@ const direct = require.async('./direct.ts')
       quasis: [{ value: { cooked: './tmpl' } }],
     })).toBe('./tmpl')
     expect(getStaticRequireLiteralValue({ type: 'Identifier', name: 'dep' })).toBeNull()
+  })
+
+  it('keeps searching after unrelated object arguments and respects shadowed options', () => {
+    const code = `
+      function record() { events.push({ value: 1 }) }
+      const options = { properties: { text: String } }
+      function unrelated(options) { register(options) }
+      Component({ properties: { probe: Number } })
+    `
+    for (const astEngine of ['babel', 'oxc'] as const) {
+      expect([...collectComponentPropsFromCode(code, { astEngine })]).toEqual([['probe', 'number']])
+    }
+  })
+
+  it('keeps native properties after an earlier event recorder call', () => {
+    const code = 'function record() { events.push({ value: 1 }) } Component({ properties: { text: String } })'
+    expect([...collectComponentPropsFromCode(code, { astEngine: 'oxc' })]).toEqual([['text', 'string']])
   })
 
   it('collects component props with babel and oxc', () => {

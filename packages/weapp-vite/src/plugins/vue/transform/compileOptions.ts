@@ -8,6 +8,7 @@ import type { ResolvedPageLayoutPlan } from './pageLayout'
 import { removeExtensionDeep } from '@weapp-core/shared'
 import path from 'pathe'
 import { getMiniProgramTemplatePlatform } from 'wevu/compiler'
+import { resolveSetupImportEngine } from '../../../ast'
 import logger from '../../../logger'
 import { resolveHmrRuntimeDecision } from '../../../runtime/hmrRuntime'
 import { getHmrRuntimeSession } from '../../../runtime/hmrRuntimeSession'
@@ -327,6 +328,7 @@ function buildCompileVueFileOptions(
   }
 
   const options = {
+    astEngine: resolveSetupImportEngine(configService.weappViteConfig),
     isPage,
     isApp,
     skipComponentTransform: delegatesComponentRegistration,
@@ -464,7 +466,7 @@ export function createCompileVueFileOptions(
   const cached = state.compileOptionsCache?.get(cacheKey)
   // dev hook context 的外壳可能被复用，但内部 plugin driver 会在每轮重建后释放。
   // 其中的 resolve/emitFile 回调必须绑定当前 transform，不能跨 HMR 缓存。
-  if (!configService.isDev && cached && compileOptionsOwners.get(cached) === pluginCtx) {
+  if (!configService.isDev && cached && cached.astEngine === resolveSetupImportEngine(configService.weappViteConfig) && compileOptionsOwners.get(cached) === pluginCtx) {
     return cached
   }
 

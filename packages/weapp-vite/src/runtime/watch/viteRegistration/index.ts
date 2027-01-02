@@ -6,6 +6,7 @@ import process from 'node:process'
 import { compileIgnored } from '../ignored'
 
 type RegistrationState = 'registered' | 'disabled' | 'closed'
+const REALPATH_BATCH_SIZE = 32
 const editorTemporaryFile = /\..*\.(?:swp|swx)$|~$|\.subl.*\.tmp/
 
 function missing(error: unknown) {
@@ -114,11 +115,49 @@ export function createViteInputRegistration(server: ViteDevServer, roots: string
     }
     try {
       const base = watcher.options.cwd ?? process.cwd()
-      for (const [directory, files] of Object.entries(watcher.getWatched())) {
-        for (const file of files) {
-          const watchedPath = path.resolve(base, directory, file)
-          pending.delete(normalize(preserveSymlinks ? watchedPath : await realpath(watchedPath).catch(() => watchedPath)))
+      const watched = Object.entries(watcher.getWatched())
+      // 优先核对同名文件，仍需 realpath 防止文件在扫描后被替换成链接。
+      // 只有未命中的输入才需要检查其他逻辑路径指向的物理文件。
+      const verify = async (paths: string[]) => {
+        const resolved = await Promise.all(paths.map(file => realpath(file).catch(() => file)))
+        for (const file of resolved) {
+          pending.delete(normalize(file))
         }
+      }
+      const batch: string[] = []
+      const aliases: string[] = []
+      for (const [directory, files] of watched) {
+        if (!pending.size || finished) {
+          break
+        }
+        for (const file of files) {
+          const candidate = path.resolve(base, directory, file)
+          if (preserveSymlinks) {
+            pending.delete(normalize(candidate))
+          }
+          else if (pending.has(normalize(candidate))) {
+            batch.push(candidate)
+            if (batch.length === REALPATH_BATCH_SIZE) {
+              await verify(batch)
+              batch.length = 0
+              if (finished || !pending.size) {
+                break
+              }
+            }
+          }
+          else {
+            aliases.push(candidate)
+          }
+        }
+      }
+      if (batch.length && !finished) {
+        await verify(batch)
+      }
+      for (let i = 0; i < aliases.length; i += REALPATH_BATCH_SIZE) {
+        if (finished || !pending.size) {
+          break
+        }
+        await verify(aliases.slice(i, i + REALPATH_BATCH_SIZE))
       }
       for (const file of pending) {
         try {

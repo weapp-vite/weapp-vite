@@ -37,16 +37,14 @@ function runVisitor(visitor: any, path: any) {
   }
 }
 
-/**
- * 转换 Vue SFC 脚本：处理宏、导入、默认导出与 wevu 相关注入。
- */
-export function transformScript(source: string, options?: TransformScriptOptions): TransformResult {
+/** 预分析只读，最后一次转换独占与当前源码完全一致的语法树。 */
+export function transformParsedScript(source: string, options?: TransformScriptOptions, parsedAst?: BabelFile): TransformResult {
   const fastResult = tryFastTransformCompiledScriptSetup(source, options)
   if (fastResult) {
     return fastResult
   }
 
-  const ast: BabelFile = babelParse(source, BABEL_TS_MODULE_PARSER_OPTIONS)
+  const ast: BabelFile = parsedAst ?? babelParse(source, BABEL_TS_MODULE_PARSER_OPTIONS)
   const sourceRuntimeCapabilities = analyzeWevuRuntimeCalls(ast)
   const warn = resolveWarnHandler(options?.warn)
 
@@ -72,7 +70,7 @@ export function transformScript(source: string, options?: TransformScriptOptions
     : undefined
 
   const vueSfcVisitors = vueSfcTransformPlugin().visitor as Record<string, any>
-  const macroVisitors = createMacroVisitors(ast, state)
+  const macroVisitors = createMacroVisitors(ast, state, source)
   const importVisitors = createImportVisitors(ast.program, state)
   const collectVisitors = createCollectVisitors(state)
   const visitor = {
@@ -218,4 +216,11 @@ export function transformScript(source: string, options?: TransformScriptOptions
     ...(runtimeCapabilities ? { runtimeCapabilities } : {}),
     ...(state.componentStyleOptions ? { componentStyleOptions: state.componentStyleOptions } : {}),
   }
+}
+
+/**
+ * 转换 Vue SFC 脚本：处理宏、导入、默认导出与 wevu 相关注入。
+ */
+export function transformScript(source: string, options?: TransformScriptOptions): TransformResult {
+  return transformParsedScript(source, options)
 }

@@ -1,5 +1,7 @@
 import type { OutputAsset, OutputBundle } from 'rolldown'
 import type { Plugin } from 'vite'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import postcss from 'postcss'
 import { describe, expect, it, vi } from 'vitest'
@@ -73,6 +75,37 @@ function declarations(bundle: OutputBundle, selector: string, property: string) 
 }
 
 describe('Tailwind content HMR through the CSS owner', () => {
+  it('plans the canonical stylesheet once per output and rechecks aliases on the next generation', async () => {
+    const { ctx, manager, output } = fixture('src/app.css')
+    const root = mkdtempSync(path.join(tmpdir(), 'tailwind-output-'))
+    try {
+      const styles = path.join(root, 'styles')
+      const alias = path.join(root, 'alias')
+      mkdirSync(styles)
+      symlinkSync(styles, alias, 'junction')
+      writeFileSync(path.join(styles, 'theme.wxss'), '')
+      const plan = vi.spyOn(ctx.configService, 'relativeOutputPath')
+      const linked = path.join(alias, 'theme.wxss')
+      const renamed = 'other/theme.wxss'
+      const render = async (expected: string) => {
+        plan.mockClear().mockReturnValue(expected)
+        const bundle = Object.fromEntries([linked, renamed, 'data.json', 'logo.png'].map(fileName => [
+          fileName,
+          { type: 'asset', fileName, source: '' },
+        ])) as OutputBundle
+        await generate(manager, bundle)
+        await generate(output[1]!, bundle)
+        expect(plan).toHaveBeenCalledTimes(1)
+        return Object.values(bundle).filter(asset => asset.type === 'asset' && String(asset.source).includes('.updated')).map(asset => asset.fileName)
+      }
+      expect(await render(path.join(styles, 'theme.wxss'))).toEqual([linked])
+      expect(await render(renamed)).toEqual([renamed])
+    }
+    finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it.each([
     ['src/app.css', true, false],
     ['src/app.css', false, false],

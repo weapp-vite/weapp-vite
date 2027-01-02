@@ -47,6 +47,16 @@ describe('resolveReExportedName', () => {
     await expect(resolveReExportedName('/a.ts', 'Bar', { cache, readFile, resolveId })).resolves.toBe('/bar.ts')
   })
 
+  it('keeps re-exports next to JSX in a typed module', async () => {
+    const readFile = async () => 'export { default as Foo } from "./foo"; export const render = () => <view />'
+    await expect(resolveReExportedName('/index.tsx', 'Foo', {
+      astEngine: 'oxc',
+      cache: new Map(),
+      readFile,
+      resolveId: async () => '/foo.vue',
+    })).resolves.toBe('/foo.vue')
+  })
+
   it('supports oxc engine for direct re-export resolution', async () => {
     const cache: ReExportResolutionCache = new Map()
     const readFile = vi.fn(async (file: string) => {

@@ -21,9 +21,13 @@ function collectWithBabel(code: string) {
 
 function collectWithOxc(code: string) {
   const enabled = new Set<WevuPageFeatureFlag>()
-  const module = createModuleAnalysisFromCode('<inline>', code, {
+  const module = createModuleAnalysisFromCode('<inline>.tsx', code, {
     astEngine: 'oxc',
   })
+
+  if (module.engine === 'babel') {
+    return collectWithBabel(code)
+  }
 
   if (module.wevuNamedHookLocals.size === 0 && module.wevuNamespaceLocals.size === 0) {
     return enabled

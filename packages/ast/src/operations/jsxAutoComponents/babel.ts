@@ -6,7 +6,7 @@ import type {
   JsxBabelModuleAnalysisOptions,
 } from './types'
 import * as babelTypes from '@babel/types'
-import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse, traverse } from '../../babel'
+import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse } from '../../babel'
 import { getObjectPropertyByKey, resolveRenderableExpression } from '../../babelNodes'
 import {
   createJsxImportedComponent,
@@ -75,12 +75,12 @@ export function collectJsxImportedComponentsAndDefaultExportFromBabelAst(
   const imports = new Map<string, ReturnType<typeof createJsxImportedComponent>>()
   let exportDefaultExpression: Expression | null = null
 
-  traverse(ast, {
-    ImportDeclaration(path) {
-      const source = path.node.source.value
+  babelTypes.traverseFast(ast, (node) => {
+    if (node.type === 'ImportDeclaration') {
+      const source = node.source.value
 
       if (resolvedOptions.isDefineComponentSource(source)) {
-        for (const specifier of path.node.specifiers) {
+        for (const specifier of node.specifiers) {
           if (isJsxDefineComponentImportSpecifier(specifier)) {
             const localName = getJsxImportLocalName(specifier)
             if (localName) {
@@ -90,14 +90,14 @@ export function collectJsxImportedComponentsAndDefaultExportFromBabelAst(
         }
       }
 
-      if (path.node.importKind === 'type') {
+      if (node.importKind === 'type') {
         return
       }
-      if (!babelTypes.isStringLiteral(path.node.source)) {
+      if (!babelTypes.isStringLiteral(node.source)) {
         return
       }
-      const importSource = path.node.source.value
-      for (const specifier of path.node.specifiers) {
+      const importSource = node.source.value
+      for (const specifier of node.specifiers) {
         if ('importKind' in specifier && specifier.importKind === 'type') {
           continue
         }
@@ -114,29 +114,29 @@ export function collectJsxImportedComponentsAndDefaultExportFromBabelAst(
         }
         imports.set(localName, createJsxImportedComponent(localName, importSource, 'named', specifier.imported))
       }
-    },
-    VariableDeclarator(path) {
-      if (!babelTypes.isIdentifier(path.node.id) || !path.node.init) {
+    }
+    else if (node.type === 'VariableDeclarator') {
+      if (!babelTypes.isIdentifier(node.id) || !node.init) {
         return
       }
-      if (babelTypes.isObjectExpression(path.node.init)) {
-        defineComponentDecls.set(path.node.id.name, babelTypes.cloneNode(path.node.init, true))
+      if (babelTypes.isObjectExpression(node.init)) {
+        defineComponentDecls.set(node.id.name, babelTypes.cloneNode(node.init, true))
         return
       }
-      if (!babelTypes.isCallExpression(path.node.init)) {
+      if (!babelTypes.isCallExpression(node.init)) {
         return
       }
-      const callee = path.node.init.callee
+      const callee = node.init.callee
       if (!babelTypes.isIdentifier(callee) || !defineComponentAliases.has(callee.name)) {
         return
       }
-      const first = path.node.init.arguments[0]
+      const first = node.init.arguments[0]
       if (babelTypes.isObjectExpression(first)) {
-        defineComponentDecls.set(path.node.id.name, babelTypes.cloneNode(first, true))
+        defineComponentDecls.set(node.id.name, babelTypes.cloneNode(first, true))
       }
-    },
-    ExportDefaultDeclaration(path) {
-      const declaration = path.node.declaration
+    }
+    else if (node.type === 'ExportDefaultDeclaration') {
+      const declaration = node.declaration
       if (babelTypes.isDeclaration(declaration)) {
         return
       }
@@ -145,7 +145,7 @@ export function collectJsxImportedComponentsAndDefaultExportFromBabelAst(
         defineComponentDecls,
         defineComponentAliases,
       )
-    },
+    }
   })
 
   return {

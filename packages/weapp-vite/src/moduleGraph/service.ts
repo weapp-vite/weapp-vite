@@ -175,11 +175,11 @@ export function createModuleGraphService(): ModuleGraphService {
     }
   }
 
-  const collectFromDevGraph = (file: string, affected: Set<string>) => {
+  const collectFromDevGraph = (file: string, affected: Set<string>, startNodes?: Set<DevModuleNode>) => {
     if (!devServer) {
       return
     }
-    const queue = [...collectDevStartNodes(devServer, file)]
+    const queue = [...(startNodes ?? collectDevStartNodes(devServer, file))]
     const visited = new Set<DevModuleNode>()
     for (let index = 0; index < queue.length; index += 1) {
       const module = queue[index]!
@@ -212,7 +212,7 @@ export function createModuleGraphService(): ModuleGraphService {
     }
   }
 
-  const collectAffectedEntries = (rawFile: string, kind?: SidecarModuleKind) => withRealpathScope(() => {
+  const collectAffectedEntries = (rawFile: string, kind?: SidecarModuleKind, startNodes?: Set<DevModuleNode>) => withRealpathScope(() => {
     const file = normalizeSourceId(rawFile)
     const affected = new Set<string>()
     for (const [ownerId, dependenciesByKind] of entryDependencies) {
@@ -227,7 +227,7 @@ export function createModuleGraphService(): ModuleGraphService {
       return affected
     }
     if (usesUnbundledDevGraph()) {
-      collectFromDevGraph(file, affected)
+      collectFromDevGraph(file, affected, startNodes)
     }
     else {
       collectFromBuildGraph(file, affected)
@@ -350,9 +350,11 @@ export function createModuleGraphService(): ModuleGraphService {
       invalidateWarmupPaths()
       return withRealpathScope(() => {
         const file = normalizeSourceId(rawFile)
-        const affected = collectAffectedEntries(file)
-        if (devServer && usesUnbundledDevGraph()) {
-          for (const module of collectDevStartNodes(devServer, file)) {
+        // 失效与反向遍历读取同一批起点。下一次编辑重新查询，保留别名与侧车变化。
+        const startNodes = devServer && usesUnbundledDevGraph() ? collectDevStartNodes(devServer, file) : undefined
+        const affected = collectAffectedEntries(file, undefined, startNodes)
+        if (devServer && startNodes) {
+          for (const module of startNodes) {
             devServer.moduleGraph.invalidateModule(module)
           }
         }

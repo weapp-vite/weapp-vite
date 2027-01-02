@@ -25,6 +25,7 @@ export function createNpmOutput(temporaryRoot: string, targetRoots: string[]) {
   const directories = new Map<string, string>()
   const roots = new Set(targetRoots)
   const files = new Map<string, string | Uint8Array>()
+  const snapshots = new Map<string, ReadonlyMap<string, Uint8Array>>()
   const watchFiles = new Set<string>()
   function addFile(fileName: string, source: string | Uint8Array) {
     const existing = files.get(fileName)
@@ -34,6 +35,9 @@ export function createNpmOutput(temporaryRoot: string, targetRoots: string[]) {
     files.set(fileName, source)
   }
   const output: PackageBuildOutput = {
+    stagePackage(outDir, contents) {
+      snapshots.set(outDir, contents)
+    },
     watchFile(fileName) {
       watchFiles.add(fileName)
     },
@@ -116,6 +120,12 @@ export function createNpmOutput(temporaryRoot: string, targetRoots: string[]) {
     async finish(hostOutDir: string, mainOutDir: string, mirrors: string[]): Promise<PreparedNpmOutput> {
       for (const [logicalRoot, directory] of directories) {
         await collect(directory, logicalRoot)
+      }
+      // 与临时目录文件一样，统一在子构建结束后检查冲突，再生成镜像和外部输出。
+      for (const [outDir, contents] of snapshots) {
+        for (const [name, source] of contents) {
+          addFile(path.join(outDir, name), source)
+        }
       }
       const mainFiles = [...files].filter(([fileName]) => relativeOutput(mainOutDir, fileName) !== undefined)
       for (const mirror of mirrors) {

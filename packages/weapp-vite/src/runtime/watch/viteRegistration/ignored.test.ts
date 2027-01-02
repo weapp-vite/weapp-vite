@@ -73,3 +73,37 @@ it('normalizes negative text with cwd before interpreting ignored rules', async 
   watched['.'] = []
   await expectRegistered(server)
 })
+
+it('only resolves directly matched inputs before searching unrelated watched paths for aliases', async () => {
+  const { root, watched, server } = setup('**/generated/**')
+  watched['.']!.unshift('unrelated.js')
+  await expectRegistered(server)
+  expect(mocks.realpath).not.toHaveBeenCalledWith(path.join(root, 'unrelated.js'))
+})
+
+it('checks physical identities in bounded groups and falls back to a differently named link', async () => {
+  const { root, watched, server } = setup('**/generated/**')
+  const files = Array.from({ length: 80 }, (_, i) => `input-${i}.js`)
+  mocks.readdir.mockResolvedValue(files)
+  watched['.'] = [...files, 'alias.js']
+  const first = path.join(root, files[0]!)
+  let seen = false
+  let running = 0
+  let peak = 0
+  mocks.realpath.mockImplementation(async (file: string) => {
+    peak = Math.max(peak, ++running)
+    await Promise.resolve()
+    running--
+    if (file === first) {
+      if (seen) {
+        return `${first}.new`
+      }
+      seen = true
+    }
+    return file === path.join(root, 'alias.js') ? first : file
+  })
+  await expectRegistered(server)
+  expect(peak).toBeGreaterThan(1)
+  expect(peak).toBeLessThanOrEqual(32)
+  expect(mocks.realpath).toHaveBeenCalledWith(path.join(root, 'alias.js'))
+})

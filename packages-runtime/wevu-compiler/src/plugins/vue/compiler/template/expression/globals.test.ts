@@ -137,6 +137,21 @@ describe('template expression globals', () => {
     expect(code).toContain('__wevuUnref(__wevuUnref(__wevuResolvePropValue(this,\'query\',this.query)).data)')
   })
 
+  it('rechecks safe calls and local prop shadows on repeated expressions', () => {
+    const context = createContext()
+    const safe = new Set(['format'])
+    const code = 'format(title)'
+    expect(shouldFallbackToRuntimeBinding(code, safe, context)).toBe(false)
+    expect(shouldFallbackToRuntimeBinding(code, new Set(), context)).toBe(true)
+    context.scriptSetupPropConflicts = ['title']
+    expect(shouldFallbackToRuntimeBinding(code, safe, context)).toBe(true)
+    context.scopeStack.push(new Set(['title']))
+    expect(shouldFallbackToRuntimeBinding(code, safe, context)).toBe(false)
+    context.scopeStack.pop()
+    expect(shouldFallbackToRuntimeBinding(code, safe, context)).toBe(true)
+    expect(shouldFallbackToRuntimeBinding('(title) => title', safe, context)).toBe(false)
+  })
+
   it('uses runtime bindings for operators unsupported by WXML', () => {
     expect(shouldFallbackToRuntimeBinding('typeof content === \'object\'')).toBe(true)
     expect(shouldFallbackToRuntimeBinding('content === \'text\'')).toBe(false)

@@ -41,6 +41,23 @@ describe('runtime npm builder js module transform', () => {
     expect(output).not.toMatch(/\b(?:import|export)(?=[\s{*])/)
   })
 
+  it('keeps the function body and handles all following exports after rewriting a declaration', async () => {
+    const output = await transformJsModuleToCjs([
+      'import x from "./x"',
+      'export function lazy() { /* preserve */ return () => import("./later").then(m => m.value + x) }',
+      'export const { value: alias } = { value: 2 }',
+      'export default class Example { get() { return lazy() } }',
+      'export { other } from "./other"',
+    ].join('\n'), { markEsModule: true })
+
+    expect(output).toContain('/* preserve */')
+    expect(output).toContain('import("./later").then(m => m.value + x)')
+    expect(output).toContain('exports.lazy = lazy')
+    expect(output).toContain('exports.alias = alias')
+    expect(output).toContain('exports["default"] = Example')
+    expect(output).toContain('exports.other = _reExported.other')
+  })
+
   it('does not export function parameters when converting named function exports', async () => {
     const output = await transformJsModuleToCjs([
       'export function isFunction(t) {',
@@ -58,6 +75,38 @@ describe('runtime npm builder js module transform', () => {
     expect(output).toContain('exports.isDate = isDate')
     expect(output).not.toContain('exports.t = t')
     expect(output).not.toContain('exports.e = e')
+  })
+
+  it('retains comments and distinct generated names across imports and export barrels', async () => {
+    const output = await transformJsModuleToCjs([
+      '/* keep */ import first from "./first"',
+      'import second from "./second"',
+      'export * from "./one"',
+      'export * from "./two"',
+      'export default [first, second]',
+    ].join('\n'))
+    expect(output).toContain('/* keep */')
+    expect(output).toContain('const _imported2 = require("./second")')
+    expect(output).toContain('const _reExported2 = require("./two")')
+    expect(output).toContain('exports["default"] = _defaultExport')
+  })
+
+  it.each(['_imported', '\\u005fimported'])('keeps the scope fallback for conflicting names written as %s', async (name) => {
+    const output = await transformJsModuleToCjs(`const ${name} = 1; import x from "./x"; export default x`)
+    expect(output).toContain('const _imported2 = require("./x")')
+    expect(output).toContain('const _imported = 1')
+  })
+
+  it('keeps the original scope numbering for many imports', async () => {
+    const source = Array.from({ length: 12 }, (_, i) => `import x${i} from "./dep${i}"`).join('\n')
+    const output = await transformJsModuleToCjs(source)
+    expect(output).toContain('const _imported0 = require("./dep9")')
+  })
+
+  it('returns the original text on malformed exports and false positive syntax hints', async () => {
+    for (const source of ['export default (', '/* export */ const s = "import hi";']) {
+      expect(await transformJsModuleToCjs(source)).toBe(source)
+    }
   })
 
   it('normalizes sibling js files concurrently', async () => {

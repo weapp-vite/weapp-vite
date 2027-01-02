@@ -1,7 +1,7 @@
 import type { NativeCompilerScriptAnalysis } from '@weapp-vite/ast'
 import type { TSInterfaceBody, TSType } from '@weapp-vite/ast/babelTypes'
 import * as t from '@weapp-vite/ast/babelTypes'
-import { parseJsLike, traverse } from '../../../../utils/babel'
+import { parseJsLike } from '../../../../utils/babel'
 
 const RESERVED_SCRIPT_SETUP_PROPS = new Set(['id', 'class', 'slot'])
 const RESERVED_PROPS_WARNING = 'defineProps 中声明 id/class/slot 可能无法在小程序 properties 中正确取值，请改用其他 prop 名称。'
@@ -53,19 +53,6 @@ function runtimePropsContainReservedName(node: t.Node | null | undefined): boole
     return node.elements.some(element => t.isStringLiteral(element) && isReservedScriptSetupProp(element.value))
   }
   return false
-}
-
-function createTypeScope(ast: t.File) {
-  const scope = new Map<string, PropsTypeNode>()
-  traverse(ast, {
-    TSInterfaceDeclaration(path) {
-      scope.set(path.node.id.name, path.node.body)
-    },
-    TSTypeAliasDeclaration(path) {
-      scope.set(path.node.id.name, path.node.typeAnnotation)
-    },
-  })
-  return scope
 }
 
 function typePropsContainReservedName(typeNode: PropsTypeNode | null | undefined, scope: Map<string, PropsTypeNode>, seen = new Set<string>()): boolean {
@@ -134,43 +121,34 @@ function createReservedPropsWarning(location: SourcePosition | undefined, filena
 }
 
 function detectDefinePropsReservedName(scriptSetupCode: string): ReservedPropsWarningResult | undefined {
-  let result: ReservedPropsWarningResult | undefined
+  if (!scriptSetupCode.includes('defineProps') && !scriptSetupCode.includes('\\u')) {
+    return undefined
+  }
   try {
-    const ast = parseJsLike(scriptSetupCode)
-    const typeScope = createTypeScope(ast)
-    traverse(ast, {
-      CallExpression(path) {
-        const callee = path.node.callee
-        if (!t.isIdentifier(callee, { name: 'defineProps' })) {
-          return
-        }
-        if (runtimePropsContainReservedName(path.node.arguments[0])) {
-          result = {
-            location: getDefinePropsLocation(path.node),
-          }
-          path.stop()
-          return
-        }
-        const typeArguments = (path.node as {
-          typeParameters?: { params?: t.Node[] | null } | null
-          typeArguments?: { params?: t.Node[] | null } | null
-        }).typeParameters ?? (path.node as {
-          typeArguments?: { params?: t.Node[] | null } | null
-        }).typeArguments
-        const typeParam = typeArguments?.params?.[0] as PropsTypeNode | undefined
-        if (typePropsContainReservedName(typeParam, typeScope)) {
-          result = {
-            location: getDefinePropsLocation(path.node),
-          }
-          path.stop()
-        }
-      },
+    const calls: t.CallExpression[] = []
+    const scope = new Map<string, PropsTypeNode>()
+    t.traverseFast(parseJsLike(scriptSetupCode), (node) => {
+      if (node.type === 'TSInterfaceDeclaration') {
+        scope.set(node.id.name, node.body)
+      }
+      else if (node.type === 'TSTypeAliasDeclaration') {
+        scope.set(node.id.name, node.typeAnnotation)
+      }
+      else if (node.type === 'CallExpression' && t.isIdentifier(node.callee, { name: 'defineProps' })) {
+        calls.push(node)
+      }
     })
+    // 先收齐类型声明，保留对后置类型和循环引用的处理。
+    for (const call of calls) {
+      const params = (call as { typeParameters?: { params?: t.Node[] } }).typeParameters ?? call.typeArguments
+      if (runtimePropsContainReservedName(call.arguments[0]) || typePropsContainReservedName(params?.params?.[0] as PropsTypeNode | undefined, scope)) {
+        return { location: getDefinePropsLocation(call) }
+      }
+    }
   }
   catch {
     return undefined
   }
-  return result
 }
 
 export function warnReservedScriptSetupProps(
@@ -179,7 +157,7 @@ export function warnReservedScriptSetupProps(
   context: ReservedPropsWarningContext = {},
   diagnostic?: NativeCompilerScriptAnalysis['reservedPropsDiagnostic'],
 ) {
-  if (!scriptSetupCode) {
+  if (!scriptSetupCode || !warn) {
     return
   }
   const offset = diagnostic?.warningOffset

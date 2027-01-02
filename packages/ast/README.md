@@ -129,3 +129,9 @@ pnpm run check:release
 
 - 文档：https://vite.weapp.dev/
 - 仓库：https://github.com/weapp-vite/weapp-vite
+
+## 引擎选择和兼容性
+
+直接调用 `parseJsLikeWithEngine` 默认使用 Babel。显式选择 Oxc 时按文件名识别语法，宿主支持时使用快速 AST 传输，传输不可用时改用标准传输。Oxc 返回解析错误时抛出 `SyntaxError`，不消费残缺的程序。
+
+在 weapp-vite 工程中，未配置 `weapp.ast.engine` 且宿主支持快速传输时，普通 `<script setup>` 组件导入扫描优先使用 Oxc。显式指定 `'babel'` 可保留 Babel 路径。涉及作用域的组件属性推导和不支持的导入语法仍可回退 Babel。独立 Rust addon 仍需显式启用。

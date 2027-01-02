@@ -484,6 +484,15 @@ export function createSharedBuildOutput(
             id: string,
           ) => resolveStableHashedDistChunkName({ facadeModuleId: id })!,
         },
+        // 开发版入口共用模板助手，先固定其归属，防止递归分包将其并入运行时。
+        ...(configService.isDev && options.runtime !== 'web'
+          ? [{
+              debugName: 'weapp-vite:wevu-template',
+              priority: STABLE_VENDOR_CHUNK_PRIORITY + 1,
+              test: (id: string) => !isResolvedGraphWrapper(id) && resolveWevuStableVendorFileName(id) === 'weapp-vendors/wevu-template.js',
+              name: (_id: string) => 'weapp-vendors/wevu-template',
+            }]
+          : []),
         {
           debugName: 'weapp-vite:cross-package-shared-chunk',
           priority: CROSS_PACKAGE_SHARED_CHUNK_PRIORITY,

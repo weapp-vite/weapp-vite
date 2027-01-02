@@ -1,16 +1,9 @@
 import * as t from '@weapp-vite/ast/babelTypes'
 import { resolveStaticLiteralValue } from '../jsonMacros/static'
 
-export interface DefineOptionsStatementLike {
-  argPath?: {
-    node?: t.Node | null
-  }
-}
-
-export function resolveStaticDefineOptionsValues(statements: DefineOptionsStatementLike[]) {
+export function resolveStaticDefineOptionsValues(args: t.Node[]) {
   const values: unknown[] = []
-  for (const statement of statements) {
-    const arg = statement.argPath?.node
+  for (const arg of args) {
     if (!arg || !t.isExpression(arg)) {
       return undefined
     }

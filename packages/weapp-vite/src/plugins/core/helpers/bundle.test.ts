@@ -929,6 +929,34 @@ describe('core helper bundle', () => {
     expect(bundle['pages/hmr/index.js'].code).toContain('(require("../../weapp-vendors/wevu-src.js").__wevuCreateWevuComponent || require("../../weapp-vendors/wevu-src.js").to)({})')
   })
 
+  it('按完整源码复用运行时事实并按每轮消费者补齐导出', () => {
+    function build(alias: string, member: string) {
+      const name = 'weapp-vendors/wevu-src.js'
+      const runtime = {
+        type: 'chunk',
+        fileName: name,
+        imports: [],
+        code: `function ${alias}() {} function alpha() {} function bravo() {} export { ${alias} as defineComponent }`,
+      }
+      const consumer = {
+        type: 'chunk',
+        fileName: 'pages/index.js',
+        imports: [name],
+        code: `const api = require("../${name}");api.${alias}({});api.${member}();`,
+      }
+      stabilizeWevuRuntimeChunkAccess({ [name]: runtime, [consumer.fileName]: consumer } as any)
+      expect(consumer.code).toContain(`(api.__wevuDefineComponent || api.${alias})(`)
+      expect(runtime.code).toContain(`return ${alias};`)
+      expect(runtime.code).toContain(`return ${member};`)
+      return runtime.code
+    }
+
+    const first = build('aaa', 'alpha')
+    expect(build('aaa', 'bravo')).not.toContain('return alpha;')
+    expect(build('bbb', 'bravo')).not.toContain('return aaa;')
+    expect(build('aaa', 'alpha')).toBe(first)
+  })
+
   it('skips stable wevu access normalization when no runtime chunk exists', () => {
     const bundle = {
       'pages/hmr/index.js': {

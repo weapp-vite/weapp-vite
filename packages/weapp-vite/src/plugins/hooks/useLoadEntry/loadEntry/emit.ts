@@ -536,7 +536,7 @@ export async function emitEntryOutput(options: EmitEntryOutputOptions) {
         }
       }
 
-      code = injectNativePageLayoutRuntime(code, id, layoutPlan) ?? code
+      code = injectNativePageLayoutRuntime(code, id, layoutPlan, configService.isDev ? configService : undefined) ?? code
     }
     finally {
       recordEntryDuration('entryLayoutMs', layoutStartedAt)

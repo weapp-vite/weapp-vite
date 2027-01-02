@@ -23,3 +23,29 @@ it('loads real Babel presets only on the first synchronous WXS transform', async
   expect(result.code).toMatch(/require\(['"]\.\/helper\.sjs['"]\)/)
   expect(result.code).not.toContain(': number')
 }, 20_000)
+
+it.each(['wxs', 'filter'])('defers Babel core until the first synchronous %s transformation', async (kind) => {
+  const inlineUrl = new URL('../wxml/handle.ts', import.meta.url).href
+  const compilerUrl = new URL(kind === 'wxs' ? './index.ts' : './filter.ts', import.meta.url).href
+  const result = await runModuleLoadingProcess<{
+    before: boolean
+    after: boolean
+    output: string[]
+  }>(`
+    const loaded = () => loadedModules().some(url => url.includes('/node_modules/@babel/core/'))
+    await import(${JSON.stringify(inlineUrl)})
+    const compiler = await import(${JSON.stringify(compilerUrl)})
+    const before = loaded()
+    const output = [42, 43].map(value => {
+      const source = 'export const count: number = ' + value
+      if (${JSON.stringify(kind)} === 'filter') return compiler.transformFilterCode(source, 'inline.filter.ts').code
+      return compiler.transformWxsCode(source, { filename: 'inline.wxs.ts' }).result.code
+    })
+    process.stdout.write(JSON.stringify({ before, after: loaded(), output }))
+  `)
+  expect(result.before).toBe(false)
+  expect(result.after).toBe(true)
+  expect(result.output[0]).toContain('42')
+  expect(result.output[1]).toContain('43')
+  expect(result.output.join('')).not.toContain(': number')
+}, 20_000)

@@ -719,6 +719,34 @@ Page({
     expect(result).not.toContain('__wevuSetPageLayout')
   })
 
+  it('keeps native script output in sync with layout changes when the page source stays fixed', () => {
+    const session = {}
+    const filename = '/project/src/pages/home/index.ts'
+    const script = 'Page({ data: { count: 1 } })'
+    const layout = { file: 'default.vue', importPath: '/layouts/default', kind: 'vue' as const, layoutName: 'default', tagName: 'layout-default' }
+    const plan = { dynamicSwitch: true, currentLayout: layout, layouts: [layout], dynamicPropKeys: [] }
+    const transform = (source = script) => injectNativePageLayoutRuntime(source, filename, plan, session)
+    const original = transform()
+    expect(original).toContain('__wevuSetPageLayout')
+    expect(transform()).toBe(original)
+    layout.layoutName = 'admin'
+    expect(transform()).toMatch(/__wv_page_layout_name:\s*["']admin["']/)
+    for (const count of [1, 2]) {
+      const withProps = { ...plan, currentLayout: { ...layout, props: { count } } }
+      expect(injectNativePageLayoutRuntime(script, filename, withProps, session))
+        .toBe(injectNativePageLayoutRuntime(script, filename, withProps))
+    }
+    plan.dynamicSwitch = false
+    expect(transform()).toBe(script)
+    expect(transform('definePageMeta({ layout: false }); Page({})')).not.toContain('definePageMeta')
+    expect(() => transform('Page({')).toThrow()
+    expect(() => transform('Page({')).toThrow()
+    expect(transform('Page({ data: {} })')).toBe('Page({ data: {} })')
+    plan.dynamicSwitch = true
+    expect(() => transform('Component({})')).toThrow(filename)
+    expect(transform()).toBe(injectNativePageLayoutRuntime(script, filename, plan))
+  })
+
   it('rejects runtime expression props for native page dynamic layout plans', () => {
     expect(() => applyPageLayoutPlanToNativePage(
       {

@@ -83,7 +83,7 @@ const {
   ) => Promise<Record<string, any> | undefined>>
   const innerResolvePageLayoutPlan = vi.fn(async () => undefined)
   const innerApplyPageLayoutPlanToNativePage = vi.fn((result: any) => result)
-  const innerInjectNativePageLayoutRuntime = vi.fn((script: string | undefined) => script)
+  const innerInjectNativePageLayoutRuntime = vi.fn((script: string | undefined, _filename: string) => script)
   const innerCollectNativeLayoutAssets = vi.fn(async () => ({
     json: undefined,
     template: undefined,
@@ -2570,6 +2570,9 @@ describe('createEntryLoader', () => {
       }
     })
     mockFindTemplateEntry.mockImplementation(async (filepath: string) => {
+      if (filepath === pageScript) {
+        return { path: '/project/src/pages/home.wxml', predictions: [] }
+      }
       if (filepath === componentScript) {
         return {
           path: '/project/src/components/HelloWorld/HelloWorld.wxml',
@@ -2612,11 +2615,9 @@ describe('createEntryLoader', () => {
       expect.anything(),
     )
     expect(mockApplyPageLayoutPlanToNativePage).not.toHaveBeenCalled()
-    expect(mockInjectNativePageLayoutRuntime).not.toHaveBeenCalledWith(
-      expect.anything(),
-      componentScript,
-      expect.anything(),
-    )
+    const injectedFiles = mockInjectNativePageLayoutRuntime.mock.calls.map(([, filename]) => filename)
+    expect(injectedFiles).toContain(pageScript)
+    expect(injectedFiles).not.toContain(componentScript)
   })
 
   it('skips warnings for weui components when useExtendedLib is enabled', async () => {

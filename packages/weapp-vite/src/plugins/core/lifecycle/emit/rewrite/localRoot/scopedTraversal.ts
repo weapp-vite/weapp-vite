@@ -7,6 +7,7 @@ export function mayNeedScopedLocalRootRewrite(
   ast: unknown,
   mayNeedLiteralRewrite: (importee: string) => boolean,
   collectPlatformApiAccess = false,
+  importees?: Set<string>,
 ) {
   try {
     const visitorKeys = getVisitorKeys()
@@ -23,10 +24,13 @@ export function mayNeedScopedLocalRootRewrite(
       }
       if (node.type === 'CallExpression' && node.callee?.type === 'Identifier' && node.callee.name === 'require') {
         const importee = getRequireImportLiteral(node.arguments?.[0])
-        if (typeof importee === 'string' && (
-          importee.includes('miniprogram_npm') || mayNeedLiteralRewrite(importee)
-        )) {
-          return true
+        if (typeof importee === 'string') {
+          if (importee.includes('miniprogram_npm') || mayNeedLiteralRewrite(importee)) {
+            return true
+          }
+          if (importees && importees.size <= 64) {
+            importees.add(importee)
+          }
         }
       }
 

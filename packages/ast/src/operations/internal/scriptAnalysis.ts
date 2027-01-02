@@ -1,10 +1,11 @@
 import type { Program } from '@oxc-project/types'
 import type { AstEngineName, AstParserLike } from '../../types'
 import type { FeatureFlagOptions } from '../featureFlags'
+import { walk } from 'oxc-walker'
 import { parseJsLikeWithEngine } from '../../engine'
 import { collectFeatureFlagsWithBabel, collectFeatureFlagsWithOxc, mayContainFeatureFlagHints } from '../featureFlags'
-import { hasPlatformApiMemberExpression, mayContainPlatformApiIdentifierByText } from '../platformApi'
-import { hasStaticRequireCall, mayContainRequireCallByText } from '../require'
+import { isPlatformApiMemberExpression, mayContainPlatformApiIdentifierByText } from '../platformApi'
+import { isStaticRequireCall, mayContainRequireCallByText } from '../require'
 
 interface JsScriptFactOptions {
   engine?: AstEngineName
@@ -29,40 +30,40 @@ function collectFeatureFlagsWithJs<TFeature extends string>(
   }
 }
 
-/** 复用既有文本与 AST predicate，保留默认保守结果和 parserLike。 */
-function mayContainScriptFactWithJs(
-  code: string,
-  options: JsScriptFactOptions | undefined,
-  mayContainByText: (code: string) => boolean,
-  inspectAst: (ast: Program) => boolean,
-): boolean {
-  const engine = options?.engine ?? 'babel'
-  if (engine !== 'oxc') {
-    return true
+/* 两个预检共享一次解析和遍历，解析失败时保留有文本提示的候选。 */
+function inspectScript(code: string, options?: JsScriptFactOptions) {
+  if (options?.engine !== 'oxc') {
+    return { hasPlatformApiAccess: true, hasStaticRequireLiteral: true }
   }
-  if (!mayContainByText(code)) {
-    return false
+  const platform = mayContainPlatformApiIdentifierByText(code)
+  const requireCall = mayContainRequireCallByText(code)
+  let hasPlatformApiAccess = false
+  let hasStaticRequireLiteral = false
+  if (platform || requireCall) {
+    try {
+      const ast = parseJsLikeWithEngine(code, {
+        engine: 'oxc',
+        filename: 'inline.ts',
+        parserLike: options.parserLike,
+      }) as Program
+      walk(ast, {
+        enter(node) {
+          hasPlatformApiAccess ||= platform && isPlatformApiMemberExpression(node)
+          hasStaticRequireLiteral ||= requireCall && isStaticRequireCall(node)
+          if ((!platform || hasPlatformApiAccess) && (!requireCall || hasStaticRequireLiteral)) {
+            this.skip()
+          }
+        },
+      })
+    }
+    catch {
+      return { hasPlatformApiAccess: platform, hasStaticRequireLiteral: requireCall }
+    }
   }
-  try {
-    const ast = parseJsLikeWithEngine(code, {
-      engine,
-      filename: 'inline.ts',
-      parserLike: options?.parserLike,
-    }) as Program
-    return inspectAst(ast)
-  }
-  catch {
-    return true
-  }
+  return { hasPlatformApiAccess, hasStaticRequireLiteral }
 }
 
-/** 完整 fallback 的内部服务；该模块不属于 package entry。 */
 export const jsScriptAnalysisService = {
   collectFeatureFlags: collectFeatureFlagsWithJs,
-  mayContainPlatformApiAccess(code: string, options?: JsScriptFactOptions) {
-    return mayContainScriptFactWithJs(code, options, mayContainPlatformApiIdentifierByText, hasPlatformApiMemberExpression)
-  },
-  mayContainStaticRequireLiteral(code: string, options?: JsScriptFactOptions) {
-    return mayContainScriptFactWithJs(code, options, mayContainRequireCallByText, hasStaticRequireCall)
-  },
+  inspectScript,
 }

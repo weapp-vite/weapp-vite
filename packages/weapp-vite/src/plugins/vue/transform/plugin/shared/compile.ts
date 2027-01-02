@@ -79,48 +79,52 @@ export function finalizeTransformEntryCode(options: {
 }) {
   const { result, filename, styleBlocks, isPage, isApp, isDev, sourceMap = true, hmrStyleToken } = options
   const script = result.script ?? ''
-  const returned = new MagicString(script)
-  let hasMutation = false
+  // 仅在需要组合映射且存在实际编辑时，才创建 MagicString。
+  let prefix = ''
+  let suffix = ''
 
   if (styleBlocks?.length) {
-    const styleImports = buildWeappVueStyleRequests(filename, styleBlocks, { hmrToken: hmrStyleToken })
+    prefix = buildWeappVueStyleRequests(filename, styleBlocks, { hmrToken: hmrStyleToken })
       .map(request => `import ${JSON.stringify(request)};\n`)
       .join('')
-    returned.prepend(styleImports)
-    hasMutation = true
   }
 
   if (!isApp && !result.script?.trim()) {
-    returned.append(resolveScriptlessVueEntryStub(isPage))
-    hasMutation = true
+    suffix += resolveScriptlessVueEntryStub(isPage)
   }
 
   const macroHash = result.meta?.jsonMacroHash
   if (macroHash && isDev) {
-    returned.append(`\n;Object.defineProperty({}, '__weappViteJsonMacroHash', { value: ${JSON.stringify(macroHash)} })\n`)
-    hasMutation = true
+    suffix += `\n;Object.defineProperty({}, '__weappViteJsonMacroHash', { value: ${JSON.stringify(macroHash)} })\n`
   }
 
   const defineOptionsHash = result.meta?.defineOptionsHash
   if (defineOptionsHash && isDev) {
-    returned.append(`\n;Object.defineProperty({}, '__weappViteDefineOptionsHash', { value: ${JSON.stringify(defineOptionsHash)} })\n`)
-    hasMutation = true
+    suffix += `\n;Object.defineProperty({}, '__weappViteDefineOptionsHash', { value: ${JSON.stringify(defineOptionsHash)} })\n`
   }
 
-  const generatedMap = hasMutation && sourceMap
-    ? returned.generateMap({
-      hires: true,
-      includeContent: true,
-      source: filename,
-      file: filename,
-    }) as unknown as EncodedSourceMapLike
-    : null
-
+  if (!sourceMap) {
+    return { code: prefix + script + suffix, map: null }
+  }
+  if (!prefix && !suffix) {
+    return { code: script, map: composeSourceMaps(null, result.scriptMap) }
+  }
+  const returned = new MagicString(script)
+  if (prefix) {
+    returned.prepend(prefix)
+  }
+  if (suffix) {
+    returned.append(suffix)
+  }
+  const generatedMap = returned.generateMap({
+    hires: true,
+    includeContent: true,
+    source: filename,
+    file: filename,
+  }) as unknown as EncodedSourceMapLike
   return {
     code: returned.toString(),
-    map: sourceMap
-      ? composeSourceMaps(generatedMap as EncodedSourceMapLike | null, result.scriptMap)
-      : null,
+    map: composeSourceMaps(generatedMap, result.scriptMap),
   }
 }
 

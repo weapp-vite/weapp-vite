@@ -195,6 +195,7 @@ export function compileVueTemplateToWxml(
       inlineExpressionSeed: 0,
       functionPropPaths: new Set(),
       functionPropNames: Array.from(options?.functionPropNames ?? []),
+      astEngine: options?.astEngine,
       templateSafeCallNames: new Set(options?.templateSafeCallNames ?? []),
       wevuComponentTags: options?.wevuComponentTags ? new Set(options.wevuComponentTags) : undefined,
       miniProgramComponentTags: options?.miniProgramComponentTags ? new Set(options.miniProgramComponentTags) : undefined,

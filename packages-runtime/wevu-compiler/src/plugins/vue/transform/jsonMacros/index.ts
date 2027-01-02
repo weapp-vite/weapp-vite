@@ -2,7 +2,7 @@ import type { EncodedSourceMapLike } from '../../../../utils/sourcemap'
 import { createHash } from 'node:crypto'
 import { collectKeptStatementPaths } from './analyze'
 import { evaluateScriptSetupJsonMacro } from './execute'
-import { assertSingleMacro, collectMacroCallPaths, findProgramPath, mayContainJsonMacro, parseScriptSetupAst } from './parse'
+import { assertSingleMacro, collectMacroCallPaths, collectMacroCalls, findProgramPath, mayContainJsonMacro, parseScriptSetupAst } from './parse'
 import { stripJsonMacroCallsFromCode, stripScriptSetupMacroStatements } from './rewrite'
 import { resolveStaticJsonMacroConfig } from './static'
 
@@ -47,6 +47,7 @@ function withSourceMap(
 
 async function evaluateJsonMacroConfig(
   content: string,
+  originalAst: ReturnType<typeof parseScriptSetupAst>,
   filename: string,
   lang?: string,
   options?: JsonMacroExtractionOptions,
@@ -54,7 +55,7 @@ async function evaluateJsonMacroConfig(
   const contentForEval = options?.preambleContent
     ? `${options.preambleContent}\n${content}`
     : content
-  const ast = parseScriptSetupAst(contentForEval, filename)
+  const ast = contentForEval === content ? originalAst : parseScriptSetupAst(contentForEval, filename)
   const { macroNames, macroStatements } = collectMacroCallPaths(ast, filename)
   const macroName = assertSingleMacro(macroNames, filename)
   if (!macroName || !macroStatements.length) {
@@ -87,13 +88,14 @@ async function extractJsonMacroFromScriptSetupInternal(
   lang?: string,
   options?: JsonMacroExtractionOptions,
   sourceMap?: ScriptSetupSourceMapOptions,
+  parse?: (source: string) => ReturnType<typeof parseScriptSetupAst>,
 ): Promise<JsonMacroExtractionResultWithMap> {
   if (!mayContainJsonMacro(content)) {
     return { stripped: content }
   }
 
-  const ast = parseScriptSetupAst(content, filename)
-  const { macroNames, macroStatements } = collectMacroCallPaths(ast, filename)
+  const ast = parseScriptSetupAst(content, filename, parse)
+  const { macroNames, calls } = collectMacroCalls(ast, filename)
   assertSingleMacro(macroNames, filename)
 
   const rewrite = stripScriptSetupMacroStatements(
@@ -112,7 +114,7 @@ async function extractJsonMacroFromScriptSetupInternal(
     .digest('hex')
     .slice(0, 12)
 
-  const staticConfig = resolveStaticJsonMacroConfig(macroStatements, options)
+  const staticConfig = resolveStaticJsonMacroConfig(calls, options)
   if (staticConfig) {
     return withSourceMap({
       stripped,
@@ -123,7 +125,7 @@ async function extractJsonMacroFromScriptSetupInternal(
     }, rewrite)
   }
 
-  const result = await evaluateJsonMacroConfig(content, filename, lang, options)
+  const result = await evaluateJsonMacroConfig(content, ast, filename, lang, options)
   return withSourceMap(
     result
       ? { stripped, config: result.config, macroHash, dependencies: result.dependencies }
@@ -151,8 +153,9 @@ export async function extractJsonMacroFromScriptSetupWithSourceMap(
   lang: string | undefined,
   options: JsonMacroExtractionOptions | undefined,
   sourceMap: ScriptSetupSourceMapOptions | undefined,
+  parse?: (source: string) => ReturnType<typeof parseScriptSetupAst>,
 ) {
-  return await extractJsonMacroFromScriptSetupInternal(content, filename, lang, options, sourceMap)
+  return await extractJsonMacroFromScriptSetupInternal(content, filename, lang, options, sourceMap, parse)
 }
 
 export { stripJsonMacroCallsFromCode }

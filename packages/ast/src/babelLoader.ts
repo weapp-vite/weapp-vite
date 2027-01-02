@@ -1,7 +1,14 @@
+import type * as BabelCore from '@babel/core'
 import { createRequire } from 'node:module'
 
 const nodeRequire = createRequire(import.meta.url)
 let babelPrimed = false
+let core: typeof BabelCore | undefined
+
+/** 同步脚本转换与异步后端共用同一份核心模块，加载失败后允许重试。 */
+export function loadBabelCore(): typeof BabelCore {
+  return core ??= nodeRequire('@babel/core') as typeof BabelCore
+}
 
 function primeBabelDependencies() {
   if (babelPrimed) {
@@ -9,7 +16,7 @@ function primeBabelDependencies() {
   }
   // 在异步插件图开始 linking 前，同步完成 core 及 AST 自身依赖的初始化。
   // 即使未来 core 与 AST 使用不同版本，也不能只依赖 core 的传递依赖预热。
-  nodeRequire('@babel/core')
+  loadBabelCore()
   nodeRequire('@babel/parser')
   nodeRequire('@babel/generator')
   nodeRequire('@babel/traverse')

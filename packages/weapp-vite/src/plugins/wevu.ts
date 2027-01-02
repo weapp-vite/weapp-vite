@@ -85,6 +85,11 @@ export function createWevuAutoPageFeaturesPlugin(ctx: CompilerContext): Plugin {
           scanDirtySynced = false
         }
 
+        // 先同步扫描状态，避免无特性模块掩盖页面清单变化。
+        if (!mayNeedWevuPageFeatureAnalysis(code)) {
+          return null
+        }
+
         const sourceId = normalizeFsResolvedId(id)
         if (!sourceId) {
           return null
@@ -103,10 +108,6 @@ export function createWevuAutoPageFeaturesPlugin(ctx: CompilerContext): Plugin {
         const startedAt = performance.now()
 
         try {
-          // 无页面特性的脚本不应触发每轮构建的页面清单加载。
-          if (!mayNeedWevuPageFeatureAnalysis(code)) {
-            return null
-          }
           const pageMatcher = matcher ?? (matcher = createCompilerPageMatcher(configService, scanService))
           let isPageFile = pageFileCache.get(filename)
           if (isPageFile === undefined) {

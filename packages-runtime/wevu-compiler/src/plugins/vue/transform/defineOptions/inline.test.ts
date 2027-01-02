@@ -68,6 +68,39 @@ defineOptions({
     })
   })
 
+  it('rebuilds maps and dependencies for each SFC sharing a static setup', async () => {
+    const code = 'defineOptions({ name: \'SharedCard\' })'
+    const parse = vi.fn((text: string) => babelParse(text, BABEL_TS_MODULE_PARSER_OPTIONS))
+    const compile = (prefix: string, sourceFile: string) => inlineScriptSetupDefineOptionsArgs(code, sourceFile, 'ts', {
+      offset: prefix.length,
+      source: prefix + code,
+      sourceFile,
+    }, parse)
+    const first = await compile('<script setup>', 'First.vue')
+    first.dependencies.push('mutated')
+    const second = await compile('<template>😀</template>\n<script setup>', 'Second.vue')
+    expect(parse).toHaveBeenCalledTimes(1)
+    expect(second.code).toBe(first.code)
+    expect(second.dependencies).toEqual([])
+    expect(second.map?.sources).toEqual(['Second.vue'])
+    expect(second.map?.sourcesContent).toEqual([`<template>😀</template>\n<script setup>${code}`])
+    expect(first.map?.mappings).not.toEqual(second.map?.mappings)
+  })
+
+  it('evaluates dynamic options again when only the imported value changes', async () => {
+    await withTempProject(async (projectDir) => {
+      const file = path.join(projectDir, 'value.ts')
+      const source = 'import { name } from \'./value\'\ndefineOptions({ name })'
+      for (const value of ['First', 'Other']) {
+        await fs.writeFile(file, `export const name = '${value}'\n`, 'utf8')
+        const result = await inlineScriptSetupDefineOptionsArgs(source, path.join(projectDir, 'index.ts'), 'ts')
+        expect(result.code).toContain(`name: "${value}"`)
+        expect(result.dependencies.some(dep => dep.includes('value'))).toBe(true)
+      }
+      expect(bundleRequireMock).toHaveBeenCalledTimes(2)
+    })
+  })
+
   it('inlines defineOptions value resolved from local/imported symbols', async () => {
     await withTempProject(async (projectDir) => {
       const filename = path.join(projectDir, 'index.ts')

@@ -310,48 +310,39 @@ export function collectComponentPropsWithBabel(code: string): ComponentPropMap {
 }
 
 export function collectComponentPropsWithOxc(code: string): ComponentPropMap {
-  const ast = parseJsLikeWithEngine(code, {
-    engine: 'oxc',
-    filename: 'inline.ts',
-  }) as any
-  const props: ComponentPropMap = new Map()
-  const bindings = new Map<string, any>()
-  let resolved = false
-
-  walk(ast, {
+  let ast
+  try {
+    ast = parseJsLikeWithEngine(code, { engine: 'oxc', filename: 'inline.tsx' })
+  }
+  catch {
+    return collectComponentPropsWithBabel(code)
+  }
+  let props: ComponentPropMap = new Map()
+  let needsScope = false
+  walk(ast as any, {
     enter(node) {
-      if (resolved) {
+      if (props.size || needsScope) {
         this.skip()
         return
       }
-
-      if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier') {
-        const optionsObject = resolveOptionsObjectExpression(node.init, bindings)
-        if (optionsObject) {
-          bindings.set(node.id.name, optionsObject)
-        }
+      if (node.type !== 'CallExpression' || node.optional) {
         return
       }
-
-      if (node.type !== 'CallExpression') {
-        return
+      let argument = node.arguments[0]
+      while (argument?.type === 'TSAsExpression' || argument?.type === 'TSSatisfiesExpression'
+        || argument?.type === 'TSNonNullExpression' || argument?.type === 'ParenthesizedExpression') {
+        argument = argument.expression
       }
-
-      const [options] = node.arguments ?? []
-      const optionsObject = resolveOptionsObjectExpression(options, bindings)
-      if (!optionsObject) {
-        return
+      // 标识符需要词法绑定，不能用文件级同名声明猜测作用域。
+      if (argument?.type === 'Identifier') {
+        needsScope = true
       }
-
-      resolved = true
-      for (const [key, value] of extractComponentProperties(optionsObject)) {
-        props.set(key, value)
+      else if (argument?.type === 'ObjectExpression') {
+        props = extractComponentProperties(argument)
       }
-      this.skip()
     },
   })
-
-  return props
+  return needsScope ? collectComponentPropsWithBabel(code) : props
 }
 
 /**

@@ -29,7 +29,7 @@ it('loads the compiler only for JSON macros and keeps configurations independent
       process.stdout.write(JSON.stringify({
         plain: plain === undefined, script: script === undefined, json, contextJson, contextJsonWarm, lazy, configs,
         invalid: invalid === undefined, retry,
-        owner: countOwner(), backend: countBackend('wevu/compiler'),
+        core: countCore(), owner: countOwner(), backend: countBackend('wevu/compiler'),
       }))
     }
     finally {
@@ -47,7 +47,8 @@ it('loads the compiler only for JSON macros and keeps configurations independent
     configs: [{ navigationBarTitleText: 'first' }, { navigationBarTitleText: 'second' }],
     invalid: true,
     retry: { navigationBarTitleText: 'retry' },
-    owner: 5,
+    core: 0,
+    owner: 0,
     backend: 1,
   })
 })

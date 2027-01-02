@@ -121,17 +121,39 @@ describe('stateful patch external modules', () => {
       .toThrow('different npm roots')
   })
 
+  it('preserves dynamic imports, module-like text and the original map without static imports', () => {
+    const code = [
+      '/* export default "注释" */',
+      'const message = "import * as data from source";',
+      'const load = () => import("./lazy.js");',
+    ].join('\r\n')
+    const sources: string[][] = []
+    const result = transformStatefulHmrPatchImports(code, {
+      filename: 'pull.js',
+      resolveImport() {
+        throw new Error('Dynamic import must not be resolved as an external binding')
+      },
+      onMap: map => sources.push([...(map.sourcesContent ?? [])].map(String)),
+    })
+    expect(result).toBe(code)
+    expect(sources).toEqual([[code]])
+  })
+
   it('preserves side effects and rejects unsupported module syntax before publication', () => {
     const options = { filename: 'update.js', resolveImport: () => '../setup.js' }
     const code = transformStatefulHmrPatchImports('import "setup"; register();', options)
     expect(code).toContain('require("../setup.js");')
     expect(code).toContain('register();')
+    expect(() => transformStatefulHmrPatchImports('export {};', options)).toThrow('register exports through the runtime')
     expect(() => transformStatefulHmrPatchImports('export const value = 1;', options)).toThrow('register exports through the runtime')
     expect(() => transformStatefulHmrPatchImports('import value from "setup";', options)).toThrow('Unsupported Stateful HMR external import')
   })
 
   it('distinguishes unsupported patch structure from an ordinary parser error', () => {
     const options = { filename: 'update.js', resolveImport: () => '../setup.js' }
+    expect(() => transformStatefulHmrPatchImports('let value; let value;', options)).toThrow(SyntaxError)
+    const ts = 'const value: number = 1'
+    expect(transformStatefulHmrPatchImports(ts, options)).toBe(ts)
     let capability: unknown
     let syntax: unknown
     try {

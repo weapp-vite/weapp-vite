@@ -322,55 +322,46 @@ pub fn analyze_compiler_scripts_native(
 ) -> Vec<Option<NativeCompilerScriptAnalysis>> {
     let mut results: Vec<Option<NativeCompilerScriptAnalysis>> =
         (0..inputs.len()).map(|_| None).collect();
-    let mut groups: HashMap<
-        (
-            String,
-            Option<String>,
-            Option<Vec<String>>,
-            Option<String>,
-            bool,
-        ),
-        Vec<usize>,
-    > = HashMap::new();
-    for (index, input) in inputs.iter().enumerate() {
+    // 语法只取决于源码与文件名。同源的不同采集请求共用解析结果，诊断参数仍逐组隔离。
+    type Request = (Option<Vec<String>>, Option<String>, bool);
+    type Requests = HashMap<Request, Vec<usize>>;
+    let mut groups: HashMap<(String, Option<String>), Requests> = HashMap::new();
+    for (index, input) in inputs.into_iter().enumerate() {
         let Ok(code) = String::from_utf16(&input.code) else {
             continue;
         };
-        let key = (
-            code,
-            input.filename.clone(),
-            input.page_feature_modules.clone(),
-            input.page_feature_hook_to_feature_json.clone(),
+        let request = (
+            input.page_feature_modules,
+            input.page_feature_hook_to_feature_json,
             input.collect_on_page_scroll_diagnostics.unwrap_or(false),
         );
-        groups.entry(key).or_default().push(index);
+        groups
+            .entry((code, input.filename))
+            .or_default()
+            .entry(request)
+            .or_default()
+            .push(index);
     }
 
-    for (
-        (
-            code,
-            filename,
-            page_feature_modules,
-            page_feature_hook_to_feature_json,
-            collect_on_page_scroll_diagnostics,
-        ),
-        matching,
-    ) in groups
-    {
+    for ((code, filename), requests) in groups {
         let allocator = oxc_allocator::Allocator::default();
-        // 有恢复诊断的 AST 不能证明宏诊断完整，逐项交回原编译器处理。
         let Some(program) = parse_program(&allocator, &code, filename, true) else {
             continue;
         };
-        let analysis = analyze_compiler_script_program(
-            &program,
-            &code,
-            page_feature_modules.as_deref(),
-            page_feature_hook_to_feature_json.as_deref(),
-            collect_on_page_scroll_diagnostics,
-        );
-        for index in matching {
-            results[index] = analysis.clone();
+        for ((modules, hooks, scroll), matching) in requests {
+            let analysis = analyze_compiler_script_program(
+                &program,
+                &code,
+                modules.as_deref(),
+                hooks.as_deref(),
+                scroll,
+            );
+            if let Some((&first, duplicates)) = matching.split_first() {
+                for &index in duplicates {
+                    results[index] = analysis.clone();
+                }
+                results[first] = analysis;
+            }
         }
     }
     results
