@@ -25,6 +25,8 @@ function analyze(source: string, modules: Record<string, string> = {}) {
 }
 
 const share = 'import { useShareAppMessage } from \'@weapp-vite/react\'\n'
+const mini = 'import * as Mini from \'@weapp-vite/react\'\n'
+const library = `${share}export function ShareCard() { useShareAppMessage(() => ({})); return null }\nShareCard.displayName = 'ShareCard'\nexport function Plain() { return null }`
 const panel = `${share}export function Panel() { useShareAppMessage(() => ({})); return null }\nexport default Panel`
 
 it.each<[string, string, Record<string, string>?]>([
@@ -64,8 +66,33 @@ it.each<[string, string, Record<string, string>?]>([
   ['component used only as a type', 'import { Panel } from \'./panel\'\nimport type Other from \'./panel\'\nexport default (props: { panel: typeof Panel, other: Other }) => null', { 'panel.tsx': panel }],
   ['shadowed name', `${share}export default (props) => { const { useShareAppMessage } = props; useShareAppMessage(); return null }`],
   ['same name from another module', 'import { useShareAppMessage } from \'./hooks\'\nexport default () => { useShareAppMessage(); return null }', { 'hooks.ts': 'export const useShareAppMessage = () => {}' }],
+  ['namespace destructured outside the component', `${mini}const { View } = Mini\nexport default () => <View />`],
+  ['namespace destructured inside the component', `${mini}export default () => { const { View, useShareAppMessage } = Mini; return <View /> }`],
+  ['namespace re-exported by a barrel', 'import { Mini } from \'./runtime\'\nexport default () => <Mini.View />', { 'runtime.ts': 'export * as Mini from \'@weapp-vite/react\'' }],
+  ['sibling export with a top-level assignment', 'import { Plain } from \'./library\'\nexport default () => <Plain />', { 'library.tsx': library }],
+  ['sibling export of a destructured namespace', 'import * as Library from \'./library\'\nconst { Plain } = Library\nexport default () => <Plain />', { 'library.tsx': library }],
+  ['top-level assignment to an unused import', 'import { ShareCard } from \'./library\'\nShareCard.title = \'share\'\nexport default () => null', { 'library.tsx': library }],
+  ['namespace destructured by an exporting module', 'import { View } from \'./ui\'\nexport default () => <View />', { 'ui.ts': `${mini}export const { View, useShareAppMessage } = Mini` }],
+  ['namespace behind two barrels', 'import { Mini } from \'./barrel\'\nexport default () => <Mini.View />', { 'barrel.ts': 'export * from \'./runtime\'', 'runtime.ts': 'export * as Mini from \'@weapp-vite/react\'' }],
+  ['sibling export with wrapped and conditional top-level statements', 'import { Plain } from \'./library\'\nexport default () => <Plain />', {
+    'library.tsx': `${library}\nconst Wrapped = memo(ShareCard)\nif (import.meta.env.DEV) { (Wrapped as any).displayName = 'Wrapped' }\nObject.assign(ShareCard, { title: '' })\nexport { Wrapped }\nexport default ShareCard`,
+  }],
 ])('keeps the event disabled: %s', async (_name, source, modules) => {
   expect(await analyze(source, modules)).toEqual([])
+})
+
+it.each<[string, string, string[], Record<string, string>?]>([
+  ['renamed hook destructured outside the component', `${mini}const { View, usePageScroll: useScroll, useShareAppMessage } = Mini\nexport default () => { useScroll(() => {}); return <View /> }`, ['onPageScroll']],
+  ['hook destructured inside the component', `${mini}export default () => { const { usePageScroll, useShareTimeline = null } = Mini; usePageScroll(() => {}); return null }`, ['onPageScroll']],
+  ['hook of a namespace re-exported by a barrel', 'import { Mini } from \'./runtime\'\nexport default () => { Mini.useShareTimeline(() => ({})); return null }', ['onShareTimeline'], { 'runtime.ts': 'import * as Mini from \'@weapp-vite/react\'\nexport { Mini }' }],
+  ['component with a top-level assignment', 'import { ShareCard } from \'./library\'\nexport default () => <ShareCard />', ['onShareAppMessage'], { 'library.tsx': library }],
+  ['default export with a top-level assignment', `import { ShareCard } from './library'\nexport default function Home() { return null }\nHome.Card = ShareCard`, ['onShareAppMessage'], { 'library.tsx': library }],
+  ['compound component assembled from imports', 'import { Card } from \'./card\'\nimport { ShareCard } from \'./library\'\nCard.Share = ShareCard\nexport default () => <Card.Share />', ['onShareAppMessage'], { 'card.tsx': 'export function Card() { return null }', 'library.tsx': library }],
+  ['hook destructured from a re-exported namespace', 'import { Mini } from \'./barrel\'\nconst { usePageScroll } = Mini\nexport default () => { usePageScroll(() => {}); return null }', ['onPageScroll'], { 'barrel.ts': 'export * from \'./runtime\'', 'runtime.ts': 'export * as Mini from \'@weapp-vite/react\'' }],
+  ['value registered by a top-level statement', 'import { ShareCard } from \'./library\'\nconst registry = new Map()\nregistry.set(\'share\', ShareCard)\nexport default () => createElement(registry.get(\'share\'))', ['onShareAppMessage'], { 'library.tsx': library }],
+  ['namespace members that cannot be determined', `${mini}const { View, ...rest } = Mini\nexport default () => { rest.usePageScroll(() => {}); return <View /> }`, ['onPageScroll', 'onShareAppMessage', 'onShareTimeline']],
+])('enables exactly the events in use: %s', async (_name, source, expected, modules) => {
+  expect(await analyze(source, modules)).toEqual(expected)
 })
 
 it('collects every used event and follows changed modules', async () => {

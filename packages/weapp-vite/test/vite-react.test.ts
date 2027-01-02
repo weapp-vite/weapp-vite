@@ -239,6 +239,31 @@ it('defines share and scroll handlers only for pages whose components use the ho
   expect(page.onShareAppMessage({ from: 'menu' })).toEqual({ title: 'order:menu' })
 })
 
+it('keeps share and scroll events off pages that only reach a hook through its namespace or module', async () => {
+  const { root, config } = await fixture('src', entriesSource)
+  const namespace = 'import * as Mini from \'@weapp-vite/react\'\n'
+  await writeFile(path.join(root, 'src/library.tsx'), `import { useShareAppMessage } from '@weapp-vite/react'
+export function ShareCard() { useShareAppMessage(() => ({ title: 'share' })); return null }
+ShareCard.displayName = 'ShareCard'
+export function Plain() { return null }`)
+  const sources = {
+    'index': `${namespace}const { View } = Mini\nexport default () => <View />`,
+    'entry': `${namespace}export default function Home() { const { View, usePageScroll: useScroll } = Mini; useScroll(() => {}); return <View /> }`,
+    'entry-dynamic': 'import { Plain } from \'../../library\'\nexport default () => <Plain />',
+    'entry-events': 'import { ShareCard } from \'../../library\'\nexport default () => <ShareCard />',
+  }
+  for (const [page, source] of Object.entries(sources)) {
+    await writeFile(path.join(root, 'src/pages', page, 'index.tsx'), source)
+  }
+  await build(config)
+  const host = createHost(root)
+  const registered = Object.keys(sources).map((page) => {
+    host.load(`pages/${page}/index`)
+    return [page, pageEvents(host.registered.pages[`pages/${page}/index`]!)]
+  })
+  expect(registered).toEqual([['index', []], ['entry', ['onPageScroll']], ['entry-dynamic', []], ['entry-events', ['onShareAppMessage']]])
+})
+
 function readPageEvents(root: string) {
   const host = createHost(root)
   host.load('pages/entry/index')
@@ -253,8 +278,18 @@ it.each(['watch', 'classic', 'stateful-experimental'] as const)('updates page ev
   const host = mode === 'watch'
     ? await build({ ...config, build: { ...config.build, watch: { chokidar: { usePolling: true, interval: 50, binaryInterval: 50 } } } }) as RolldownWatcher
     : await createServer(config)
+  let initialBuild: string | undefined = mode === 'watch' ? undefined : 'END'
+  if ('on' in host) {
+    host.on('event', (event) => {
+      if (event.code === 'END' || event.code === 'ERROR') {
+        initialBuild ??= event.code
+      }
+    })
+  }
   try {
     const poll = () => expect.poll(() => readPageEvents(root), { timeout: 15_000 })
+    // 产物可读时原生 watcher 可能还没有完成依赖的监听注册，首次修改前等待首轮结束。
+    await expect.poll(() => initialBuild, { timeout: 15_000 }).toBe('END')
     await poll().toEqual([])
     await writeFile(hook, shareHook)
     await poll().toEqual(['onPageScroll', 'onShareAppMessage'])

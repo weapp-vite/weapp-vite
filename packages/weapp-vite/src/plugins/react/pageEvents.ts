@@ -15,8 +15,13 @@ const PAGE_EVENT_HOOKS = {
 
 export type ReactPageEvent = typeof PAGE_EVENT_HOOKS[keyof typeof PAGE_EVENT_HOOKS]
 
-/** 对其他模块导出的引用；`name` 为空表示可能使用全部导出。 */
+/** 对其他模块导出的引用。 */
 interface ModuleReference {
+  /** 原样转发导入的值（重导出）；使用方的成员访问作用在被转发的值上。 */
+  forward?: boolean
+  /** 只用到该导出的这个成员，例如 `Icons.Close`。 */
+  member?: string
+  /** 为空表示整个命名空间，可能使用全部导出。 */
   name?: string
   source: string
 }
@@ -48,31 +53,64 @@ function parseModule(code: string, id: string) {
   return parse(code, { ...BABEL_TS_MODULE_PARSER_OPTIONS, plugins }) as File
 }
 
-function readNamespaceMember({ node, parent }: NodePath) {
+function hasValueReference(binding: Binding | undefined) {
+  return Boolean(binding?.referencePaths.some(path => !path.findParent(parent => parent.isTSType())))
+}
+
+/** 返回解构实际用到的成员；用到剩余元素或计算属性时无法确定，返回 `undefined`。 */
+function readDestructuredMembers(pattern: t.ObjectPattern, isUsed: (local: string) => boolean) {
+  const members: string[] = []
+  for (const property of pattern.properties) {
+    if (!Object.keys(t.getBindingIdentifiers(property)).some(isUsed)) {
+      continue
+    }
+    if (!t.isObjectProperty(property) || (property.computed ? !t.isStringLiteral(property.key) : !t.isIdentifier(property.key))) {
+      return undefined
+    }
+    members.push(readName(property.key as t.Identifier | t.StringLiteral))
+  }
+  return members
+}
+
+/** 返回引用处用到的成员；作为整体使用时返回 `undefined`。 */
+function readMembers(reference: NodePath) {
+  const { node, parent, scope } = reference
   if (t.isJSXMemberExpression(parent) && parent.object === node) {
-    return parent.property.name
+    return [parent.property.name]
   }
   if ((t.isMemberExpression(parent) || t.isOptionalMemberExpression(parent)) && parent.object === node) {
     if (t.isStringLiteral(parent.property)) {
-      return parent.property.value
+      return [parent.property.value]
     }
-    return !parent.computed && t.isIdentifier(parent.property) ? parent.property.name : undefined
+    return !parent.computed && t.isIdentifier(parent.property) ? [parent.property.name] : undefined
   }
-  return undefined
+  return t.isVariableDeclarator(parent) && parent.init === node && t.isObjectPattern(parent.id)
+    ? readDestructuredMembers(parent.id, local => hasValueReference(scope.getBinding(local)))
+    : undefined
 }
 
-function readImport(binding: Binding, reference?: NodePath): ModuleReference | undefined {
+function createImportReferences(binding: Binding, members: string[] | undefined, forward: boolean): ModuleReference[] | undefined {
   const { node, parent } = binding.path
   if (!t.isImportDeclaration(parent)) {
     return undefined
   }
   const source = parent.source.value
-  if (t.isImportSpecifier(node)) {
-    return { name: readName(node.imported), source }
+  if (t.isImportNamespaceSpecifier(node)) {
+    return members ? members.map(name => ({ name, source })) : [{ forward, source }]
   }
-  return t.isImportDefaultSpecifier(node)
-    ? { name: 'default', source }
-    : { name: reference && readNamespaceMember(reference), source }
+  const name = t.isImportSpecifier(node) ? readName(node.imported) : 'default'
+  return members ? members.map(member => ({ member, name, source })) : [{ forward, name, source }]
+}
+
+/** 绑定来自导入，或来自对导入的顶层解构时，返回它引用的导出。 */
+function readImports(binding: Binding, reference?: NodePath) {
+  const { node, scope } = binding.path
+  if (t.isVariableDeclarator(node) && t.isObjectPattern(node.id) && t.isIdentifier(node.init)) {
+    const origin = scope.getBinding(node.init.name)
+    const members = readDestructuredMembers(node.id, local => local === binding.identifier.name)
+    return origin && createImportReferences(origin, members, false)
+  }
+  return createImportReferences(binding, reference && readMembers(reference), !reference)
 }
 
 /** 返回包含引用的顶层声明；同一条 `const` 语句中的每个变量分别归属。 */
@@ -98,48 +136,61 @@ function collectModuleReferences(code: string, id: string): ModuleReferences {
         }
       }
 
-      function collect(roots: t.Node[]) {
+      // `Card.Panel = Panel` 等顶层语句只随其中提到的绑定生效，不影响同模块的其他导出。
+      const statements = new Map<Binding, t.Node[]>()
+      for (const statement of program.node.body) {
+        for (const { binding } of t.isDeclaration(statement) ? [] : uses.get(statement) ?? []) {
+          statements.set(binding, [...statements.get(binding) ?? [], statement])
+        }
+      }
+
+      function collect(roots: t.Node[], bindings: Array<Binding | undefined> = []) {
         const references: ModuleReference[] = []
         const visited = new Set(roots)
+        function use(binding: Binding, reference?: NodePath) {
+          for (const statement of statements.get(binding) ?? []) {
+            visited.add(statement)
+          }
+          const imported = readImports(binding, reference)
+          if (imported) {
+            references.push(...imported)
+          }
+          else {
+            visited.add(binding.path.node)
+          }
+        }
+        for (const binding of bindings) {
+          if (binding) {
+            use(binding)
+          }
+        }
         for (const node of visited) {
           for (const { binding, reference } of uses.get(node) ?? []) {
-            const imported = readImport(binding, reference)
-            if (imported) {
-              references.push(imported)
-            }
-            else {
-              visited.add(binding.path.node)
-            }
+            use(binding, reference)
           }
         }
         return references
       }
-      function collectBinding(name: string) {
-        const binding = program.scope.getBinding(name)
-        const imported = binding && readImport(binding)
-        return imported ? [imported] : collect(binding ? [binding.path.node] : [])
-      }
+      const collectBinding = (name: string | undefined) => collect([], [name === undefined ? undefined : program.scope.getBinding(name)])
 
-      // `Card.Header = Header` 等顶层语句随模块执行，对每个导出都有效。
-      const executed = collect(program.node.body.filter(statement => !t.isDeclaration(statement)))
-      function addExport(name: string, references: ModuleReference[]) {
-        result.exports.set(name, [...references, ...executed])
-      }
       for (const statement of program.node.body) {
         if (t.isExportAllDeclaration(statement)) {
           result.stars.push(statement.source.value)
         }
         else if (t.isExportDefaultDeclaration(statement)) {
-          addExport('default', collect([statement.declaration]))
+          const { declaration } = statement
+          const name = 'id' in declaration && declaration.id ? declaration.id.name : undefined
+          result.exports.set('default', collect([declaration], [name === undefined ? undefined : program.scope.getBinding(name)]))
         }
         else if (t.isExportNamedDeclaration(statement)) {
           for (const name of Object.keys(statement.declaration ? t.getOuterBindingIdentifiers(statement.declaration) : {})) {
-            addExport(name, collectBinding(name))
+            result.exports.set(name, collectBinding(name))
           }
           const source = statement.source?.value
           for (const specifier of statement.specifiers) {
+            // `export * as Name from` 没有本地名称，转发整个命名空间。
             const local = t.isExportSpecifier(specifier) ? readName(specifier.local) : undefined
-            addExport(readName(specifier.exported), source ? [{ name: local, source }] : collectBinding(local!))
+            result.exports.set(readName(specifier.exported), source ? [{ forward: true, name: local, source }] : collectBinding(local))
           }
         }
       }
@@ -179,31 +230,35 @@ export function createReactPageEventAnalyzer() {
   ) {
     const hooks = new Set<string>()
     const visited = new Set<string>()
-    const pending: Array<{ code: string, id: string, name?: string }> = [{ code: source, id, name: 'default' }]
+    const pending: Array<{ code: string, id: string, member?: string, name?: string }> = [{ code: source, id, name: 'default' }]
     for (const target of pending) {
       const { exports, stars } = analyze(target.id, target.code, warn)
-      const { name } = target
-      const references = name === undefined ? [...exports.values()].flat() : [...exports.get(name) ?? []]
+      const references = target.name === undefined ? [...exports.values()].flat() : [...exports.get(target.name) ?? []]
       // `export *` 不包含默认导出，本模块的同名导出优先。
-      if (name !== 'default' && (name === undefined || !exports.has(name))) {
-        references.push(...stars.map(star => ({ name, source: star })))
+      if (target.name !== 'default' && (target.name === undefined || !exports.has(target.name))) {
+        references.push(...stars.map(star => ({ forward: true, name: target.name, source: star })))
       }
       for (const reference of references) {
+        let { member, name } = reference
+        if (reference.forward && target.member !== undefined) {
+          // 被转发的是命名空间时，成员就是它的导出。
+          [name, member] = name === undefined ? [target.member, undefined] : [name, target.member]
+        }
         if (reference.source === REACT_RUNTIME_MODULE_ID) {
-          for (const hook of reference.name === undefined ? Object.keys(PAGE_EVENT_HOOKS) : [reference.name]) {
+          for (const hook of name === undefined ? Object.keys(PAGE_EVENT_HOOKS) : [name]) {
             hooks.add(hook)
           }
           continue
         }
         const resolved = await resolver.resolveId(reference.source, target.id)
-        const key = JSON.stringify([resolved, reference.name])
+        const key = JSON.stringify([resolved, name, member])
         if (!resolved || visited.has(key) || !SCRIPT_RE.test(resolved) || resolved.includes('/node_modules/')) {
           continue
         }
         visited.add(key)
         const code = await resolver.loadCode(resolved)
         if (code !== undefined) {
-          pending.push({ code, id: resolved, name: reference.name })
+          pending.push({ code, id: resolved, member, name })
         }
       }
     }
