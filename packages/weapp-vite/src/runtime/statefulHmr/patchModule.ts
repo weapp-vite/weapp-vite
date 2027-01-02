@@ -2,6 +2,7 @@ import type { MutableCompilerContext } from '../../context'
 import type { EncodedSourceMapLike } from '../../utils/sourcemap'
 import { WEAPP_VITE_STATEFUL_HMR_UPDATE_FILE } from '@weapp-core/constants'
 import MagicString from 'magic-string'
+import { parseSync } from 'oxc-parser'
 import path from 'pathe'
 import { normalizeSourceId } from '../../moduleGraph/traversal'
 import { matchesSubPackageDependency, toRelativeRuntimeNpmImport } from '../../plugins/core/lifecycle/emit/rewrite'
@@ -15,8 +16,24 @@ export interface StatefulHmrPatchImports {
   resolveImport: (specifier: string, importers: string[]) => string
 }
 
+/** 只读模块摘要，不展开整份补丁的 JS AST。空导出也必须交回原有的能力检查。 */
+function isScriptOnlyPatch(code: string) {
+  try {
+    const parsed = parseSync('patch.mjs', code, { showSemanticErrors: true })
+    return parsed.errors.length === 0 && !parsed.module.hasModuleSyntax
+  }
+  catch {
+    // 保留 Babel 对扩展语法的支持和原始错误分类。
+    return false
+  }
+}
+
 /** 将 DevEngine 的外置模块导入转换为宿主 require，保持首包相同的 namespace/default 互操作。 */
 export function transformStatefulHmrPatchImports(code: string, options: StatefulHmrPatchImports): string {
+  if (isScriptOnlyPatch(code)) {
+    options.onMap?.(new MagicString(code).generateMap({ source: options.filename, includeContent: true, hires: true }) as EncodedSourceMapLike)
+    return code
+  }
   const ast = parseJsLike(code)
   const transformed = new MagicString(code)
   const ownersByBinding = new Map<string, string[]>()
