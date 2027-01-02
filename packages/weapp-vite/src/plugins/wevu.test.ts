@@ -100,6 +100,31 @@ describe('createWevuAutoPageFeaturesPlugin', () => {
     expect(injectWevuPageFeaturesInJsWithResolver).toHaveBeenCalledExactlyOnceWith(source, expect.objectContaining({ id: filename }))
   })
 
+  it('invalidates a cached page when a script without hooks observes a manifest change', async () => {
+    const { createPageEntryMatcher, injectWevuPageFeaturesInJsWithResolver } = await import('wevu/compiler')
+    const { createWevuAutoPageFeaturesPlugin } = await import('./wevu')
+    const root = path.resolve('page-classification-fixture')
+    const scan = { isDirty: false }
+    const isPageFile = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false)
+    vi.mocked(createPageEntryMatcher).mockReset().mockReturnValue({ isPageFile, markDirty: vi.fn() })
+    vi.mocked(injectWevuPageFeaturesInJsWithResolver).mockReset().mockResolvedValue({ transformed: true, code: 'injected' } as any)
+    const plugin = createWevuAutoPageFeaturesPlugin({
+      configService: { cwd: root, absoluteSrcRoot: path.join(root, 'src') },
+      scanService: {},
+      runtimeState: { scan },
+    } as any)
+    const transform = (plugin.transform as any).handler
+    const page = path.join(root, 'src/pages/home.ts')
+    const source = 'Page({ onReachBottom() {} })'
+    expect(await transform.call({}, source, page)).toEqual({ code: 'injected', map: null })
+    scan.isDirty = true
+    expect(await transform.call({}, 'Page({})', page)).toBeNull()
+    scan.isDirty = false
+    expect(await transform.call({}, source, page)).toBeNull()
+    expect(isPageFile).toHaveBeenCalledTimes(2)
+    expect(injectWevuPageFeaturesInJsWithResolver).toHaveBeenCalledTimes(1)
+  })
+
   it('reuses the native page summary for warning formatting and feature injection', async () => {
     const { createPageEntryMatcher, injectWevuPageFeaturesInJsWithResolver } = await import('wevu/compiler')
     const { analyzeCompilerScriptsWithNative, collectOnPageScrollWarningsWithNative } = await import('@weapp-vite/ast')

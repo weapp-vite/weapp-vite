@@ -12,6 +12,7 @@ import {
   WEVU_PAGE_LAYOUT_SETTER_KEY,
 } from '@weapp-core/constants'
 import * as t from '@weapp-vite/ast/babelTypes'
+import { LRUCache } from 'lru-cache'
 import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse, generate } from '../../../../../utils/babel'
 import { createStaticObjectKey, findNativePageOptionsObject, getObjectPropertyByKey, stripDefinePageMetaCalls, stripTypeSyntaxFromAst } from '../ast'
 
@@ -249,15 +250,11 @@ function injectNativePageLayoutState(
   )
 }
 
-export function injectNativePageLayoutRuntime(
-  script: string | undefined,
+function transformNativePageScript(
+  script: string,
   filename: string,
   plan: ResolvedPageLayoutPlan | undefined,
 ) {
-  if (!script) {
-    return script
-  }
-
   const ast = babelParse(script, BABEL_TS_MODULE_PARSER_OPTIONS) as BabelFile
   stripTypeSyntaxFromAst(ast)
   const strippedMeta = stripDefinePageMetaCalls(ast)
@@ -279,4 +276,49 @@ export function injectNativePageLayoutRuntime(
   injectNativePageLayoutState(pageOptions, plan?.currentLayout)
   injectNativePageLayoutSetter(pageOptions)
   return generate(ast, { retainLines: true }).code
+}
+
+interface NativeLayoutScript {
+  source: string
+  dynamic: boolean
+  layoutName?: string
+  code: string
+}
+
+const nativeScripts = new WeakMap<object, LRUCache<string, NativeLayoutScript>>()
+
+/** 只复用当前开发会话内成功生成的脚本，模板、配置和依赖按本轮布局重新登记。 */
+export function injectNativePageLayoutRuntime(
+  script: string | undefined,
+  filename: string,
+  plan: ResolvedPageLayoutPlan | undefined,
+  session?: object,
+) {
+  if (!script) {
+    return script
+  }
+
+  // 动态属性可能来自路由规则，且属性枚举顺序影响生成结果，保留原转换。
+  const dynamic = Boolean(plan?.dynamicSwitch)
+  if (!session || (dynamic && plan?.currentLayout?.props)) {
+    return transformNativePageScript(script, filename, plan)
+  }
+
+  const layoutName = dynamic ? plan?.currentLayout?.layoutName : undefined
+  let cache = nativeScripts.get(session)
+  if (!cache) {
+    cache = new LRUCache<string, NativeLayoutScript>({
+      max: 256,
+      maxSize: 4 * 1024 * 1024,
+      sizeCalculation: (value, key) => (key.length + value.source.length + value.code.length + (value.layoutName?.length ?? 0)) * 2,
+    })
+    nativeScripts.set(session, cache)
+  }
+  const cached = cache.get(filename)
+  if (cached?.source === script && cached.dynamic === dynamic && cached.layoutName === layoutName) {
+    return cached.code
+  }
+  const code = transformNativePageScript(script, filename, plan)
+  cache.set(filename, { source: script, dynamic, layoutName, code })
+  return code
 }

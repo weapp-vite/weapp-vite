@@ -57,7 +57,13 @@ export default defineConfig([
     },
   },
   {
-    entry,
+    entry: {
+      ...entry,
+      // 将平台全局访问与通用探测拆开，避免已知平台保留整套探测逻辑。
+      'platform-globals': './src/runtime/platform/globals.ts',
+      'platform-alipay': './src/runtime/register/component/alipayRegistration.ts',
+      'platform-generic': './src/runtime/platform/generic.ts',
+    },
     define: { 'process.env.NODE_ENV': JSON.stringify('development') },
     outDir: './dist/dev',
     format: ['esm'],
@@ -66,7 +72,26 @@ export default defineConfig([
     clean: false,
     minify: false,
     hash: false,
-    unbundle: true,
+    // 开发入口共享模块并保留源码映射，生产入口继续按文件发布以支持精细裁剪。
+    unbundle: false,
+    outputOptions: {
+      chunkFileNames(chunk) {
+        const ids = chunk.moduleIds.map(id => id.replaceAll('\\', '/'))
+        if (ids.some(id => id.endsWith('/runtime/register/component/alipayRegistration.ts'))) {
+          return 'runtime/register/component/alipayRegistration.mjs'
+        }
+        if (ids.some(id => id.endsWith('/runtime/platform/generic.ts'))) {
+          return 'runtime/platform/generic.mjs'
+        }
+        if (ids.some(id => id.endsWith('/runtime/template.ts'))) {
+          return 'runtime/template.mjs'
+        }
+        if (ids.some(id => id.includes('/src/reactivity/') || id.endsWith('/src/utils.ts'))) {
+          return 'reactivity/[name].mjs'
+        }
+        return '[name].mjs'
+      },
+    },
     deps: {
       resolveDepSubpath: true,
     },

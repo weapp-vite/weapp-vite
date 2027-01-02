@@ -5,9 +5,17 @@ export interface ContentScriptAnalysis {
   npmChunkAnalysis?: NativeNpmChunkAnalysis
 }
 
+interface ContentEntry {
+  value: ContentScriptAnalysis
+  localRoot?: {
+    importees: readonly string[]
+    platformChecked: boolean
+  }
+}
+
 /** 仅保存源码决定的分析事实，不保存 chunk、AST、hook 或构建上下文。 */
 export class ContentAnalysisCache {
-  private readonly entries = new Map<string, ContentScriptAnalysis>()
+  private readonly entries = new Map<string, ContentEntry>()
   private codeBytes = 0
 
   constructor(
@@ -22,7 +30,12 @@ export class ContentAnalysisCache {
       this.entries.delete(key)
       this.entries.set(key, value)
     }
-    return value
+    return value?.value
+  }
+
+  /** 批量预热按文件名保存，单独分析使用空文件名；仅在对应源码仍驻留时附加字面量。 */
+  localRootEntry(code: string, engine: 'babel' | 'oxc' = 'babel', filename: string) {
+    return this.entries.get(`${engine}\0${filename}\0${code}`) ?? this.entries.get(`${engine}\0\0${code}`)
   }
 
   set(code: string, engine: 'babel' | 'oxc' | undefined, value: ContentScriptAnalysis, filename = '') {
@@ -35,7 +48,7 @@ export class ContentAnalysisCache {
     if (this.entries.delete(key)) {
       this.codeBytes -= bytes
     }
-    this.entries.set(key, value)
+    this.entries.set(key, { value })
     this.codeBytes += bytes
     while (this.entries.size > this.maxEntries || this.codeBytes > this.maxCodeBytes) {
       const oldest = this.entries.keys().next().value

@@ -6,7 +6,7 @@ import type { ReExportResolutionCache } from '../../../../utils/reExport'
 import type { ScriptSetupAnalyzer } from './scriptSetupAnalysis'
 import { removeExtensionDeep } from '@weapp-core/shared'
 import { fs } from '@weapp-core/shared/fs'
-import { collectScriptSetupImportsFromCode, resolveAstEngine } from '../../../../ast'
+import { collectScriptSetupImportsFromCode, resolveSetupImportEngine } from '../../../../ast'
 import logger from '../../../../logger'
 import { collectVueTemplateTags, isAutoImportCandidateTag, VUE_COMPONENT_TAG_RE } from '../../../../utils/vueTemplateTags'
 import { UniAppCompatibilityTransformError } from '../../../uniApp'
@@ -144,7 +144,7 @@ export async function applyScriptSetupUsingComponents(options: {
       filename: vueEntryPath,
       template,
       scriptSetup: descriptor.scriptSetup?.content,
-      astEngine: resolveAstEngine(configService.weappViteConfig),
+      astEngine: resolveSetupImportEngine(configService.weappViteConfig),
     })
     const components = Object.fromEntries(
       analysis.autoImportTags.map(tag => [tag, [{ start: 0, end: 0 }]]),
