@@ -420,3 +420,39 @@ fn compiler_reserved_props_rejects_recovered_parse_without_losing_valid_items() 
         })
     );
 }
+
+#[test]
+fn shared_program_retains_independent_requests_and_order() {
+    SCRIPT_PARSE_COUNT.set(0);
+    let mut first = page_feature_input(
+        "import { onResize } from 'wevu'; onResize(() => {}); export default {}",
+    );
+    first.filename = Some("same.ts".to_string());
+    let source = String::from_utf16(&first.code).unwrap();
+    let mut scroll = input(&source, "same.ts");
+    scroll.collect_on_page_scroll_diagnostics = Some(true);
+    let results = analyze_compiler_scripts_native(vec![
+        first,
+        input("const =", "same.ts"),
+        scroll,
+        input(&source, "same.ts"),
+        input(&source, "same.ts"),
+    ]);
+    assert_eq!(SCRIPT_PARSE_COUNT.get(), 2);
+    let features = results[0].as_ref().unwrap();
+    assert_eq!(
+        features.page_feature_flags.as_deref().unwrap(),
+        ["enableOnResize"]
+    );
+    assert!(features.on_page_scroll_diagnostics.is_none());
+    assert!(results[1].is_none());
+    let scroll_result = results[2].as_ref().unwrap();
+    assert!(scroll_result.on_page_scroll_diagnostics.is_some());
+    assert!(scroll_result.page_feature_flags.is_none());
+    for item in &results[3..] {
+        let facts = item.as_ref().unwrap();
+        assert!(facts.has_default_export);
+        assert!(facts.page_feature_flags.is_none());
+        assert!(facts.on_page_scroll_diagnostics.is_none());
+    }
+}
