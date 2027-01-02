@@ -227,8 +227,8 @@ export interface ReactMiniProgramRootOptions {
 }
 
 /** 同步提交回调中产生的状态更新。 */
-export function flushSyncUpdates(callback: () => void) {
-  renderer.flushSyncFromReconciler(callback)
+export function flushSyncUpdates<Result>(callback: () => Result) {
+  return renderer.flushSyncFromReconciler(callback)
 }
 
 function createContainer(root: HostRoot) {

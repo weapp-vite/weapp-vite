@@ -2,6 +2,7 @@
   "pages": [
     "pages/index/index",
     "pages/entry/index",
-    "pages/entry-dynamic/index"
+    "pages/entry-dynamic/index",
+    "pages/entry-events/index"
   ]
 }

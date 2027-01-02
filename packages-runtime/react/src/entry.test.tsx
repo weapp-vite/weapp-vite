@@ -9,16 +9,19 @@ import {
   useHide,
   useLaunch,
   useLoad,
+  usePageScroll,
   usePullDownRefresh,
   useReachBottom,
   useReady,
   useRouter,
+  useShareAppMessage,
+  useShareTimeline,
   useShow,
   useUnload,
 } from './lifecycle'
 import { createReactMiniProgramRoot } from './renderer'
 
-type NativeOptions = Record<string, (this: object, payload?: unknown) => void>
+type NativeOptions = Record<string, (this: object, payload?: unknown) => unknown>
 
 function register(global: 'App' | 'Page', run: () => void) {
   const native = vi.fn()
@@ -28,8 +31,8 @@ function register(global: 'App' | 'Page', run: () => void) {
   return native.mock.calls[0]![0] as NativeOptions
 }
 
-function registerPage(component: ComponentType, renderMode: 'static-bindings' | 'tree' = 'tree') {
-  return register('Page', () => registerReactPage(component, { renderMode }))
+function registerPage(component: ComponentType, options: Partial<Parameters<typeof registerReactPage>[1]> = {}) {
+  return register('Page', () => registerReactPage(component, { renderMode: 'tree', ...options }))
 }
 
 /** 模拟宿主创建页面实例；同一份 Page 选项可以同时对应多个实例。 */
@@ -251,8 +254,69 @@ it('reports every failed handler of one event through a single error', async () 
 
 it('initializes page data for the template the compiler emitted', () => {
   const Empty = () => null
-  expect(registerPage(Empty, 'static-bindings')).toMatchObject({ data: { slots: {} } })
-  expect(registerPage(Empty, 'tree')).toMatchObject({ data: { root: { cn: [] } } })
+  expect(registerPage(Empty, { renderMode: 'static-bindings' })).toMatchObject({ data: { slots: {} } })
+  expect(registerPage(Empty)).toMatchObject({ data: { root: { cn: [] } } })
+})
+
+it('defines share and scroll handlers only for the events the page enables', () => {
+  const Empty = () => null
+  const onDemand = (options: NativeOptions) => Object.keys(options).filter(key => /^on(?:Share|PageScroll)/.test(key))
+  expect(onDemand(registerPage(Empty))).toEqual([])
+  expect(onDemand(registerPage(Empty, { events: ['onShareTimeline'] }))).toEqual(['onShareTimeline'])
+})
+
+it('passes native scroll and share options and returns the last defined share content', () => {
+  const calls: unknown[] = []
+  function Child() {
+    usePageScroll(({ scrollTop }) => calls.push(['child:scroll', scrollTop]))
+    useShareAppMessage(({ from }) => ({ title: `child:${from}` }))
+    useShareTimeline(() => ({ title: 'child' }))
+    return <Text>child</Text>
+  }
+  function Detail() {
+    const [scrollTop, setScrollTop] = useState(0)
+    usePageScroll(options => setScrollTop(options.scrollTop))
+    useShareAppMessage(({ from }) => from === 'menu' ? { title: `page:${scrollTop}` } : undefined)
+    useShareTimeline(() => {
+      calls.push('page:timeline')
+    })
+    return <View><Child /></View>
+  }
+  const page = openPage(registerPage(Detail, { events: ['onPageScroll', 'onShareAppMessage', 'onShareTimeline'] }))
+  page.call('onLoad', {})
+  page.call('onPageScroll', { scrollTop: 120 })
+  expect(page.call('onShareAppMessage', { from: 'menu' })).toEqual({ title: 'page:120' })
+  expect(page.call('onShareAppMessage', { from: 'button' })).toEqual({ title: 'child:button' })
+  expect(page.call('onShareTimeline')).toEqual({ title: 'child' })
+  expect(calls).toEqual([['child:scroll', 120], 'page:timeline'])
+})
+
+it('warns once in development when a hook needs an event the page did not enable', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  function Child() {
+    useShareAppMessage(() => ({}))
+    usePageScroll(() => {})
+    return null
+  }
+  const Detail = () => (
+    <View>
+      <Child />
+      <Child />
+    </View>
+  )
+  const open = () => openPage(registerPage(Detail, { events: ['onPageScroll'] })).call('onLoad', {})
+  try {
+    open()
+    expect(warn.mock.calls).toEqual([[expect.stringMatching(/\/pages\/detail\/index.*onShareAppMessage.*useShareAppMessage/)]])
+    warn.mockClear()
+    vi.stubEnv('NODE_ENV', 'production')
+    open()
+    expect(warn).not.toHaveBeenCalled()
+  }
+  finally {
+    vi.unstubAllEnvs()
+    warn.mockRestore()
+  }
 })
 
 it('runs app hooks once per native event and never renders a view', () => {
@@ -300,6 +364,10 @@ it('rejects hooks that never fire for the current entry', () => {
   const router = capture(() => useRouter())
   register('App', () => registerReactApp(router.Probe)).onLaunch!.call({}, {})
   expect(router.errors[0]).toContain('useRouter 只能在页面 TSX 入口')
+
+  const share = capture(() => useShareAppMessage(() => ({})))
+  register('App', () => registerReactApp(share.Probe)).onLaunch!.call({}, {})
+  expect(share.errors[0]).toContain('useShareAppMessage 只能在页面 TSX 入口')
 
   const launch = capture(() => useLaunch(() => {}))
   openPage(registerPage(launch.Probe)).call('onLoad', {})

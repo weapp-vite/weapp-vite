@@ -211,6 +211,101 @@ it('keeps handwritten TSX registration and prefers an entry over its sibling vie
   expect(host.registered.pages['pages/entry-dynamic/index']).toEqual({ data: { handwritten: true } })
 })
 
+const shareHook = `import { usePageScroll, useShareAppMessage } from '@weapp-vite/react'
+export function useOrderShare() {
+  usePageScroll(({ scrollTop }) => { globalThis.scrollTop = scrollTop })
+  useShareAppMessage(({ from }) => ({ title: 'order:' + from }))
+}`
+
+async function writeSharePage(root: string) {
+  const directory = path.join(root, 'src/pages/entry')
+  await writeFile(path.join(directory, 'index.tsx'), 'import { View } from \'@weapp-vite/react\'\nimport { Panel } from \'./panel\'\nexport default () => <View><Panel /></View>')
+  await writeFile(path.join(directory, 'panel.tsx'), 'import { Text } from \'@weapp-vite/react\'\nimport { useOrderShare } from \'./share\'\nexport function Panel() { useOrderShare(); return <Text>panel</Text> }')
+  return path.join(directory, 'share.ts')
+}
+
+const pageEvents = (options: Record<string, unknown>) => Object.keys(options).filter(key => /^on(?:PageScroll|Share)/.test(key)).sort()
+
+it('defines share and scroll handlers only for pages whose components use the hooks', async () => {
+  const { root, config } = await fixture('src', entriesSource)
+  await writeFile(await writeSharePage(root), shareHook)
+  // 命名空间嵌套在另一个模块的命名空间里时无法确定成员，按约定启用可能用到的全部事件。
+  await writeFile(path.join(root, 'src/ui.ts'), 'import * as Mini from \'@weapp-vite/react\'\nexport { Mini }')
+  await writeFile(path.join(root, 'src/pages/entry-events/index.tsx'), 'import * as UI from \'../../ui\'\nexport default () => { UI.Mini.usePageScroll(() => {}); return <UI.Mini.View /> }')
+  await build(config)
+  const host = createHost(root)
+  host.load('pages/entry/index')
+  host.load('pages/entry-dynamic/index')
+  host.load('pages/entry-events/index')
+  expect(pageEvents(host.registered.pages['pages/entry/index']!)).toEqual(['onPageScroll', 'onShareAppMessage'])
+  expect(pageEvents(host.registered.pages['pages/entry-dynamic/index']!)).toEqual([])
+  expect(pageEvents(host.registered.pages['pages/entry-events/index']!)).toEqual(['onPageScroll', 'onShareAppMessage', 'onShareTimeline'])
+  const page = host.open('pages/entry/index', {})
+  expect(page.onShareAppMessage({ from: 'menu' })).toEqual({ title: 'order:menu' })
+})
+
+it('keeps share and scroll events off pages that only reach a hook through its namespace or module', async () => {
+  const { root, config } = await fixture('src', entriesSource)
+  const namespace = 'import * as Mini from \'@weapp-vite/react\'\n'
+  await writeFile(path.join(root, 'src/library.tsx'), `import { useShareAppMessage } from '@weapp-vite/react'
+export function ShareCard() { useShareAppMessage(() => ({ title: 'share' })); return null }
+ShareCard.displayName = 'ShareCard'
+export function Plain() { return null }`)
+  const sources = {
+    'index': `${namespace}const { View } = Mini\nexport default () => <View />`,
+    'entry': `${namespace}export default function Home() { const { View, usePageScroll: useScroll } = Mini; useScroll(() => {}); return <View /> }`,
+    'entry-dynamic': 'import { Plain } from \'../../library\'\nexport default () => <Plain />',
+    'entry-events': 'import { ShareCard } from \'../../library\'\nexport default () => <ShareCard />',
+  }
+  for (const [page, source] of Object.entries(sources)) {
+    await writeFile(path.join(root, 'src/pages', page, 'index.tsx'), source)
+  }
+  await build(config)
+  const host = createHost(root)
+  const registered = Object.keys(sources).map((page) => {
+    host.load(`pages/${page}/index`)
+    return [page, pageEvents(host.registered.pages[`pages/${page}/index`]!)]
+  })
+  expect(registered).toEqual([['index', []], ['entry', ['onPageScroll']], ['entry-dynamic', []], ['entry-events', ['onShareAppMessage']]])
+})
+
+function readPageEvents(root: string) {
+  const host = createHost(root)
+  host.load('pages/entry/index')
+  return pageEvents(host.registered.pages['pages/entry/index']!)
+}
+
+it.each(['watch', 'classic', 'stateful-experimental'] as const)('updates page events when an imported hook changes: %s', async (mode) => {
+  const { root, config } = await fixture('src', entriesSource)
+  const hook = await writeSharePage(root)
+  await writeFile(hook, 'export function useOrderShare() {}')
+  config.weapp!.hmr = { runtime: mode === 'watch' ? 'classic' : mode }
+  const host = mode === 'watch'
+    ? await build({ ...config, build: { ...config.build, watch: { chokidar: { usePolling: true, interval: 50, binaryInterval: 50 } } } }) as RolldownWatcher
+    : await createServer(config)
+  let initialBuild: string | undefined = mode === 'watch' ? undefined : 'END'
+  if ('on' in host) {
+    host.on('event', (event) => {
+      if (event.code === 'END' || event.code === 'ERROR') {
+        initialBuild ??= event.code
+      }
+    })
+  }
+  try {
+    const poll = () => expect.poll(() => readPageEvents(root), { timeout: 15_000 })
+    // 产物可读时原生 watcher 可能还没有完成依赖的监听注册，首次修改前等待首轮结束。
+    await expect.poll(() => initialBuild, { timeout: 15_000 }).toBe('END')
+    await poll().toEqual([])
+    await writeFile(hook, shareHook)
+    await poll().toEqual(['onPageScroll', 'onShareAppMessage'])
+    await writeFile(hook, 'export function useOrderShare() {}')
+    await poll().toEqual([])
+  }
+  finally {
+    await host.close()
+  }
+}, 60_000)
+
 it('refreshes React templates through native production watch', async () => {
   const { root, config, read } = await fixture()
   const watcher = await build({ ...config, build: { ...config.build, watch: { chokidar: { usePolling: true, interval: 50, binaryInterval: 50 } } } }) as RolldownWatcher
