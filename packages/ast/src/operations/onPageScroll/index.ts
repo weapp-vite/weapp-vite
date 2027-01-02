@@ -84,11 +84,11 @@ export function collectOnPageScrollPerformanceWarnings(
       return collectOnPageScrollWarningsWithOxc(code, filename)
     }
     catch {
-      return []
+      // 由后续 Babel 扫描保留语法兼容性。
     }
   }
 
-  if (shouldUseNativeAst()) {
+  else if (shouldUseNativeAst()) {
     try {
       const warnings = collectOnPageScrollWarningsWithNative(code, filename)
       if (warnings) {

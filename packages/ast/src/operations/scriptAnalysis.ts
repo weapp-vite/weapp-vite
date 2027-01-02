@@ -51,14 +51,7 @@ function analyzeScriptWithJs<TFeature extends string = string>(
     featureFlags: options?.featureFlags
       ? jsScriptAnalysisService.collectFeatureFlags(code, options.featureFlags)
       : new Set<TFeature>(),
-    hasPlatformApiAccess: jsScriptAnalysisService.mayContainPlatformApiAccess(code, {
-      engine: options?.engine,
-      parserLike: options?.parserLike,
-    }),
-    hasStaticRequireLiteral: jsScriptAnalysisService.mayContainStaticRequireLiteral(code, {
-      engine: options?.engine,
-      parserLike: options?.parserLike,
-    }),
+    ...jsScriptAnalysisService.inspectScript(code, options),
   }
 }
 

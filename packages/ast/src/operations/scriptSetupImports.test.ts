@@ -21,6 +21,14 @@ describe.each(['babel', 'oxc'] as const)('script setup import analysis (%s)', (a
     }
   })
 
+  it('keeps the string name of a quoted named import alongside typed jsx', () => {
+    const source = 'import { "custom-card" as Card } from "./ui"; const make = (v: string) => <Card>{v}</Card>'
+    expect(analyzeScriptSetupImportsFromCode(source, names, { astEngine })).toEqual({
+      status: 'complete',
+      imports: [{ localName: 'Card', importSource: './ui', importedName: 'custom-card', kind: 'named' }],
+    })
+  })
+
   it('returns equivalent imports through the existing array API', () => {
     const source = 'import Card from "./Card.vue"'
     const result = analyzeScriptSetupImportsFromCode(source, names, { astEngine })

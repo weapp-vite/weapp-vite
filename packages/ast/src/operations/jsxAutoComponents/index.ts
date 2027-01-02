@@ -30,9 +30,17 @@ export function collectJsxAutoComponentsFromCode(
   }
 
   try {
-    return normalizedOptions.astEngine === 'oxc'
-      ? collectJsxAutoComponentsWithOxc(source, normalizedOptions)
-      : collectJsxAutoComponentsWithBabel(source, normalizedOptions)
+    if (normalizedOptions.astEngine === 'oxc') {
+      try {
+        return collectJsxAutoComponentsWithOxc(source, normalizedOptions)
+      }
+      catch (error) {
+        if (!(error instanceof SyntaxError)) {
+          throw error
+        }
+      }
+    }
+    return collectJsxAutoComponentsWithBabel(source, normalizedOptions)
   }
   catch {
     return {

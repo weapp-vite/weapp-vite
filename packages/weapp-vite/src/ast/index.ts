@@ -1,5 +1,6 @@
 import type { AstEngineName } from '@weapp-vite/ast'
 import type { WeappViteConfig } from '../types'
+import { rawTransferSupported } from 'oxc-parser'
 
 export { collectComponentPropsFromCode } from './operations/componentProps'
 export type { ComponentPropMap } from './operations/componentProps'
@@ -28,4 +29,17 @@ export type { AstEngineName, AstParserLike, WeappAstConfig } from '@weapp-vite/a
  */
 export function resolveAstEngine(config?: Pick<WeappViteConfig, 'ast'>): AstEngineName {
   return config?.ast?.engine ?? 'babel'
+}
+
+/** 仅导入扫描优先使用经过验证的快速传输，其他操作保持原有默认引擎。 */
+export function resolveSetupImportEngine(config?: Pick<WeappViteConfig, 'ast'>): AstEngineName {
+  if (config?.ast?.engine) {
+    return config.ast.engine
+  }
+  try {
+    return rawTransferSupported() ? 'oxc' : 'babel'
+  }
+  catch {
+    return 'babel'
+  }
 }

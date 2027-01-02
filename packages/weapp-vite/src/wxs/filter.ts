@@ -1,6 +1,7 @@
+import type * as babel from '@weapp-vite/ast/babelCore'
 import type * as t from '@weapp-vite/ast/babelTypes'
 import { createRequire } from 'node:module'
-import * as babel from '@weapp-vite/ast/babelCore'
+import { loadBabelCore } from '@weapp-vite/ast/babelLoader'
 import { collectWxsDependencies } from './dependencies'
 
 const nodeRequire = createRequire(import.meta.url)
@@ -11,7 +12,7 @@ type BabelPluginItem = NonNullable<babel.TransformOptions['plugins']>[number]
 export function transformFilterCode(source: string, filename: string) {
   const loaded = nodeRequire('@babel/preset-typescript') as BabelPresetItem & { default?: BabelPresetItem }
   const importees: Array<{ source: string }> = []
-  const result = babel.transformSync(source, {
+  const result = loadBabelCore().transformSync(source, {
     filename,
     babelrc: false,
     configFile: false,

@@ -2,14 +2,20 @@ import type { MutableCompilerContext } from '../../context'
 import type { AutoRoutesInlineSnapshot } from './autoRoutes'
 import process from 'node:process'
 import { fs } from '@weapp-core/shared/fs'
-import { createBabelBackendLoader } from '@weapp-vite/ast/babelLoader'
 import { recursive as mergeRecursive } from 'merge'
 import path from 'pathe'
 import { parse } from 'vue/compiler-sfc'
 import { readCompilerSourceSnapshotInput } from '../../plugins/utils/sourceSnapshot/registry'
 import { hasAutoRoutesMacroImport, inlineAutoRoutesImports, resolveAutoRoutesInlineSnapshot } from './autoRoutes'
 
-const loadVueCompiler = createBabelBackendLoader(() => import('wevu/compiler'))
+// 仅读取配置宏时没有 Babel 转换插件。由实际的 JSX、Web 或脚本转换入口负责加载后端。
+let pendingCompiler: Promise<typeof import('wevu/compiler')> | undefined
+function loadVueCompiler() {
+  return pendingCompiler ??= import('wevu/compiler').catch((error) => {
+    pendingCompiler = undefined
+    throw error
+  })
+}
 
 const vueConfigCache = new Map<string, {
   config?: Record<string, any>
@@ -147,23 +153,24 @@ export async function extractConfigFromVue(
     const mergedConfig: Record<string, any> = {}
     const macroDependencies: string[] = []
     let hasJsonParseError = false
-    const { parse: parseJson } = await import('comment-json')
-
     const jsonBlocks = descriptor.customBlocks.filter(block => block.type === 'json')
-    for (const block of jsonBlocks) {
-      try {
-        const lang = (block.lang || 'json').toLowerCase()
-        if (lang === 'json' || lang === 'jsonc' || lang === 'json5' || lang === 'txt') {
-          const config = parseJson(block.content, undefined, true)
-          if (config && typeof config === 'object' && !Array.isArray(config)) {
-            Object.assign(mergedConfig, config)
+    if (jsonBlocks.length) {
+      const { parse: parseJson } = await import('comment-json')
+      for (const block of jsonBlocks) {
+        try {
+          const lang = (block.lang || 'json').toLowerCase()
+          if (lang === 'json' || lang === 'jsonc' || lang === 'json5' || lang === 'txt') {
+            const config = parseJson(block.content, undefined, true)
+            if (config && typeof config === 'object' && !Array.isArray(config)) {
+              Object.assign(mergedConfig, config)
+            }
+            continue
           }
-          continue
         }
-      }
-      catch {
-        hasJsonParseError = true
-        // 忽略解析错误
+        catch {
+          hasJsonParseError = true
+          // 忽略解析错误
+        }
       }
     }
 

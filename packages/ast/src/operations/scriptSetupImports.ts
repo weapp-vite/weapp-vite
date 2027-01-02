@@ -1,6 +1,6 @@
 import type { AstEngineName } from '../types'
-import { parseSync } from 'oxc-parser'
 import { BABEL_TS_MODULE_PARSER_OPTIONS, parse as babelParse } from '../babel'
+import { oxcAstEngine } from '../engines/oxc'
 
 export interface ScriptSetupImport {
   localName: string
@@ -56,12 +56,7 @@ export function createScriptSetupImport(
 
 function analyzeScriptSetupImportsWithOxc(scriptSetup: string, templateComponentNames: Set<string>): ScriptSetupImportAnalysis {
   const results: ScriptSetupImport[] = []
-  const parsed = parseSync('inline.ts', scriptSetup)
-  if (parsed.errors.length) {
-    return { status: 'failed', imports: [] }
-  }
-  const ast = parsed.program as any
-
+  const ast = oxcAstEngine.parseJsLike(scriptSetup, 'inline.tsx')
   for (const node of ast.body ?? []) {
     if (node?.type !== 'ImportDeclaration' || node.importKind === 'type') {
       continue
@@ -73,7 +68,7 @@ function analyzeScriptSetupImportsWithOxc(scriptSetup: string, templateComponent
     }
 
     for (const specifier of node.specifiers ?? []) {
-      if (specifier?.importKind === 'type' || specifier?.local?.type !== 'Identifier') {
+      if ((specifier.type === 'ImportSpecifier' && specifier.importKind === 'type') || specifier.local.type !== 'Identifier') {
         continue
       }
       const localName = specifier.local.name
@@ -84,16 +79,13 @@ function analyzeScriptSetupImportsWithOxc(scriptSetup: string, templateComponent
         results.push(createScriptSetupImport(localName, importSource, 'default'))
       }
       else if (specifier.type === 'ImportSpecifier') {
-        results.push(createScriptSetupImport(localName, importSource, 'named', specifier.imported))
+        const imported = specifier.imported
+        results.push(createScriptSetupImport(localName, importSource, 'named', imported.type === 'Literal' ? { type: 'StringLiteral', value: imported.value } : imported))
       }
     }
   }
 
   return { status: 'complete', imports: results }
-}
-
-export function collectScriptSetupImportsWithOxc(scriptSetup: string, templateComponentNames: Set<string>) {
-  return analyzeScriptSetupImportsWithOxc(scriptSetup, templateComponentNames).imports
 }
 
 export function collectScriptSetupImportsWithBabel(scriptSetup: string, templateComponentNames: Set<string>) {
@@ -147,9 +139,15 @@ export function analyzeScriptSetupImportsFromCode(
   const engine = options?.astEngine ?? 'babel'
 
   try {
-    return engine === 'oxc'
-      ? analyzeScriptSetupImportsWithOxc(scriptSetup, templateComponentNames)
-      : { status: 'complete', imports: collectScriptSetupImportsWithBabel(scriptSetup, templateComponentNames) }
+    if (engine === 'oxc') {
+      try {
+        return analyzeScriptSetupImportsWithOxc(scriptSetup, templateComponentNames)
+      }
+      catch {
+        // 未支持的语法交回原解析器，失败结果不可复用。
+      }
+    }
+    return { status: 'complete', imports: collectScriptSetupImportsWithBabel(scriptSetup, templateComponentNames) }
   }
   catch {
     return { status: 'failed', imports: [] }
@@ -165,4 +163,8 @@ export function collectScriptSetupImportsFromCode(
   },
 ) {
   return analyzeScriptSetupImportsFromCode(scriptSetup, templateComponentNames, options).imports
+}
+
+export function collectScriptSetupImportsWithOxc(scriptSetup: string, templateComponentNames: Set<string>) {
+  return analyzeScriptSetupImportsFromCode(scriptSetup, templateComponentNames, { astEngine: 'oxc' }).imports
 }
