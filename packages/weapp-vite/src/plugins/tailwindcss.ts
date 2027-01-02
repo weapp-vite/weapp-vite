@@ -215,6 +215,17 @@ function hasTailwindImport(code: string) {
   return TAILWIND_IMPORT_RE.test(code)
 }
 
+const SCRIPT_CACHE_LIMIT = 16
+const SCRIPT_CACHE_MAX_LENGTH = 128 * 1024
+
+/** 仅默认脚本策略可复用。自定义回调和编译器可能读取闭包、模块图或外部状态。 */
+function hasDefaultScriptOptions(options: ManagedTailwindcssOptions) {
+  return Object.keys(options).every(key =>
+    key === 'appType' || key === 'platform' || key === 'tailwindcssBasedir' || key === 'cssEntries'
+    || (key === 'rem2rpx' && typeof options.rem2rpx === 'boolean'),
+  )
+}
+
 export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
   registerManagedTailwindcssEntries(ctx, [])
   const managedOptions = resolveManagedTailwindcssOptions(ctx)
@@ -223,6 +234,23 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
   }
   const resolved: ResolvedManagedTailwindcssOptions = managedOptions
   const contentSources = createCompilerContentSourceOwner(ctx.configService)
+  let scriptCache: { classes: string[], unchanged: Map<string, string> } | undefined
+
+  /** 只记录当前编译器未改写的源码。类名有变即整体换代，旧的异步任务只能写入旧表。 */
+  function unchangedScripts(snapshot: CompilerSnapshot) {
+    if (!hasDefaultScriptOptions(resolved.options) || process.env.WEAPP_TW_NATIVE !== undefined
+      || process.env.WEAPP_TW_DISABLE_JS_PRECHECK !== undefined || snapshot.classSet.size > 4096) {
+      return
+    }
+    const classes = [...snapshot.classSet]
+    const previous = scriptCache
+    if (previous && previous.classes.length === classes.length && classes.every((name, index) => previous.classes[index] === name)) {
+      return previous.unchanged
+    }
+    scriptCache = { classes, unchanged: new Map() }
+    return scriptCache.unchanged
+  }
+
   const scanPlans = new TailwindScanPlanSession(compilerSourceId)
 
   registerManagedTailwindcssEntries(ctx, resolved.cssEntries)
@@ -403,6 +431,7 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
 
   function disposeCompiler() {
     if (!compilerDisposal) {
+      scriptCache = undefined
       scanPlans.close()
       contentSources.dispose()
       hmr.dispose()
@@ -634,6 +663,9 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       }
     }
 
+    const unchanged = !pinned && !scriptSourceMap && ctx.configService.isDev && !statefulCompiler
+      ? unchangedScripts(snapshot)
+      : undefined
     for (const output of Object.values(bundle)) {
       if (output.type === 'asset' && output.fileName.endsWith(`.${templateExtension}`)) {
         output.source = await compiler.transformTemplate(outputAssetSource(output), snapshot, {
@@ -645,14 +677,25 @@ export function createTailwindcssPlugin(ctx: CompilerContext): Plugin[] {
       if (output.type !== 'chunk' || !output.fileName.endsWith('.js')) {
         continue
       }
-      const transformed = await compiler.transformJavaScript(output.code, snapshot, {
+      const code = output.code
+      if (unchanged?.get(output.fileName) === code) {
+        checkpoint('tailwindJavaScriptMs')
+        continue
+      }
+      const transformed = await compiler.transformJavaScript(code, snapshot, {
         filename: output.fileName,
         generateMap: scriptSourceMap,
       })
       if (transformed.error) {
         throw transformed.error
       }
-      applyOutputChunkTransform(output as OutputChunk, transformed.code, labelSourceMapInput(transformed.map, output.fileName, output.code))
+      if (unchanged && transformed.code === code && code.length <= SCRIPT_CACHE_MAX_LENGTH) {
+        if (unchanged.size >= SCRIPT_CACHE_LIMIT && !unchanged.has(output.fileName)) {
+          unchanged.delete(unchanged.keys().next().value!)
+        }
+        unchanged.set(output.fileName, code)
+      }
+      applyOutputChunkTransform(output as OutputChunk, transformed.code, labelSourceMapInput(transformed.map, output.fileName, code))
       checkpoint('tailwindJavaScriptMs')
     }
     reused?.validate()

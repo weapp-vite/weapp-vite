@@ -452,6 +452,88 @@ describe('managed Tailwind integration', () => {
     })
   })
 
+  function createScriptBuild(options: unknown = true, isDev = true) {
+    const classes = new Set(['gap-1.5'])
+    const snapshot = { classSet: classes, target: 'weapp' as const, roots: [], sources: [], dependencies: [] }
+    const transformJavaScript = vi.fn(async (code: string) => ({
+      code: classes.has('gap-4.25') ? code.replace('gap-4.25', 'gap-4_d25') : code,
+    }))
+    mocks.createCompiler.mockReturnValue({
+      generate: async () => createTailwindGenerateResult('', snapshot),
+      mergeSnapshots: () => snapshot,
+      transformJavaScript,
+    })
+    const ctx = createContext(options)
+    ctx.configService.isDev = isDev
+    if (!isDev) {
+      ctx.configService.currentSubPackageRoot = 'sub'
+    }
+    const [manager, output] = createTailwindcssPlugin(ctx)
+    const generate = getHookHandler(output!.generateBundle)!
+    const source = 'const value = "gap-4.25"'
+    const render = async (code = source, fileName = 'vendor.js') => {
+      const chunk = { type: 'chunk', fileName, code }
+      await generate.call({} as any, {} as any, { [fileName]: chunk } as any, false)
+      return chunk.code
+    }
+
+    return { classes, manager, render, source, transformJavaScript }
+  }
+
+  it('keeps custom callbacks and production builds on the compiler path', async () => {
+    const onStart = vi.fn()
+    const custom = createScriptBuild({ onStart })
+    await custom.render()
+    await custom.render()
+    expect(onStart).toHaveBeenCalledTimes(2)
+    expect(custom.transformJavaScript).toHaveBeenCalledTimes(2)
+
+    const production = createScriptBuild(true, false)
+    await production.render()
+    await production.render()
+    expect(production.transformJavaScript).toHaveBeenCalledTimes(2)
+  })
+
+  it('bounds retained scripts and retries failed transforms', async () => {
+    const { render, source, transformJavaScript } = createScriptBuild()
+    transformJavaScript.mockRejectedValueOnce(new Error('failed to transform script'))
+    await expect(render()).rejects.toThrow('failed to transform script')
+    expect(await render()).toBe(source)
+    await render()
+    expect(transformJavaScript).toHaveBeenCalledTimes(2)
+
+    for (let i = 0; i < 16; i++) {
+      await render(source, `chunk-${i}.js`)
+    }
+    await render()
+    expect(transformJavaScript).toHaveBeenCalledTimes(19)
+    const oversized = 'x'.repeat(128 * 1024 + 1)
+    await render(oversized)
+    await render(oversized)
+    expect(transformJavaScript).toHaveBeenCalledTimes(21)
+  })
+
+  it('reuses only unchanged development scripts for the same file and class list', async () => {
+    const { classes, manager, render, source, transformJavaScript } = createScriptBuild()
+    expect(await render()).toBe(source)
+    expect(await render()).toBe(source)
+    expect(transformJavaScript).toHaveBeenCalledTimes(1)
+    await render(source, 'other.js')
+    await render('const value = "other"')
+    expect(transformJavaScript).toHaveBeenCalledTimes(3)
+    await render()
+    classes.clear()
+    classes.add('gap-4.25')
+    expect(await render()).toBe('const value = "gap-4_d25"')
+    expect(await render()).toBe('const value = "gap-4_d25"')
+    expect(transformJavaScript).toHaveBeenCalledTimes(6)
+    classes.clear()
+    await render()
+    getHookHandler(manager!.configResolved)?.call({} as any, { build: { sourcemap: true } } as any)
+    await render()
+    expect(transformJavaScript).toHaveBeenCalledTimes(8)
+  })
+
   it('uses compiler APIs to transform one owned bundle', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-tailwindcss-'))
     temporaryRoots.push(root)
