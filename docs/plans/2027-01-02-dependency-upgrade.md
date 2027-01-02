@@ -4,19 +4,20 @@
 
 - TypeScript 默认版本继续使用 6.0.3。TypeScript 7.1.2 的原生 CLI 在纯 TypeScript 项目检查中通过，但当前 `vue-tsc` 与 Volar 组合还不能运行 TypeScript 7.1 的 SFC 检查。
 - 本轮没有将 TS7 设为默认编译器，也没有声称完成 Volar/SFC 原生 API 迁移。阻塞点是 `vue-tsc`、`@vue/language-core` 与 Volar 仍依赖旧同步 Compiler API。文档记录了 API 差异和可复现失败入口。
-- 根目录仅增加 TypeScript 7.1.2 native API 开发依赖、AST 一致性检查和可复现性能脚本。发布包仍依赖 TypeScript 6.0.3。
+- 根目录增加 TypeScript 7.1.2 native API 开发依赖、TS6/TS7 AST 与项目诊断对照，以及可复现性能脚本。发布包仍依赖 TypeScript 6.0.3。
 - 已升级兼容的补丁和次版本依赖，以及 `comment-json` 6、`pngjs` 8。
 - Sass、Rollup、Mermaid 和 GraphQL 的候选主版本仍被当前上游依赖范围阻挡，暂时保留现有版本。
 - GitHub Actions 中的 `peter-evans/create-pull-request` 已从 v8.1.5 更新至 v8.1.7，并继续使用完整 commit SHA 固定版本。
 - Rust 依赖锁文件未改动。本机 Rust 1.86 无法构建仓库当前锁定的部分依赖，因此本轮未保留 Cargo 更新。
+- Web 运行时的增量已逐模块归因到 `domhandler` 6.0.1 → 6.0.2 与 `entities` 9.0.0 → 9.0.1。相应预算只计入实测成本，报告保留产物变化。
 
 ## TypeScript 7.1 兼容性
 
 TypeScript 7.1.2 的包根导出不再提供旧 Compiler API。新 API 位于 `typescript/sync` 等子路径，并通过原生编译器进程处理 AST 和项目状态。
 
-本轮添加的 `pnpm check:typescript-native-api` 会用 TS6 旧 API 与 TS7 原生 API 解析同一配置源码，比较 AST 结果并释放 TS7 source-file lease。这个探针通过，但它只验证原生 AST 的双路径基础，不等于 Volar 或 Vue SFC 集成已经完成。TypeScript 7 的同步 API 仍通过原生进程请求承载，Program、Checker 和语言服务接口都已更换。它不能作为旧 `typescript` 模块的直接替代品。
+本轮添加的 `pnpm check:typescript-native-api` 会用 TS6 旧 API 与 TS7 原生 API 解析同一配置源码、比较 AST，并用两套 API 检查同一个 TypeScript 项目。TS7 原生路径经 `API.createProgram` 执行语法、绑定、语义和全局诊断，覆盖 969 个根文件且没有诊断，最后释放 Program 与 source-file lease。这验证了新 API 的项目检查能力，但仍不等于 Volar 或 Vue SFC 集成已经完成。TypeScript 7 的同步 API 通过原生进程请求承载，Program、Checker 与语言服务接口已更换。它不能作为旧 `typescript` 模块的直接替代品。
 
-TypeScript 7.1.2 下实际执行 `vue-tsc@3.4.6 --noEmit -p packages/weapp-vite/tsconfig.json` 会以 `ERR_PACKAGE_PATH_NOT_EXPORTED` 退出，缺失导出是 `typescript/lib/tsc`。`vue-tsc` 虽声明 peer `typescript >=5.0.0`，其实现仍使用旧入口，因此 semver 声明不能代表 TS7 原生 API 兼容。当前 `@volar/typescript@2.4.36` 与 `2.5.0-alpha.4` 的 manifest 也允许 `>=5.0.0`，但实现仍依赖旧 `Program`、`LanguageService` 与同步 Compiler API。即使单独运行 TS7 CLI 成功，也不能证明 Vue SFC 检查、Volar 语言服务或项目声明生成已经兼容。
+TypeScript 7.1.2 下实际执行 `vue-tsc@3.4.6 --noEmit -p packages/weapp-vite/tsconfig.json` 会以 `ERR_PACKAGE_PATH_NOT_EXPORTED` 退出，缺失导出是 `typescript/lib/tsc`。`vue-tsc` 虽声明 peer `typescript >=5.0.0`，其实现仍使用旧入口，因此 semver 声明不能代表 TS7 原生 API 兼容。已核对的 `@volar/typescript@2.4.36` 和 `2.5.0-alpha.4` 都将 TypeScript peer 限制为 `<7`，其实现依赖旧 `Program`、`LanguageService` 与同步 Compiler API。即使单独运行 TS7 CLI 或原生 `API.createProgram` 成功，也不能证明 Vue SFC 检查、Volar 语言服务或项目声明生成已经兼容。
 
 仓库因此保留 TypeScript 6.0.3 默认依赖，维持 TypeScript 5/6 消费者所使用的旧 API 和声明路径。TypeScript 5.9.3 下 wevu 与 weapp-ide-cli 的源码类型检查通过，但 TypeScript 5 的完整消费者矩阵未在本地单独执行。本轮不把 TS7 的原生 CLI 检查当成 SFC 检查替代品。
 
@@ -41,6 +42,19 @@ node_modules/@typescript/native/bin/tsc -p packages/weapp-vite/tsconfig.json --n
 ```
 
 该数字只适用于原生 CLI 的 TypeScript 项目检查。当前 workspace 仍保留 TS6 声明供旧 API 消费者使用，且 TS7 的 Vue/Volar SFC 路径未能启动，所以该结果不是 TS7 完整应用验收，也不表示 IDE 语言服务或声明生成已达到同样提速。
+
+## Web 运行时体积变化
+
+PR CI 的完整模块报告显示，依赖树中 `domhandler` 从 6.0.1 升至 6.0.2，Web 典型页面、复杂组件和公共入口典型页面均增加 863 B production；`entities` 从 9.0.0 升至 9.0.1 后抵消完整 Provider 中 4 B，因此完整 Provider 净增 859 B。模块清单显示这些差值都来自对应版本目录下的 parser 依赖文件。
+
+| Web 阶梯 | production 增量 | gzip 增量 |
+| --- | ---: | ---: |
+| 典型页面 | 863 B | 339 B |
+| 复杂组件 | 863 B | 367 B |
+| 公共入口典型页面 | 863 B | 364 B |
+| 完整 Provider | 859 B | 337 B |
+
+其余 Web 阶梯和六种小程序产物与基线一致。`scripts/runtime-size-config.ts` 将上述已归因成本加到受影响档位，继续沿用原有 5% 余量。该调整接纳这次依赖升级的实测产物，报告仍显示实际体积增加。
 
 ## 其它主版本
 

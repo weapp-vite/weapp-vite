@@ -54,6 +54,23 @@ function setRetainedModules(
 }
 
 describe('runtime size budgets', () => {
+  it('includes the measured Web parser dependency patch growth in affected tiers', () => {
+    const webBudgets = new Map(
+      runtimeSizeBudgets
+        .filter(budget => budget.target === 'web')
+        .map(budget => [budget.tier, budget.ceilingBytes]),
+    )
+
+    expect(Object.fromEntries(
+      ['typical-page', 'complex-component', 'public-page', 'full-provider'].map(tier => [tier, webBudgets.get(tier as RuntimeSizeTier['id'])]),
+    )).toEqual({
+      'typical-page': 488_485,
+      'complex-component': 499_188,
+      'public-page': 527_579,
+      'full-provider': 671_322,
+    })
+  })
+
   it('allows each configured ceiling and fails at one byte over', () => {
     expect(collectRuntimeSizeGuardViolations(createReport())).toEqual([])
 
